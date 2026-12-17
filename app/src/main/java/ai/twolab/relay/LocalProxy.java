@@ -225,6 +225,8 @@ public final class LocalProxy implements Closeable {
 
     public int port() { return server.getLocalPort(); }
 
+    public boolean isListening() { return !server.isClosed() && listener.isAlive(); }
+
     public void setDiscoveryResponder(DiscoveryResponder responder) { discovery = responder; }
 
     private void accept() {
@@ -308,6 +310,8 @@ public final class LocalProxy implements Closeable {
                 client.setTcpNoDelay(true);
                 ClientStream in = new ClientStream(client.getInputStream());
                 Request req = parse(in.readHeader(), localAuthority);
+                // Admission may have paused while this peer was sending the header.
+                if (!gate.local(ip, client.getPort())) return;
                 if (req.localPath != null) {
                     serveLocal(req);
                     return;

@@ -1,10 +1,14 @@
 package ai.twolab.relay;
 
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.net.Uri;
-import android.os.PowerManager;
+import android.os.Build;
+import android.os.PersistableBundle;
 import android.provider.Settings;
 import android.view.WindowManager;
 import android.graphics.Typeface;
@@ -69,9 +73,15 @@ public final class SettingsActivity extends RelayScreen {
         text(power,tr("Swiping away the app leaves sharing on. Use Stop sharing in the app or notification. Android can recover saved Wi-Fi while this option is on and no budget or stop timer applies. Recovery requires fresh approvals.",
                 "최근 앱에서 닫아도 공유는 유지됩니다. 앱이나 알림의 ‘공유 종료’로 끄세요. 이 옵션을 켜고 용량 한도와 자동 종료를 설정하지 않은 경우 Android가 고정 Wi-Fi를 복구할 수 있어요. 복구 후 기기를 다시 승인해야 합니다."),13,muted,false,8);
         batteryStatus=text(power,"",13,ink,true,12);
-        text(power,tr("If sharing stops when locked, choose zRelay in battery settings and allow unrestricted use.",
-                "화면 잠금 후 연결이 끊기면 배터리 설정에서 zRelay를 찾아 ‘제한 없음’ 또는 ‘최적화 안 함’을 선택하세요."),13,muted,false,7);
+        text(power,tr("If sharing stops after lock, check the event times below. Low Power Standby can suspend network access when the screen is off. For battery optimization, choose Unrestricted for zRelay if available.",
+                "잠금 뒤 끊기면 연결 기록의 시각을 확인하세요. 저전력 대기 중에는 네트워크가 제한될 수 있어요. 배터리 설정에서 zRelay를 ‘제한 없음’ 또는 ‘최적화 안 함’으로 지정할 수 있어요."),13,muted,false,7);
+        button(power,tr("Connection history","연결 기록"),soft,ink,v->history((Button)v));
         button(power,tr("Battery settings","배터리 설정 열기"),soft,ink,v->batterySettings());
+        if ("samsung".equalsIgnoreCase(Build.MANUFACTURER)) {
+            button(power,tr("Never sleeping apps","절전 예외 앱 열기"),soft,ink,v->galaxySettings());
+            text(power,tr("On Galaxy, add zRelay to Never sleeping apps if available. This may use more battery.",
+                    "갤럭시에서는 ‘절전 예외 앱’에 zRelay를 추가해 보세요. 배터리 소모가 늘 수 있어요."),13,muted,false,7);
+        }
         LinearLayout network=card(tr("Proxy","프록시"));
         port=number(network,tr("Port","포트"),tr("1024–65535 except 48787","1024~65535 · 48787 제외"),3);
         String range=LocalProxy.MIN_SESSIONS+"–"+LocalProxy.MAX_SESSIONS;
@@ -187,14 +197,70 @@ public final class SettingsActivity extends RelayScreen {
 
     @Override protected void onResume(){
         super.onResume();
-        String status=tr("Check battery settings","배터리 설정에서 확인하세요");
-        try{
-            PowerManager power=getSystemService(PowerManager.class);
-            if(power!=null)status=power.isIgnoringBatteryOptimizations(getPackageName())?
-                    tr("Battery optimization exemption active","배터리 최적화 제외됨"):
-                    tr("Battery optimization may apply","배터리 최적화 적용 가능");
-        }catch(SecurityException ignored){}
-        batteryStatus.setText(status);
+        SharingHistory.current(this,korean,status->{
+            if (!isFinishing() && !isDestroyed()) batteryStatus.setText(status);
+        });
+    }
+
+    private void history(Button button) {
+        button.setEnabled(false);
+        SharingHistory.recent(this,korean,rows->{
+            if (isFinishing() || isDestroyed()) return;
+            button.setEnabled(true);
+            if (rows == null) {
+                show(tr("Could not read connection history.","연결 기록을 불러올 수 없어요."));
+                return;
+            }
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle(tr("Connection history","연결 기록"))
+                    .setPositiveButton(tr("Done","닫기"),null);
+            if (rows.isEmpty()) {
+                dialog.setMessage(tr("No sharing events saved on this phone.","이 휴대폰에 저장된 연결 기록이 없어요."));
+            } else {
+                String note=tr("Last 10 events on this phone, newest first. Power settings alone cannot explain a drop. ? means unavailable.",
+                        "휴대폰에 저장된 최근 기록을 최대 10개까지 최신순으로 표시해요. 절전 상태만으로 끊김 원인을 단정할 수 없어요. ?는 확인할 수 없는 값이에요.");
+                dialog.setMessage(note+"\n\n"+rows)
+                        .setNegativeButton(tr("Copy","복사"),(d,w)->copyHistory(rows))
+                        .setNeutralButton(tr("Clear","삭제"),(d,w)->clearHistory());
+            }
+            dialog.show();
+        });
+    }
+
+    private void copyHistory(String rows) {
+        try {
+            ClipData clip=ClipData.newPlainText(tr("zRelay connection history","zRelay 연결 기록"),rows);
+            if (Build.VERSION.SDK_INT>=33) {
+                PersistableBundle extras=new PersistableBundle();
+                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE,true);
+                clip.getDescription().setExtras(extras);
+            }
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            if (Build.VERSION.SDK_INT<33) show(tr("History copied.","연결 기록을 복사했어요."));
+        } catch (RuntimeException unavailable) {
+            show(tr("Could not copy history.","연결 기록을 복사하지 못했어요."));
+        }
+    }
+
+    private void clearHistory() {
+        new AlertDialog.Builder(this).setTitle(tr("Clear all connection history?","연결 기록을 모두 삭제할까요?"))
+                .setMessage(tr("Sharing and saved Wi-Fi settings will stay as they are.",
+                        "공유 상태와 저장된 Wi-Fi 설정은 유지됩니다."))
+                .setNegativeButton(tr("Cancel","취소"),null)
+                .setPositiveButton(tr("Clear","삭제"),(d,w)->SharingHistory.clear(this,ok->{
+                    if (!isFinishing() && !isDestroyed()) show(ok ? tr("History cleared.","기록을 삭제했어요.")
+                            : tr("Could not clear history.","기록을 삭제하지 못했어요."));
+                })).show();
+    }
+
+    private void galaxySettings() {
+        try {
+            startActivity(new Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY")
+                    .setPackage("com.samsung.android.lool").putExtra("activity_type",2));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            show(tr("Open Settings → Battery → Background usage limits → Never sleeping apps.",
+                    "설정 → 배터리 → 백그라운드 앱 사용 제한 → 절전 예외 앱을 여세요."));
+        }
     }
 
     private void batterySettings(){

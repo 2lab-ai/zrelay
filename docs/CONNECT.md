@@ -6,7 +6,7 @@ Get the Android APK and one laptop ZIP from [the private release](https://github
 
 ## Upgrading a preview
 
-**From previews 4–6**, save your work and stop sharing. Install the signed preview 7 APK over the existing app to keep your settings, saved Wi-Fi and pairing. Start sharing and approve the laptop again. The old Connect still works for browsing. Connect from preview 6 already supports `login` shortcuts and `-check-web`. Kernel relay only requires updating the phone.
+**From previews 4–7**, save your work and stop sharing. Install the signed preview 8 APK over the existing app to keep your settings, saved Wi-Fi and pairing. Start sharing and approve the laptop again. The old Connect still works for browsing. Connect from preview 6 already supports `login` shortcuts and `-check-web`. Kernel relay only requires updating the phone.
 
 To replace Connect, save your tabs. Quit a manual session with `q` and Enter. If you enabled startup, run the old helper with [`-autostart disable`](#start-at-login) first. Extract the new ZIP to a permanent folder, run Connect and use `login on` if you want startup again. Keep the existing pairing.
 
@@ -54,6 +54,12 @@ A custom Wi-Fi name takes 1–32 printable ASCII characters and a password takes
 If Wi-Fi Direct is unavailable, enable the temporary hotspot and restart sharing. Android assigns a fresh name and password each time. Switching it off restores your saved network.
 
 ## Screen lock and recovery
+
+Preview 8 verifies the private address and the Android Wi-Fi Direct group. A brief lookup failure pauses new requests and approvals while existing transfers continue. An idle group with no clients is valid. A confirmed change of network identity stops sharing.
+
+If Android drops the group or its control channel, the running service can reopen **saved Wi-Fi** with the same name and password. Keep **Keep sharing when locked** on. Automatic recovery requires unchanged settings, phone Wi-Fi on, no session data budget and no stop timer. There are up to three retries with 1, 3 and 8 second delays. Allow another set after a minute of stable sharing. If the group is rebuilt, reconnect the laptop if necessary and **approve its IP again**. Active downloads may need restarting. Stop cancels pending recovery.
+
+**Settings → Screen lock → Connection history** keeps the last ten events on this phone with the screen and power state. Copy or clear them there. No passwords, Wi-Fi names, laptop addresses or browsing history are recorded. A power setting by itself cannot establish the cause. [Android Low Power Standby](https://developer.android.com/reference/android/os/PowerManager#isLowPowerStandbyEnabled()) can restrict the network of a running foreground service.
 
 - **Settings → Screen lock → Keep sharing when locked** is on by default and uses extra battery. If traffic stops, open **Battery settings** and allow unrestricted use for zRelay if available. Android may still limit background activity.
 - Closing the app from Recents keeps sharing active. If Android terminates it, recovery on the same boot requires saved Wi-Fi, unchanged settings, screen-off sharing enabled, no data limit and no stop timer. Approve each IP again after recovery. **Stop sharing** in the app or notification ends the session.
@@ -107,7 +113,7 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 ### 이전 버전에서 업데이트
 
-**프리뷰 4~6**에서 작업을 저장하고 공유를 종료한 뒤 기존 앱 위에 서명된 프리뷰 7 APK를 설치하세요. 설정과 저장된 Wi-Fi, 페어링 정보가 유지됩니다. 공유를 다시 열고 노트북을 승인하세요. 기존 Connect로도 웹을 쓸 수 있습니다. 프리뷰 6의 Connect는 이미 `login`과 `-check-web`을 지원합니다. 커널 중계는 폰만 업데이트하면 됩니다.
+**프리뷰 4~7**에서 작업을 저장하고 공유를 종료한 뒤 기존 앱 위에 서명된 프리뷰 8 APK를 설치하세요. 설정과 저장된 Wi-Fi, 페어링 정보가 유지됩니다. 공유를 다시 열고 노트북을 승인하세요. 기존 Connect로도 웹을 쓸 수 있습니다. 프리뷰 6의 Connect는 이미 `login`과 `-check-web`을 지원합니다. 커널 중계는 폰만 업데이트하면 됩니다.
 
 교체 전 작업을 저장하세요. 수동으로 실행했다면 `q`와 Enter로 종료하고, 자동 시작을 등록했다면 기존 폴더에서 [`-autostart disable`](#start-at-login)을 실행하세요. 새 ZIP을 계속 쓸 폴더에 풀고 Connect를 실행하세요. 다시 자동 시작하려면 `login on`을 입력하세요. 기존 페어링은 그대로 두세요.
 
@@ -135,6 +141,12 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 이미 로그인 시 자동으로 시작했다면 별도 터미널에서 [운영체제별 명령표](#start-at-login)를 사용하세요. 프리뷰 5에서도 쓸 수 있습니다. `status`는 상태 확인, `reconnect`는 창 재연결, `stop`은 이번 로그인 동안 종료, `disable`은 종료와 자동 시작 해제입니다. **전용 창이 닫히기 전에 작업을 저장하세요.** 수동 실행이나 `-system`, `-restore`, `-forget`을 사용하려면 먼저 자동 실행 중인 Connect를 종료하세요.
 
 ### 암호와 화면 잠금
+
+프리뷰 8은 전용 주소를 한 번 확인하지 못해도 공유를 종료하지 않습니다. 재확인 중에는 기존 전송을 유지하고 새 연결과 승인만 보류합니다. 연결된 기기가 0대여도 정상입니다. 다른 네트워크로 바뀐 것이 확인되면 공유를 중단합니다.
+
+Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 저장된 이름과 암호로 복구를 시도합니다. **고정 Wi-Fi**와 **잠금 상태에서 공유 유지**를 사용하고, 폰의 Wi-Fi가 켜져 있어야 합니다. 공유를 시작한 뒤 설정을 바꿨거나 앱의 데이터 한도 또는 종료 시간을 지정했다면 다시 열지 않습니다. 재시도 간격은 1초, 3초, 8초이며 1분 이상 유지되면 다시 최대 세 번 시도할 수 있습니다. 그룹을 다시 열면 노트북에서 필요한 경우 Wi-Fi에 다시 연결하고 **휴대폰에서 IP를 다시 승인**하세요. 끊긴 다운로드는 다시 시작해야 할 수 있습니다. 공유 종료를 누르면 복구도 취소됩니다.
+
+**설정 → 화면 잠금 → 연결 기록**에서 최근 10건의 시각, 화면과 절전 상태를 확인하고 복사·삭제할 수 있습니다. 암호, 네트워크 이름, IP, 방문 기록은 저장하지 않습니다. [갤럭시 절전 예외 설정](https://www.samsungsvc.co.kr/solution/1307505)을 확인하세요. 절전 옵션이 켜져 있다는 사실만으로 원인을 단정할 수 없습니다.
 
 - **설정 → 전용 Wi-Fi**에서 **Android 임시 핫스팟 사용**을 꺼 두면 Wi-Fi Direct의 이름과 암호를 재사용합니다. 암호는 폰에 암호화해 저장됩니다. **새 암호 만들기 → 만들기 → 저장**을 누르면 다음 공유부터 바뀝니다. 임시 핫스팟은 매번 새 암호를 발급하며, 끄면 기존 정보로 돌아갑니다.
 - **화면 잠금 → 잠금 상태에서 공유 유지**는 기본으로 켜져 있고 배터리를 더 씁니다. 끊긴다면 **배터리 설정 열기**에서 zRelay를 찾아 제한 없는 사용을 허용하세요. Android 절전 정책에 따라 통신이 제한될 수 있습니다.

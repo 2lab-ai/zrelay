@@ -22,7 +22,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
     private final Clock clock;
     private final int host,mask;
     private final long idle;
-    private boolean closed;
+    private volatile boolean closed, checking;
     private final LinkedHashMap<String,Client> clients=new LinkedHashMap<>();
     NetworkPolicy(Inet4Address ap,int prefix,Clock clock){
         this(ap,prefix,clock,0);
@@ -50,7 +50,12 @@ final class NetworkPolicy implements LocalProxy.Gate {
         }
         return n==4?out:-1;
     }
+    /** During a transient interface recheck, leave live tunnel accounting and idle expiry intact. */
+    synchronized void setChecking(boolean value){
+        if(!closed)checking=value;
+    }
     @Override public boolean local(String ip){
+        if(closed||checking)return false;
         int a=ipv4(ip);
         return a!=-1 && a!=host && (a&mask)==(host&mask) && (a&~mask)!=0 && (a&~mask)!=~mask;
     }
@@ -100,7 +105,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
     }
     synchronized boolean set(String ip,boolean allow){
         Client c=clients.get(ip);
-        if(closed||c==null)return false;
+        if(closed||c==null||(allow&&checking))return false;
         c.state=allow?ALLOWED:DENIED;c.touched=clock.now();return true;
     }
     synchronized List<String> expire(){

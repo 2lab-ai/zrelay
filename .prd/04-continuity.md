@@ -18,3 +18,9 @@ On the 2026-12-18 build host no physical Android handset is connected. An emulat
 ## Preview 4 · 2026-12-18
 
 The owner authorized one dedicated permanent signing key in the private repository’s Actions secrets. The public certificate digest is pinned in the build script. A missing or different credential must stop a trusted release. No private key belongs in the source tree, test fixtures or distributed artifacts. [Verification and upgrade procedure](../docs/BUILD.md#signing).
+
+## Preview 8 · Intermittent Wi-Fi loss
+
+- T35. Keep an active tunnel when a single private address check fails. Block new access while verifying. Never keep approvals across actual network replacement. Stop for a different owner, changed address or disabled phone Wi-Fi.
+- T36. Within an eligible user-started session, recover a confirmed lost group or control channel. Retain the credentials, start with no grants and bound the retries. Stop, an edited profile, a budget or a shutdown timer must not reactivate sharing.
+- T37. Show recent interruptions and power state in Android settings. Never include passwords, Wi-Fi names, client addresses or browsing history. Diagnose separately from idle browser tunnel cleanup.

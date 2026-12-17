@@ -7,12 +7,14 @@ import android.net.wifi.p2p.WifiP2pGroup;
 import android.net.wifi.p2p.WifiP2pManager;
 import android.os.Handler;
 import android.os.Looper;
+import java.util.function.Consumer;
 
 /** One user-started Wi-Fi Direct group. All calls and callbacks run on the main looper. */
 final class DirectGroup implements AutoCloseable {
     interface Listener {
         void ready(String name, String iface);
         void failed(String en, String ko);
+        void channelLost();
     }
 
     // A rapid restart must not let cleanup of the previous group remove the new one.
@@ -53,9 +55,10 @@ final class DirectGroup implements AutoCloseable {
             WifiP2pConfig config = new WifiP2pConfig.Builder()
                     .setNetworkName(name).setPassphrase(pass).build();
             channel = manager.initialize(context, main.getLooper(), () -> {
+                if (closing) { release(); return; }
+                closing = true;
                 release();
-                fail("Wi-Fi Direct disconnected. Turn Wi-Fi on and restart sharing.",
-                        "Wi-Fi Direct 연결이 끊겼어요. Wi-Fi를 켜고 공유를 다시 시작하세요.");
+                listener.channelLost();
             });
             if (channel == null) { unavailable(); return; }
             main.postDelayed(this::unavailable, 20000);
@@ -132,6 +135,54 @@ final class DirectGroup implements AutoCloseable {
             if (closing) release();
             else error(e);
         }
+    }
+
+    /** Check ownership on the original channel. No client count is required.
+     * An empty client list is perfectly normal on an idle group owner. */
+    void check(Consumer<LinkGuard.State> result) {
+        if (closing || channel == null) { result.accept(LinkGuard.State.CHANNEL_LOST); return; }
+        final int id = ++query;
+        Runnable timeout = () -> {
+            if (closing || id != query) return;
+            ++query;
+            result.accept(LinkGuard.State.QUERY_FAILED);
+        };
+        main.postDelayed(timeout, 3000);
+        try {
+            manager.requestGroupInfo(channel, group -> {
+                if (closing || id != query) return;
+                main.removeCallbacks(timeout);
+                ++query;
+                if (group == null) { result.accept(LinkGuard.State.GROUP_MISSING); return; }
+                if (group.getInterface() == null || group.getInterface().isEmpty()
+                        || group.getNetworkName() == null || group.getNetworkName().isEmpty()) {
+                    result.accept(LinkGuard.State.QUERY_FAILED);
+                    return;
+                }
+                String actual = group.getPassphrase();
+                if (!group.isGroupOwner() || !name.equals(group.getNetworkName())
+                        || !iface.equals(group.getInterface())
+                        || (actual != null && !actual.isEmpty() && !pass.equals(actual))) {
+                    accepted = false; // Never remove a foreign group.
+                    result.accept(LinkGuard.State.OTHER_NETWORK);
+                    return;
+                }
+                result.accept(LinkGuard.State.HEALTHY);
+            });
+        } catch (SecurityException revoked) {
+            main.removeCallbacks(timeout);
+            result.accept(LinkGuard.State.PERMISSION_LOST);
+        } catch (RuntimeException transientFailure) {
+            main.removeCallbacks(timeout);
+            result.accept(LinkGuard.State.QUERY_FAILED);
+        }
+    }
+
+    // No global removeGroup on channel loss. A new channel must independently
+    // prove ownership with the saved SSID and passphrase before reattaching.
+    void detach() {
+        closing = true;
+        release();
     }
 
     @Override public void close() {

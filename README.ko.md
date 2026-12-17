@@ -6,7 +6,7 @@
   <a href="#다운로드">다운로드</a> · <a href="docs/CONNECT.md#한국어">연결 가이드</a> · <a href="MANIFESTO.ko.md">선언문</a> · <a href="docs/BUILD.md">빌드</a>
 </p>
 <p align="center">
-  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.7"><img alt="프리뷰 7" src="docs/preview.svg"></a>
+  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.8"><img alt="프리뷰 8" src="docs/preview.svg"></a>
   <a href="LICENSE"><img alt="MIT 라이선스" src="docs/mit.svg"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 ## 다운로드
 
-Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프리뷰 7](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.7)을 받으려면 비공개 저장소 접근 권한이 필요합니다. 앱은 회원가입 없이 쓸 수 있습니다.
+Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프리뷰 8](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.8)을 받으려면 비공개 저장소 접근 권한이 필요합니다. 앱은 회원가입 없이 쓸 수 있습니다.
 
 | 기기 | 다운로드 |
 |---|---|
@@ -34,7 +34,7 @@ Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프�
 | Intel Mac | [Connect · macOS amd64][intel] |
 | Windows x64 | [Connect · Windows amd64][win] |
 
-프리뷰 4~6은 기존 앱 위에 설치하면 설정과 페어링이 유지됩니다. 프리뷰 1~3은 [한 번 재설치](docs/CONNECT.md#이전-버전에서-업데이트)해야 합니다. APK는 서명돼 있습니다. 노트북용 프리뷰에는 Apple 공증과 Windows 게시자 서명이 없습니다. [다운로드 검증 방법](docs/BUILD.md#signing)
+프리뷰 4~7은 기존 앱 위에 설치하면 설정과 페어링이 유지됩니다. 프리뷰 1~3은 [한 번 재설치](docs/CONNECT.md#이전-버전에서-업데이트)해야 합니다. APK는 서명돼 있습니다. 노트북용 프리뷰에는 Apple 공증과 Windows 게시자 서명이 없습니다. [다운로드 검증 방법](docs/BUILD.md#signing)
 
 ## 첫 연결
 
@@ -71,7 +71,7 @@ Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프�
 |---|---|
 | Wi-Fi에 ‘인터넷 없음’이 뜸 | 연결을 유지하고 Connect 전용 창을 쓰세요. [PAC 또는 수동 프록시 설정](docs/CONNECT.md#직접-연결하거나-설정-복구하기)도 가능합니다. |
 | 승인했는데 일부 사이트에서 502 오류가 남 | 새 사이트를 열기 전후로 안내 페이지의 [요청·DNS·TCP·응답 수치](docs/CONNECT.md#승인했는데-사이트가-안-열릴-때)를 비교하세요. |
-| 폰을 잠그면 끊김 | [화면 잠금 진단](docs/CONNECT.md#화면-잠금-진단)으로 시작할 때와 2분, 30분 뒤에 Wi-Fi와 HTTPS를 따로 확인하세요. |
+| 폰을 잠그면 끊김 | **설정 → 화면 잠금 → 연결 기록**에서 끊긴 시각을 확인하세요. [화면 잠금 진단](docs/CONNECT.md#화면-잠금-진단)으로 시작할 때와 2분, 30분 뒤에 Wi-Fi와 HTTPS를 따로 확인하세요. |
 | 암호가 매번 바뀜 | [설정 → 전용 Wi-Fi](docs/CONNECT.md#암호와-화면-잠금)에서 **Android 임시 핫스팟 사용**을 끄세요. |
 
 ## 개발
@@ -89,7 +89,7 @@ bash scripts/desktop.sh
 
 [버그를 제보할 때](https://github.com/2lab-ai/zrelay/issues/new)는 버전, 기기, 운영체제와 처음 실패한 단계를 알려 주세요. 페어링 코드, IP, 암호, 방문 기록은 제외하세요.
 
-[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay.apk
-[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-macos-arm64.zip
-[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-macos-amd64.zip
-[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-windows-amd64.zip
+[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.8/zRelay.apk
+[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.8/zRelay-Connect-macos-arm64.zip
+[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.8/zRelay-Connect-macos-amd64.zip
+[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.8/zRelay-Connect-windows-amd64.zip

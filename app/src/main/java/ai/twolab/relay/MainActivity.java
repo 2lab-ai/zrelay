@@ -275,14 +275,15 @@ public final class MainActivity extends RelayScreen {
         settings.setVisibility(failed&&(RelayService.lastError.contains("권한")||RelayService.lastError.toLowerCase(Locale.ROOT).contains("permission"))?View.VISIBLE:View.GONE);
         long left=ready?r.remainingBytes():-1;
         boolean paused=ready&&left==0;
-        set(status,paused?tr("●  Paused","●  중계 일시정지"):on?(ready?tr("●  Sharing","●  공유 중"):tr("◌  Starting","◌  준비 중")):tr("○  Off","○  꺼짐"));
-        set(headline,paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):tr("Connect your laptop","내 노트북에 연결하기"));
+        boolean checking=ready&&r.checking();
+        set(status,checking?tr("◌  Checking","◌  확인 중"):paused?tr("●  Paused","●  중계 일시정지"):on?(ready?tr("●  Sharing","●  공유 중"):tr("◌  Starting","◌  준비 중")):tr("○  Off","○  꺼짐"));
+        set(headline,checking?tr("Checking private Wi-Fi","전용 Wi-Fi 재확인 중"):paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):tr("Connect your laptop","내 노트북에 연결하기"));
         RelaySettings o=current();
         set(wifiStatus,o.randomWifi?tr("Temporary credentials for this session","이번 공유에만 쓰는 임시 이름과 암호"):
                 tr("Saved name and password · reused next time","저장된 이름과 암호 · 다음 공유에도 유지"));
         boolean helper=ready?r.discoveryReady&&o.discovery:o.discovery;
         String connectionMode=helper?tr("Auto setup","자동 설정"):tr("Manual setup","수동 설정");
-        set(subline,paused?tr("Add 1 GB below to resume sharing.","아래에서 1 GB를 추가하면 다시 연결할 수 있어요."):
+        set(subline,checking?tr("Waiting to verify the network before new connections.","Wi-Fi를 확인한 뒤 새 연결을 받을게요."):paused?tr("Add 1 GB below to resume sharing.","아래에서 1 GB를 추가하면 다시 연결할 수 있어요."):
                 !on?connectionMode+"  ·  "+protocols(o):
                 !ready?tr("Waiting for the network address…","주소가 나타날 때까지 잠시 기다려 주세요."):
                 r.recovered&&r.clients().isEmpty()?tr("Wi-Fi restored. Approve each laptop again.","Wi-Fi를 복구했어요. 각 노트북을 다시 승인하세요."):
@@ -341,7 +342,8 @@ public final class MainActivity extends RelayScreen {
         set(ssid,r.ssid);set(password,showPass?r.pass:"••••••••");set(reveal,showPass?tr("Hide","숨기기"):tr("Show","보기"));
         set(endpoint,"http://"+r.address+":"+o.port+"/");
         List<NetworkPolicy.Client> list=r.clients();
-        StringBuilder key=new StringBuilder("live");int count=0;
+        int generation=r.generation();
+        StringBuilder key=new StringBuilder("live").append(generation).append(checking);int count=0;
         for(NetworkPolicy.Client c:list){key.append(c.ip).append('/').append(c.state);if(c.state==NetworkPolicy.ALLOWED)count++;}
         set(capacity,tr("Approved  ·  ","승인됨  ·  ")+count);
         long total=r.totalBytes();
@@ -366,8 +368,8 @@ public final class MainActivity extends RelayScreen {
                 LinearLayout actions=row(card,false,9);
                 boolean ok=c.state==NetworkPolicy.ALLOWED,blocked=c.state==NetworkPolicy.DENIED;
                 text(actions,ok?tr("Allowed","승인됨"):blocked?tr("Blocked","차단됨"):tr("Pending","승인 대기"),14,blocked?muted:ink,true,0);
-                if(!blocked)button(actions,tr("Block","차단"),soft,ink,v->change(r,c.ip,false));
-                if(!ok)button(actions,tr("Allow","승인"),ink,surface,v->change(r,c.ip,true));
+                if(!blocked)button(actions,tr("Block","차단"),soft,ink,v->change(r,generation,c.ip,false));
+                if(!ok&&!checking)button(actions,tr("Allow","승인"),ink,surface,v->change(r,generation,c.ip,true));
             }
         }
         for(NetworkPolicy.Client c:list)if(c.state!=NetworkPolicy.PENDING)set(counters.get(c.ip),tr("Down ","받음 ")+size(c.rx)+tr("    Up ","    보냄 ")+size(c.tx)
@@ -383,8 +385,8 @@ public final class MainActivity extends RelayScreen {
                     if(r==RelayService.running&&r.remainingBytes()>=0){r.addGB();render();}
                 }).show();
     }
-    void change(RelayService source,String ip,boolean approve){
-        if(source!=RelayService.running||!source.authorize(ip,approve))
+    void change(RelayService source,int generation,String ip,boolean approve){
+        if(source!=RelayService.running||!source.authorize(generation,ip,approve))
             Toast.makeText(this,tr("Check the pending requests and try again.","대기 목록을 확인하고 다시 시도하세요."),Toast.LENGTH_SHORT).show();
         render();
     }
