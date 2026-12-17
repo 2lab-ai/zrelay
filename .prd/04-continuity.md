@@ -28,3 +28,7 @@ The owner authorized one dedicated permanent signing key in the private reposito
 ## Preview 9 · Stale Android group
 
 - T38. On a slow Android 12 emulator we observed an inactive P2P interface and an old group snapshot after the 20-second startup deadline. A missing or down interface with zero clients is a candidate for recreation only after two checks one second apart with matching saved credentials, owner role and interface. Request creation without removing the cached group. An Android BUSY reply remains authoritative. Never assume that a cached group alone proves the phone is advertising.
+
+## Preview 10 · Empty group reports on screen lock
+
+- T39. On Android 12 an active group with the same interface and listener returned empty reports after screen off. Preview 9 incorrectly rebuilt it. Ignore repeated missing reports while the original interface index, name, address and prefix still match. A closed listener, confirmed loss of the interface or an explicit conflicting owner still takes precedence. Verify the same interface and grants after locking and unlocking.

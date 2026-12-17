@@ -137,13 +137,13 @@ jobs:
           cat > release.md <<'NOTES'
           **Android 11+ · macOS Apple silicon / Intel · Windows x64**
 
-          **Preview 9 · Wi-Fi recovery**. Install over previews 4–8. Existing desktop helpers still work. A single address lookup failure no longer shuts down sharing. If Android removes a saved Wi-Fi Direct group, zRelay can retry up to three times. After a rebuild, reconnect and approve the laptop IP again. See Settings → Screen lock → Connection history.
+          **Preview 10 · Wi-Fi recovery**. Install over previews 4–9. Existing desktop helpers still work. A single address lookup failure no longer shuts down sharing. If Android removes a saved Wi-Fi Direct group, zRelay can retry up to three times. After a rebuild, reconnect and approve the laptop IP again. See Settings → Screen lock → Connection history.
 
-          **프리뷰 9 · Wi-Fi 복구**. 프리뷰 4~8 위에 설치하세요. 노트북 도구는 그대로 사용해도 됩니다. 일시적인 주소 조회 실패를 재확인하고, 고정 Wi-Fi가 끊기면 최대 세 번 복구를 시도합니다. Wi-Fi를 다시 열면 노트북 IP를 다시 승인하세요. 설정 → 화면 잠금 → 연결 기록에서 중단 시각과 전원 상태를 확인하세요.
+          **프리뷰 10 · Wi-Fi 복구**. 프리뷰 4~9 위에 설치하세요. 노트북 도구는 그대로 사용해도 됩니다. 일시적인 주소 조회 실패를 재확인하고, 고정 Wi-Fi가 끊기면 최대 세 번 복구를 시도합니다. Wi-Fi를 다시 열면 노트북 IP를 다시 승인하세요. 설정 → 화면 잠금 → 연결 기록에서 중단 시각과 전원 상태를 확인하세요.
 
-          Preview 9 also checks for a stale group after a slow radio start. If Android still reports our saved group but the interface stays down and no clients are present, the app can request a new group without removing someone else's network.
+          During screen lock, Android may return no group information while Wi-Fi is healthy. Preview 10 keeps the original interface and approvals in this case. If Android still reports our saved group but the interface stays down and no clients are present, the app can request a new group without removing someone else's network.
 
-          시작이 느리거나 이전 Wi-Fi 정보가 남았을 때 다시 확인합니다. 저장한 이름과 암호가 일치하고 소유권을 확인한 경우에만 재생성을 시도합니다.
+          화면이 꺼지면 Android가 그룹 정보를 숨길 수 있습니다. 전용 인터페이스와 주소가 그대로면 공유와 승인을 유지합니다. 저장한 이름과 암호가 일치하고 소유권을 확인한 경우에만 재생성을 시도합니다.
 
           Automatic recovery requires phone Wi-Fi on, saved credentials, unchanged settings, screen-off sharing enabled, no session budget and no stop timer. Stop cancels recovery. Device power policy can still interrupt traffic.
 

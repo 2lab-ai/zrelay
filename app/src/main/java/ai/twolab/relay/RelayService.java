@@ -87,7 +87,7 @@ public final class RelayService extends Service {
     private final LinkGuard health = new LinkGuard();
     private boolean inFlight, repairing;
     private long lastGroupCheck;
-    private boolean registered, refreshGroup;
+    private boolean registered, refreshGroup, groupUnavailable;
     // Broadcasts are hints only. Ignore extras and verify against the active channel.
     private final BroadcastReceiver changes=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
@@ -172,10 +172,12 @@ public final class RelayService extends Service {
                     lastGroupCheck=now;
                     direct.check(group->{
                         if(!health.current(token)||gate==null)return;
-                        // A slow optional framework callback alone does not invalidate a healthy endpoint.
-                        if(group==LinkGuard.State.HEALTHY || group==LinkGuard.State.QUERY_FAILED && !health.checking())
-                            observed(snapshot);
-                        else observed(group);
+                        if(snapshot==LinkGuard.State.HEALTHY && group==LinkGuard.State.GROUP_MISSING){
+                            if(!groupUnavailable)event("Group report unavailable. Original Wi-Fi interface still active.",
+                                    "그룹 정보가 보이지 않지만 기존 Wi-Fi는 유지 중이에요.");
+                            groupUnavailable=true;
+                        }else if(group==LinkGuard.State.HEALTHY)groupUnavailable=false;
+                        observed(LinkGuard.combine(snapshot,group));
                     });
                 }else observed(snapshot);
             });
@@ -246,7 +248,7 @@ public final class RelayService extends Service {
         if(proxy!=null){carriedKernel+=proxy.kernelBytes();carriedFallback+=proxy.fallbacks();}
         closeEndpoints();
         address=ssid=pass=fingerprint="";
-        discoveryReady=inFlight=false;
+        discoveryReady=inFlight=groupUnavailable=false;
         local=null;
         attempts=0;
         message=tr("Restoring saved Wi-Fi","고정 Wi-Fi 복구 중")+"  ·  "+health.attempts()+"/3";
@@ -273,11 +275,15 @@ public final class RelayService extends Service {
         meter=null;
     }
     static final class Endpoint {
-        String name;
-        Inet4Address ip;
-        int prefix;
-        Endpoint(String name,Inet4Address ip,int prefix){this.name=name;this.ip=ip;this.prefix=prefix;}
-        String key(){return name+" "+ip.getHostAddress()+"/"+prefix;}
+        final String name;
+        final Inet4Address ip;
+        final int prefix, index;
+        Endpoint(String name,Inet4Address ip,int prefix,int index){
+            this.name=name;this.ip=ip;this.prefix=prefix;this.index=index;
+        }
+        // Recreated groups can reuse the same interface name, address and subnet.
+        // Never transfer active approvals to a different kernel interface.
+        String key(){return name+"#"+index+" "+ip.getHostAddress()+"/"+prefix;}
     }
     private static final class UpstreamConflict extends SocketException {}
     private List<Endpoint> interfaces() throws SocketException{return interfaces(null);}
@@ -302,7 +308,7 @@ public final class RelayService extends Service {
             for(InterfaceAddress link:ni.getInterfaceAddresses()){
                 InetAddress ip=link.getAddress();int prefix=link.getNetworkPrefixLength();
                 if(ip instanceof Inet4Address&&ip.isSiteLocalAddress()&&prefix>=16&&prefix<=30)
-                    out.add(new Endpoint(name,(Inet4Address)ip,prefix));
+                    out.add(new Endpoint(name,(Inet4Address)ip,prefix,ni.getIndex()));
             }
         }
         return out;

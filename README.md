@@ -6,7 +6,7 @@
   <a href="#download">Download</a> · <a href="docs/CONNECT.md">Setup</a> · <a href="MANIFESTO.md">Manifesto</a> · <a href="docs/BUILD.md">Build</a>
 </p>
 <p align="center">
-  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.9"><img alt="Preview 9" src="docs/preview.svg"></a>
+  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.10"><img alt="Preview 10" src="docs/preview.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="docs/mit.svg"></a>
 </p>
 
@@ -25,7 +25,7 @@ Your normal hotspot is simpler when you want every app online. Use zRelay for a 
 
 ## Download
 
-Get the APK and one Connect archive before switching networks. These [preview files](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.9) require access to this private repository. No account is needed to run zRelay.
+Get the APK and one Connect archive before switching networks. These [preview files](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.10) require access to this private repository. No account is needed to run zRelay.
 
 | Device | Download |
 |---|---|
@@ -34,7 +34,7 @@ Get the APK and one Connect archive before switching networks. These [preview fi
 | Mac with Intel | [Connect for macOS · amd64][intel] |
 | Windows x64 | [Connect for Windows · amd64][win] |
 
-Install over previews 4–8 to keep your settings. [Migrating from previews 1–3](docs/CONNECT.md#upgrading-a-preview) takes one reinstall. The APK is signed. Desktop builds are unsigned. [Verify your download](docs/BUILD.md#signing).
+Install over previews 4–9 to keep your settings. [Migrating from previews 1–3](docs/CONNECT.md#upgrading-a-preview) takes one reinstall. The APK is signed. Desktop builds are unsigned. [Verify your download](docs/BUILD.md#signing).
 
 ## Quick start
 
@@ -89,7 +89,7 @@ If a site’s first IP address stalls, zRelay can try the [other IP family after
 
 [Report a bug](https://github.com/2lab-ai/zrelay/issues/new) with the version, device, OS and first failing step. Omit pairing codes, IPs, passwords and browsing history.
 
-[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.9/zRelay.apk
-[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.9/zRelay-Connect-macos-arm64.zip
-[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.9/zRelay-Connect-macos-amd64.zip
-[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.9/zRelay-Connect-windows-amd64.zip
+[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.10/zRelay.apk
+[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.10/zRelay-Connect-macos-arm64.zip
+[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.10/zRelay-Connect-macos-amd64.zip
+[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.10/zRelay-Connect-windows-amd64.zip

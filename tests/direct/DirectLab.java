@@ -2,6 +2,7 @@ package ai.twolab.relay;
 import android.content.Context;
 import android.net.wifi.p2p.*;
 import android.os.Handler;
+import static ai.twolab.relay.LinkGuard.Decision.*;
 import static ai.twolab.relay.LinkGuard.State.*;
 import java.util.*;
 public final class DirectLab implements DirectGroup.Listener {
@@ -48,6 +49,76 @@ public final class DirectLab implements DirectGroup.Listener {
         a.stop();assert a.ready==1 && a.lost==0 && a.failed==0;
         System.out.println("PASS idle owner, transient null/partial, 3s timeout, stale replies, exception and stop");
     }
+    /** Replay the locked-screen failure: the endpoint works while Android omits group details. */
+    static void lockedScreen() {
+        DirectLab phone = new DirectLab();
+        phone.open();
+        WifiP2pConfig profile = phone.m.launched;
+        LinkGuard guard = new LinkGuard();
+        guard.ready(0);
+        int original = guard.generation();
+        WifiP2pGroup partial = new WifiP2pGroup(N, P, null, true);
+        WifiP2pGroup[] replies = {null, null, null, null, OWN, partial, partial, partial, partial, OWN};
+        // Each probe advances the virtual clock four seconds, for 30 minutes in total.
+        for (int i = 0; i < 450; i++) {
+            LinkGuard.State report = phone.probe(replies[i % replies.length]);
+            assert guard.observe(LinkGuard.combine(HEALTHY, report)) == KEEP : i;
+            assert !guard.checking() && guard.current(original) && guard.attempts() == 0;
+            assert phone.m.created == 1 && phone.m.removed == 0 && !phone.m.channel.closed;
+        }
+        assert phone.ready == 1 && phone.failed == 0 && phone.lost == 0;
+        assert phone.m.launched == profile && N.equals(profile.name) && P.equals(profile.pass);
+
+        // Two null snapshots with the endpoint really gone must still trigger recovery.
+        assert guard.observe(LinkGuard.combine(ADDRESS_MISSING, phone.probe(null))) == CHECK;
+        assert guard.observe(LinkGuard.combine(ADDRESS_MISSING, phone.probe(null))) == RESTORE;
+        assert guard.beginRetry(1_808_000L, true) == 1000 && !guard.current(original);
+        phone.group.detach();
+        assert phone.m.removed == 0 && phone.m.channel.closed && Handler.idle();
+        Handler.advance(1000);
+
+        DirectLab restored = new DirectLab();
+        restored.group.start(profile.name, profile.pass, true);
+        restored.m.answer(null);
+        assert restored.m.created == 1 && restored.m.removed == 0;
+        assert N.equals(restored.m.launched.name) && P.equals(restored.m.launched.pass);
+        restored.m.create.onSuccess();
+        restored.m.answer(OWN);
+        assert restored.ready == 1 && restored.failed == 0;
+        guard.ready(1_809_000L);
+        assert guard.observe(LinkGuard.combine(HEALTHY, restored.probe(OWN))) == KEEP;
+        guard.stop();
+        restored.stop();
+        assert guard.observe(HEALTHY) == STOP && guard.beginRetry(1_900_000L, true) == -1;
+        System.out.println("PASS 450 locked-screen checks, real endpoint loss, same profile recovery and stop");
+    }
+
+    static void explicitLoss() {
+        for (boolean revoked : new boolean[] {true, false}) {
+            DirectLab phone = new DirectLab();
+            phone.open();
+            LinkGuard guard = new LinkGuard();
+            guard.ready(0);
+            LinkGuard.State report;
+            if (revoked) {
+                phone.m.exception = new SecurityException();
+                List<LinkGuard.State> events = new ArrayList<>();
+                phone.group.check(events::add);
+                assert events.equals(Collections.singletonList(PERMISSION_LOST));
+                report = events.get(0);
+            } else {
+                report = phone.probe(OTHER);
+                assert report == OTHER_NETWORK;
+            }
+            assert guard.observe(LinkGuard.combine(HEALTHY, report)) == STOP;
+            guard.stop();
+            phone.group.detach();
+            phone.clean();
+            assert phone.m.removed == 0;
+        }
+        System.out.println("PASS healthy endpoint cannot override changed ownership or permission loss");
+    }
+
     static void channels(){
         for(boolean detach:new boolean[]{false,true}){
             DirectLab a=new DirectLab();a.open();
@@ -217,6 +288,8 @@ public final class DirectLab implements DirectGroup.Listener {
 
     public static void main(String[] args) {
         continuity();
+        lockedScreen();
+        explicitLoss();
         channels();
         reattach();
         shutdown();

@@ -20,6 +20,16 @@ final class LinkGuard {
         stableSince = now;
     }
 
+    // Android can repeatedly hide group information when the screen turns off.
+    // Missing metadata alone must never make us destroy a working P2P interface.
+    // An explicit contradiction or permission error always takes precedence.
+    static State combine(State endpoint, State group) {
+        if (endpoint != State.HEALTHY && endpoint != State.ADDRESS_MISSING) return endpoint;
+        if (group == State.HEALTHY || group == State.QUERY_FAILED) return endpoint;
+        if (group == State.GROUP_MISSING && endpoint == State.HEALTHY) return endpoint;
+        return group;
+    }
+
     Decision observe(State state) {
         if (stopped) return Decision.STOP;
         switch (state) {
