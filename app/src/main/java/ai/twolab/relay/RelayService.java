@@ -18,7 +18,17 @@ public final class RelayService extends Service {
     // Only the main thread accesses the service and presentation state.
     static RelayService running;
     static String lastError="";
-    String ssid="",pass="",address="",message="전용 Wi-Fi 준비 중";
+    String ssid="",pass="",address="",message="";
+    RelaySettings options=RelaySettings.DEFAULT;
+    String fingerprint="";
+    boolean discoveryReady;
+    private Discovery discovery;
+    private SessionMeter meter;
+    private final Runnable deadline=()->finish(tr("Session timer ended.","설정한 공유 시간이 끝났어요."));
+    private String tr(String en,String ko){return options.korean?ko:en;}
+    long totalBytes(){return meter==null?0:meter.total();}
+    long remainingBytes(){return meter==null?-1:meter.remaining();}
+    void addGB(){if(meter!=null)meter.addGB();}
     private WifiManager wifi;
     private ConnectivityManager cm;
     private WifiManager.LocalOnlyHotspotReservation reservation;
@@ -31,7 +41,7 @@ public final class RelayService extends Service {
     private final Set<String> original=new HashSet<>();
     private Endpoint local;
     private long lastCheck;
-    private final Runnable timeout=()->finish("Wi-Fi가 열리지 않았어요. 모바일 핫스팟을 끄고 다시 시도하세요.");
+    private final Runnable timeout=()->finish(tr("Wi-Fi timed out. Turn off the system hotspot and try again.","Wi-Fi가 열리지 않았어요. 모바일 핫스팟을 끄고 다시 시도하세요."));
     private final Runnable monitor=new Runnable(){
         public void run(){
             if(stopped.get()||gate==null)return;
@@ -42,8 +52,8 @@ public final class RelayService extends Service {
                     try{
                         boolean ok=false;
                         for(Endpoint e:interfaces())if(e.key().equals(local.key()))ok=true;
-                        if(!ok)ui.post(()->finish("전용 Wi-Fi 주소가 바뀌어 연결을 닫았어요."));
-                    }catch(Exception e){ui.post(()->finish("Wi-Fi 주소를 다시 확인할 수 없어 중지했어요."));}
+                        if(!ok)ui.post(()->finish(tr("The Wi-Fi address changed. Sharing stopped.","전용 Wi-Fi 주소가 바뀌어 연결을 닫았어요.")));
+                    }catch(Exception e){ui.post(()->finish(tr("Could not verify the Wi-Fi address. Sharing stopped.","Wi-Fi 주소를 다시 확인할 수 없어 중지했어요.")));}
                 });
             }
             ui.postDelayed(this,1000);
@@ -83,19 +93,21 @@ public final class RelayService extends Service {
         if(i==null||!START.equals(i.getAction())){finish("");return START_NOT_STICKY;}
         if(running==this||stopped.get())return START_NOT_STICKY;
         running=this;lastError="";
+        options=RelaySettings.load(this);
+        message=tr("Starting private Wi-Fi","전용 Wi-Fi 준비 중");
         wifi=getApplicationContext().getSystemService(WifiManager.class);cm=getSystemService(ConnectivityManager.class);
         try{
             getSystemService(NotificationManager.class).createNotificationChannel(
-                    new NotificationChannel(CHANNEL,"Wi-Fi 공유 상태",NotificationManager.IMPORTANCE_LOW));
+                    new NotificationChannel(CHANNEL,tr("Sharing status","Wi-Fi 공유 상태"),NotificationManager.IMPORTANCE_LOW));
             startForeground(11,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-        }catch(RuntimeException e){finish("공유 서비스를 시작할 수 없어요. 권한을 확인하세요.");return START_NOT_STICKY;}
-        if(wifi==null||cm==null){finish("이 기기에서는 Wi-Fi를 사용할 수 없어요.");return START_NOT_STICKY;}
+        }catch(RuntimeException e){finish(tr("Could not start sharing. Check app permissions.","공유 서비스를 시작할 수 없어요. 권한을 확인하세요."));return START_NOT_STICKY;}
+        if(wifi==null||cm==null){finish(tr("No Wi-Fi service available on this phone.","이 기기에서는 Wi-Fi를 사용할 수 없어요."));return START_NOT_STICKY;}
         ui.postDelayed(timeout,35000);
         worker.execute(()->{
             try{
                 for(Endpoint e:interfaces())original.add(e.key());
                 ui.post(this::requestWifi);
-            }catch(Exception ex){ui.post(()->finish("Wi-Fi 주소 확인 권한이 없어요. 주변 기기 권한을 확인하세요."));}
+            }catch(Exception ex){ui.post(()->finish(tr("Check the Nearby devices permission and try again.","Wi-Fi 주소 확인 권한이 없어요. 주변 기기 권한을 확인하세요.")));}
         });
         return START_NOT_STICKY;
     }
@@ -104,35 +116,48 @@ public final class RelayService extends Service {
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),f);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,RelayService.class).setAction(STOP),f);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.status)
-                .setContentTitle("zRelay  ·  전용 Wi-Fi").setContentText(message)
+                .setContentTitle(tr("zRelay  ·  Private Wi-Fi","zRelay  ·  전용 Wi-Fi")).setContentText(message)
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(new Notification.Action.Builder(null,"공유 종료",stop).build()).build();
+                .addAction(new Notification.Action.Builder(null,tr("Stop sharing","공유 종료"),stop).build()).build();
     }
     @SuppressWarnings("deprecation")
     private void requestWifi(){
         if(stopped.get())return;
         try{
-            wifi.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback(){
+            WifiManager.LocalOnlyHotspotCallback callback=new WifiManager.LocalOnlyHotspotCallback(){
                 @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation r){
                     if(stopped.get()){r.close();return;}
                     reservation=r;
                     SoftApConfiguration config=r.getSoftApConfiguration();
                     if(config==null||config.getSsid()==null||config.getPassphrase()==null||config.getPassphrase().length()<8){
-                        finish("보호된 Wi-Fi 정보를 받지 못해 중지했어요.");return;
+                        finish(tr("Android could not start password-protected Wi-Fi.","보호된 Wi-Fi 정보를 받지 못해 중지했어요."));return;
                     }
-                    ssid=config.getSsid();pass=config.getPassphrase();message="Wi-Fi 주소 확인 중";
+                    ssid=config.getSsid();pass=config.getPassphrase();message=tr("Checking Wi-Fi address","Wi-Fi 주소 확인 중");
                     locate();
                 }
-                @Override public void onStopped(){finish("Android에서 Wi-Fi를 종료했어요. 필요할 때 다시 열어 주세요.");}
+                @Override public void onStopped(){finish(tr("Android ended this Wi-Fi session. Start again when ready.","Android에서 Wi-Fi를 종료했어요. 필요할 때 다시 열어 주세요."));}
                 @Override public void onFailed(int code){
-                    if(code==ERROR_INCOMPATIBLE_MODE)finish("기본 모바일 핫스팟이나 Wi-Fi 공유가 켜져 있어요. 설정에서 끄고 다시 시도하세요.");
-                    else if(code==ERROR_NO_CHANNEL)finish("사용 가능한 Wi-Fi 채널이 없어요. Wi-Fi 연결을 해제한 뒤 다시 시도하세요.");
-                    else if(code==ERROR_TETHERING_DISALLOWED)finish("이 기기에서 Wi-Fi 공유가 제한되어 있어요.");
-                    else finish("Wi-Fi 생성 실패 ("+code+"). 기본 모바일 핫스팟과 기기 권한을 확인하세요.");
+                    if(code==ERROR_INCOMPATIBLE_MODE)finish(tr("Turn off the system hotspot or Wi-Fi sharing, then retry.","기본 모바일 핫스팟이나 Wi-Fi 공유가 켜져 있어요. 설정에서 끄고 다시 시도하세요."));
+                    else if(code==ERROR_NO_CHANNEL)finish(tr("No Wi-Fi channel available. Disconnect Wi-Fi and retry.","사용 가능한 Wi-Fi 채널이 없어요. Wi-Fi 연결을 해제한 뒤 다시 시도하세요."));
+                    else if(code==ERROR_TETHERING_DISALLOWED)finish(tr("This device restricts Wi-Fi sharing.","이 기기에서 Wi-Fi 공유가 제한되어 있어요."));
+                    else finish(tr("Wi-Fi failed ("+code+"). Check app permissions and turn off the system hotspot.","Wi-Fi 생성 실패 ("+code+"). 기본 모바일 핫스팟과 기기 권한을 확인하세요."));
                 }
-            },ui);
-        }catch(SecurityException ex){finish("주변 기기 권한을 허용하세요. Android 11·12에서는 위치 서비스도 켜야 합니다.");}
-        catch(RuntimeException ex){finish("다른 핫스팟을 닫고 다시 시도하세요.");}
+            };
+            if(Build.VERSION.SDK_INT>=37&&!options.ssid.isEmpty()){
+                CustomNetwork.start(wifi,options,callback,getMainExecutor());
+            }else wifi.startLocalOnlyHotspot(callback,ui);
+        }catch(SecurityException ex){finish(tr("Grant Nearby devices permission. On Android 11 or 12, enable precise location and location services.","주변 기기 권한을 허용하세요. Android 11·12에서는 위치 서비스도 켜야 합니다."));}
+        catch(RuntimeException ex){finish(tr("Stop other hotspots or reset your custom Wi-Fi settings, then retry.","다른 핫스팟을 닫고 다시 시도하세요."));}
+    }
+    private static final class CustomNetwork {
+        static void start(WifiManager manager,RelaySettings settings,
+                WifiManager.LocalOnlyHotspotCallback callback,Executor executor) {
+            SoftApConfiguration config=new SoftApConfiguration.Builder()
+                    .setWifiSsid(WifiSsid.fromBytes(settings.ssid.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .setPassphrase(settings.passphrase,SoftApConfiguration.SECURITY_TYPE_WPA2_PSK)
+                    .build();
+            manager.startLocalOnlyHotspotWithConfiguration(config,executor,callback);
+        }
     }
     private void locate(){
         if(stopped.get())return;
@@ -143,28 +168,40 @@ public final class RelayService extends Service {
                 if(fresh.size()!=1){
                     ui.post(()->{
                         if(stopped.get())return;
-                        if(++attempts>=18)finish("전용 Wi-Fi의 주소를 특정할 수 없어요. 기존 Wi-Fi를 끄고 모바일 데이터만 켠 뒤 다시 시도하세요.");
+                        if(++attempts>=18)finish(tr("Cannot identify the private IP. Disconnect Wi-Fi and use mobile data, then retry.","전용 Wi-Fi의 주소를 특정할 수 없어요. 기존 Wi-Fi를 끄고 모바일 데이터만 켠 뒤 다시 시도하세요."));
                         else ui.postDelayed(this::locate,550);
                     });
                     return;
                 }
                 Endpoint ep=fresh.get(0);
-                NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime);
-                listener=new LocalProxy(ep.ip,8787,policy,this::dial);
+                NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
+                SessionMeter budget=new SessionMeter(policy,options.budgetMB);
+                listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean);
                 final LocalProxy server=listener;
                 ui.post(()->{
                     if(stopped.get()){policy.close();server.close();return;}
                     ui.removeCallbacks(timeout);
-                    gate=policy;proxy=server;local=ep;address=ep.ip.getHostAddress();
-                    message="기기 승인 대기 및 연결 관리";
+                    gate=policy;proxy=server;local=ep;address=ep.ip.getHostAddress();meter=budget;
+                    if(options.stopMinutes>0)ui.postDelayed(deadline,options.stopMinutes*60_000L);
+                    if(options.discovery)worker.execute(()->startDiscovery(ep,policy));
+                    message=tr("Manage device approvals","기기 승인 대기 및 연결 관리");
                     getSystemService(NotificationManager.class).notify(11,notification());
                     ui.post(monitor);
                 });
             }catch(Exception ex){
                 if(listener!=null)listener.close();
-                ui.post(()->finish("프록시 수신을 시작하지 못했어요. 다른 공유 앱을 종료하고 다시 시도하세요."));
+                ui.post(()->finish(tr("Could not listen on this port. Choose another proxy port in Settings.","프록시 수신을 시작하지 못했어요. 다른 공유 앱을 종료하고 다시 시도하세요.")));
             }
         });
+    }
+    private void startDiscovery(Endpoint ep,NetworkPolicy policy){
+        try{
+            Discovery live=new Discovery(ep.ip,ep.prefix,policy,options);
+            ui.post(()->{
+                if(stopped.get()){live.close();return;}
+                discovery=live;fingerprint=live.code;discoveryReady=true;
+            });
+        }catch(Exception ignored){ /* The explicit proxy and PAC still work. */ }
     }
     boolean online(){
         Network n=cm.getActiveNetwork();if(n==null)return false;NetworkCapabilities cap=cm.getNetworkCapabilities(n);
@@ -185,6 +222,7 @@ public final class RelayService extends Service {
             if(stopped.get()||ms<1)break;
             Socket s=n.getSocketFactory().createSocket();
             try{
+                s.setTcpNoDelay(true);
                 s.connect(new InetSocketAddress(ip,port),ms);
                 if(stopped.get())throw new IOException("closed");
                 return s;
@@ -202,7 +240,8 @@ public final class RelayService extends Service {
         if(!stopped.compareAndSet(false,true))return;
         lastError=reason;
         if(running==this)running=null;
-        ui.removeCallbacks(timeout);ui.removeCallbacks(monitor);
+        ui.removeCallbacks(timeout);ui.removeCallbacks(monitor);ui.removeCallbacks(deadline);
+        if(discovery!=null)discovery.close();
         if(gate!=null)gate.close();
         if(proxy!=null)proxy.close();
         if(reservation!=null)try{reservation.close();}catch(RuntimeException ignored){}

@@ -13,18 +13,12 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 
-public final class MainActivity extends Activity {
+abstract class RelayScreen extends Activity {
     static final int PAPER=0xfff7f8f6,INK=0xff131b18,WHITE=0xffffffff,
             FADE=0xff53645c, GREEN=0xff126046, MINT=0xff99f5bf, SOFT=0xffedf1ee, WARN=0xff9b3425;
-    final Handler clock=new Handler(Looper.getMainLooper());
-    LinearLayout content,devices,info,summary;
-    TextView status,headline,subline,ssid,password,endpoint,amount,guideTitle,guide,capacity,error;
-    Button start,reveal,settings;
-    RadioGlyph icon;
-    String rendered="",lastWifi="";
-    boolean showPass=false,requesting=false;
-    final Map<String,TextView> counters=new LinkedHashMap<>();
-    final Runnable refresh=new Runnable(){public void run(){render();clock.postDelayed(this,800);}};
+    LinearLayout content,head;
+    boolean korean;
+    final String tr(String en, String ko){return korean?ko:en;}
     int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     GradientDrawable bg(int c,int radius){
         GradientDrawable shape=new GradientDrawable();shape.setColor(c);shape.setCornerRadius(dp(radius));return shape;
@@ -59,63 +53,135 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
+        korean=RelaySettings.isKorean(this);
         getWindow().setDecorFitsSystemWindows(false);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(PAPER);
-        scroll.setOnApplyWindowInsetsListener((v,ins)->{
-            Insets pad=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+        LinearLayout frame=new LinearLayout(this);
+        frame.setOrientation(LinearLayout.VERTICAL);
+        frame.setBackgroundColor(PAPER);
+        frame.setGravity(Gravity.CENTER_HORIZONTAL);
+        frame.setOnApplyWindowInsetsListener((v,ins)->{
+            Insets pad=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
             v.setPadding(pad.left,pad.top,pad.right,pad.bottom);return ins;
         });
-        FrameLayout wrap=new FrameLayout(this);scroll.addView(wrap,new ScrollView.LayoutParams(-1,-2));
-        content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18),dp(20),dp(18),dp(28));
-        wrap.addView(content,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_HORIZONTAL));
-        wrap.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int w=Math.min(r-l,dp(600));if(w>0&&content.getLayoutParams().width!=w){
-                FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)content.getLayoutParams();p.width=w;content.setLayoutParams(p);
+        head=row(frame,false,0);
+        head.setPadding(dp(18),dp(8),dp(18),dp(8));
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        frame.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18),dp(4),dp(18),dp(28));
+        scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
+        frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int w=Math.min(r-l-v.getPaddingLeft()-v.getPaddingRight(),dp(600));
+            for(View child:new View[]{head,scroll})if(w>0&&child.getLayoutParams().width!=w){
+                ViewGroup.LayoutParams p=child.getLayoutParams();p.width=w;child.setLayoutParams(p);
             }
         });
-        LinearLayout head=row(content,false,0);
+        setContentView(frame);
+    }
+}
+
+public final class MainActivity extends RelayScreen {
+    final Handler clock=new Handler(Looper.getMainLooper());
+    LinearLayout devices,info,summary,fingerprintBox;
+    TextView fingerprint,footer;
+    Button connect,extend;
+    ProgressBar usage;
+    TextView remaining;
+    RelaySettings savedSettings=RelaySettings.DEFAULT;
+    TextView status,headline,subline,ssid,password,endpoint,amount,guideTitle,guide,capacity,error;
+    Button start,reveal,settings;
+    RadioGlyph icon;
+    String rendered="",lastWifi="";
+    boolean showPass=false,requesting=false;
+    final Map<String,TextView> counters=new LinkedHashMap<>();
+    final Runnable refresh=new Runnable(){public void run(){render();clock.postDelayed(this,800);}};
+    @Override protected void onCreate(Bundle saved){
+        super.onCreate(saved);
         text(head,"zRelay",27,INK,true,0);
-        TextView brand=text(head,"2lab.ai",15,FADE,true,0);brand.setGravity(Gravity.END);
-        LinearLayout hero=block(content,INK,19);
+        button(head,tr("Settings","설정"),SOFT,GREEN,v->startActivity(new Intent(this,SettingsActivity.class)));
+        LinearLayout hero=block(content,INK,2);
         LinearLayout h=row(hero,false,0);
         status=text(h,"",14,MINT,true,0);
         icon=new RadioGlyph();h.addView(icon,new LinearLayout.LayoutParams(dp(54),dp(38)));
         headline=text(hero,"",25,WHITE,true,9);
         subline=text(hero,"",14,0xffd6e0da,false,8);
-        start=button(hero,"Wi-Fi 열기",MINT,INK,v->toggle());
+        start=button(hero,tr("Start Wi-Fi","Wi-Fi 열기"),MINT,INK,v->toggle());
         error=text(content,"",14,WARN,false,13);
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        settings=button(content,"앱 권한 설정",SOFT,INK,v->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
+        settings=button(content,tr("App permissions","앱 권한 설정"),SOFT,INK,v->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
         info=block(content,WHITE,12);
-        text(info,"Wi-Fi 이름",13,FADE,false,0);ssid=text(info,"",17,INK,true,4);ssid.setTextIsSelectable(true);
+        text(info,tr("Wi-Fi name","Wi-Fi 이름"),13,FADE,false,0);ssid=text(info,"",17,INK,true,4);ssid.setTextIsSelectable(true);
         LinearLayout passrow=row(info,false,12);LinearLayout left=new LinearLayout(this);left.setOrientation(LinearLayout.VERTICAL);
         passrow.addView(left,new LinearLayout.LayoutParams(0,-2,1));
-        text(left,"암호",13,FADE,false,0);
+        text(left,tr("Password","암호"),13,FADE,false,0);
         password=text(left,"",17,INK,false,4);password.setTypeface(Typeface.MONOSPACE);
-        reveal=button(passrow,"보기",SOFT,GREEN,v->{showPass=!showPass;render();});
-        text(info,"노트북 접속 주소",13,FADE,false,14);
+        reveal=button(passrow,tr("Show","보기"),SOFT,GREEN,v->{showPass=!showPass;render();});
+        fingerprintBox=row(info,true,10);
+        text(fingerprintBox,tr("Pairing code for the first connection","첫 연결 시 노트북에 입력할 코드"),13,FADE,false,0);
+        fingerprint=text(fingerprintBox,"",20,GREEN,true,4);
+        fingerprint.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        fingerprint.setTextIsSelectable(true);
+        text(info,tr("Open on your laptop","노트북 접속 주소"),13,FADE,false,12);
         endpoint=text(info,"",17,INK,true,4);endpoint.setTextIsSelectable(true);
         summary=row(content,true,18);LinearLayout line=row(summary,false,0);
-        text(line,"기기 승인",18,INK,true,0);
-        capacity=text(line,"0 / 2",14,GREEN,true,0);capacity.setGravity(Gravity.END);
-        devices=row(summary,true,0);amount=text(summary,"",13,FADE,false,8);
+        text(line,tr("Devices","기기 승인"),18,INK,true,0);
+        capacity=text(line,"",14,GREEN,true,0);capacity.setGravity(Gravity.END);
+        devices=row(summary,true,0);
+        LinearLayout traffic=block(summary,WHITE,12);
+        amount=text(traffic,"",15,INK,true,0);
+        usage=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        usage.setMax(1000);
+        LinearLayout.LayoutParams meter=new LinearLayout.LayoutParams(-1,dp(18));
+        meter.topMargin=dp(6);
+        traffic.addView(usage,meter);
+        remaining=text(traffic,"",13,FADE,false,5);
+        extend=button(traffic,tr("Add 1 GB","1 GB 추가"),SOFT,GREEN,v->confirmExtra());
+        text(traffic,tr("This app measures relayed data. Check your carrier app for your actual allowance.","앱이 중계한 양입니다. SKT 잔여량은 T world에서 확인하세요."),12,FADE,false,9);
         LinearLayout setup=block(content,WHITE,15);
-        guideTitle=text(setup,"연결 방법",17,INK,true,0);
+        guideTitle=text(setup,tr("Setup","연결 방법"),17,INK,true,0);
         guide=text(setup,"",14,FADE,false,12);guide.setLineSpacing(dp(4),1);
-        button(setup,"노트북 설정 보기",SOFT,INK,v->instructions());
-        TextView tiny=text(content,"승인은 이 Wi-Fi 세션의 IP 주소에만 적용되며 15분 동안 통신이 없으면 만료됩니다. 이동통신사 공유 한도가 적용될 수 있어요.",12,FADE,false,16);
-        tiny.setLineSpacing(dp(3),1);
-        setContentView(scroll);
+        connect=button(setup,tr("Get zRelay Connect","zRelay Connect 받기"),INK,WHITE,v->{
+            try{
+                startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/2lab-ai/zrelay/releases")));
+            }catch(ActivityNotFoundException e){
+                Toast.makeText(this,tr("Open github.com/2lab-ai/zrelay/releases on your laptop.","노트북에서 github.com/2lab-ai/zrelay/releases 를 여세요."),Toast.LENGTH_LONG).show();
+            }
+        });
+        button(setup,tr("Manual setup and PAC URL","수동 설정 · PAC 주소"),SOFT,INK,v->instructions());
+        footer=text(content,"",12,FADE,false,16);
+        footer.setLineSpacing(dp(3),1);
+        text(content,"2lab.ai  ·  zRelay 0.2",12,FADE,true,15);
+    }
+    RelaySettings current(){
+        RelayService s=RelayService.running;
+        return s!=null&&s.options!=null?s.options:savedSettings;
+    }
+    String protocols(RelaySettings o){
+        return o.http&&o.https?tr("HTTP and HTTPS","HTTP와 HTTPS"):o.http?"HTTP":"HTTPS";
     }
     void instructions(){
         RelayService s=RelayService.running;
-        String host=s==null||s.address.isEmpty()?"앱에 표시된 IP":s.address;
-        String tip="Wi-Fi에 연결한 뒤 브라우저에서 http://"+host+":8787/ 을 열고 휴대전화에서 본인 주소만 승인하세요.\n\n"+
-                "Mac\n시스템 설정 → 네트워크 → Wi-Fi 세부사항 → 프록시에서 웹 프록시(HTTP)와 보안 웹 프록시(HTTPS)를 켭니다. 둘 다 서버는 "+host+", 포트는 8787입니다.\n\n"+
-                "Windows\n설정 → 네트워크 및 인터넷 → 프록시 → 수동 설정에서 주소 "+host+"와 포트 8787을 입력하세요.\n\n"+
-                "연결을 마치면 프록시 설정을 원래대로 되돌리세요. 이 설정을 무시하는 앱과 UDP는 지원하지 않습니다.";
-        new AlertDialog.Builder(this).setTitle("노트북 프록시 설정").setMessage(tip).setPositiveButton("확인",null).show();
+        RelaySettings o=current();
+        String host=s==null||s.address.isEmpty()?tr("<phone IP>","<휴대전화 IP>"):s.address;
+        String root="http://"+host+":"+o.port+"/";
+        String tip=!korean?
+                "Join the private Wi-Fi. Open this address in the laptop browser and approve the matching IP on your phone.\n\n"+
+                root+"\n\nAutomatic proxy configuration (PAC)\n"+root+"proxy.pac\n\n"+
+                "Mac\nSystem Settings → Network → Wi-Fi → Details → Proxies. Turn on Automatic proxy configuration and enter the PAC URL.\n\n"+
+                "Windows\nSettings → Network & internet → Proxy. Enable Use setup script and enter the PAC URL.\n\n"+
+                "Manual entry\nUse "+host+" and port "+o.port+" for "+protocols(o)+".\n\n"+
+                "Restore your previous settings when done. UDP and apps that ignore the proxy are unsupported.":
+                "먼저 노트북을 전용 Wi-Fi에 연결하세요. 다음 주소를 브라우저에서 열고 휴대전화에서 같은 IP를 승인하세요.\n\n"+
+                root+"\n\n자동 프록시 구성(PAC)\n"+root+"proxy.pac\n\n"+
+                "Mac\n시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시에서 자동 프록시 구성에 위 PAC 주소를 입력하세요.\n\n"+
+                "Windows\n설정 → 네트워크 및 인터넷 → 프록시에서 설정 스크립트 사용을 켜고 PAC 주소를 입력하세요.\n\n"+
+                "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
+                "종료 후 원래 설정으로 복원하세요. 프록시를 무시하는 앱과 UDP는 지원하지 않습니다.";
+        if(o.discovery)tip+=tr(
+                "\n\nzRelay Connect options\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
+                "\n\nzRelay Connect 실행 옵션\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
+        new AlertDialog.Builder(this).setTitle(tr("Laptop setup","노트북에서 설정하기")).setMessage(tip).setPositiveButton(tr("OK","확인"),null).show();
     }
     void toggle(){
         RelayService r=RelayService.running;
@@ -134,7 +200,7 @@ public final class MainActivity extends Activity {
             startForegroundService(new Intent(this,RelayService.class).setAction(RelayService.START));
             start.setEnabled(false);clock.postDelayed(()->{start.setEnabled(true);render();},750);
         }catch(RuntimeException ex){
-            RelayService.lastError="서비스를 시작하지 못했어요. 앱을 연 상태에서 권한을 확인하세요.";render();
+            RelayService.lastError=tr("Could not start sharing. Check permissions while the app is open.","서비스를 시작하지 못했어요. 앱을 연 상태에서 권한을 확인하세요.");render();
         }
     }
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] grants){
@@ -142,9 +208,19 @@ public final class MainActivity extends Activity {
         if(code!=8)return;
         String required=Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION;
         if(checkSelfPermission(required)==PackageManager.PERMISSION_GRANTED)launch();
-        else{RelayService.lastError=Build.VERSION.SDK_INT>=33?"Wi-Fi를 열려면 주변 기기 권한을 허용하세요.":"Android 11·12에서 Wi-Fi를 열려면 정확한 위치 권한과 위치 서비스가 필요합니다.";render();}
+        else{RelayService.lastError=Build.VERSION.SDK_INT>=33?tr("Allow the Nearby devices permission to start Wi-Fi.","Wi-Fi를 열려면 주변 기기 권한을 허용하세요."):tr("On Android 11 and 12, allow precise location permission and turn on location services.","Android 11·12에서 Wi-Fi를 열려면 정확한 위치 권한과 위치 서비스가 필요합니다.");render();}
     }
-    @Override protected void onResume(){super.onResume();clock.removeCallbacks(refresh);refresh.run();}
+    @Override protected void onResume(){
+        super.onResume();
+        savedSettings=RelaySettings.load(this);
+        if(savedSettings.korean!=korean){
+            // Do not leave error text from the previous language in a recreated activity.
+            if(RelayService.running==null)RelayService.lastError="";
+            recreate();
+            return;
+        }
+        clock.removeCallbacks(refresh);refresh.run();
+    }
     @Override protected void onPause(){clock.removeCallbacks(refresh);showPass=false;password.setText("••••••••");super.onPause();}
     static String size(long x){
         if(x<1000)return x+" B";
@@ -161,44 +237,104 @@ public final class MainActivity extends Activity {
         if (showPass&&(getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)==0) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else if (!showPass&&(getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         error.setVisibility(failed?View.VISIBLE:View.GONE);set(error,RelayService.lastError);
-        settings.setVisibility(failed&&RelayService.lastError.contains("권한")?View.VISIBLE:View.GONE);
-        set(status,on?(ready?"●  공유 중":"◌  준비 중"):"○  꺼짐");
-        set(headline,on?(ready?"전용 Wi-Fi 연결 가능":r.message):"내 노트북에 연결하기");
-        set(subline,!on?"내가 승인한 노트북 두 대까지 웹 연결을 공유합니다.":!ready?"주소가 나타날 때까지 잠시 기다려 주세요.":r.online()?"휴대전화 인터넷 연결 확인됨":"휴대전화의 인터넷 연결을 확인하세요.");
-        set(start,!on?"Wi-Fi 열기":ready?"공유 종료":"취소");
+        settings.setVisibility(failed&&(RelayService.lastError.contains("권한")||RelayService.lastError.toLowerCase(Locale.ROOT).contains("permission"))?View.VISIBLE:View.GONE);
+        long left=ready?r.remainingBytes():-1;
+        boolean paused=ready&&left==0;
+        set(status,paused?tr("●  Paused","●  중계 일시정지"):on?(ready?tr("●  Sharing","●  공유 중"):tr("◌  Starting","◌  준비 중")):tr("○  Off","○  꺼짐"));
+        set(headline,paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):tr("Connect your laptop","내 노트북에 연결하기"));
+        RelaySettings o=current();
+        boolean helper=ready?r.discoveryReady&&o.discovery:o.discovery;
+        String connectionMode=helper?tr("Auto setup","자동 설정"):tr("Manual setup","수동 설정");
+        set(subline,paused?tr("Add 1 GB below to resume sharing.","아래에서 1 GB를 추가하면 다시 연결할 수 있어요."):
+                !on?connectionMode+"  ·  "+protocols(o):
+                !ready?tr("Waiting for the network address…","주소가 나타날 때까지 잠시 기다려 주세요."):
+                r.online()?tr("Your phone is online.","휴대전화 인터넷 연결 확인됨"):
+                tr("Check your phone’s internet connection.","휴대전화의 인터넷 연결을 확인하세요."));
+        set(start,!on?tr("Start Wi-Fi","Wi-Fi 열기"):ready?tr("Stop sharing","공유 종료"):tr("Cancel","취소"));
         info.setVisibility(ready?View.VISIBLE:View.GONE);summary.setVisibility(ready?View.VISIBLE:View.GONE);
-        set(guideTitle,ready?"노트북에서 할 일":"시작 전 확인");
-        set(guide,ready?
-                "1   위 Wi-Fi에 연결하고 ‘인터넷 없음’이 표시되어도 연결을 유지하세요.\n\n2   브라우저에서 위 접속 주소를 열고 휴대전화에서 기기를 승인하세요.\n\n3   HTTP와 HTTPS 프록시 주소를 "+r.address+", 포트를 8787로 설정하세요.":
-                "1   모바일 데이터를 켜고 기본 모바일 핫스팟을 끄세요. 기존 연결은 끊어집니다.\n\n2   Wi-Fi를 열고 표시된 이름과 암호로 노트북을 연결하세요.\n\n3   휴대전화에서 기기를 승인한 뒤 노트북의 웹 프록시를 설정하세요.");
+        fingerprintBox.setVisibility(ready&&helper?View.VISIBLE:View.GONE);
+        set(fingerprint,ready&&helper&&r.fingerprint!=null?r.fingerprint:"");
+        set(footer,!korean?
+                "Only approved IPs can connect. Approval expires after "+o.idleMinutes+" min of inactivity. "+
+                (o.stopMinutes==0?"":"Sharing stops after "+o.stopMinutes+" min. ")+
+                "Carrier limits may apply.":
+                "이 Wi-Fi의 IP별로 승인하며 "+o.idleMinutes+"분간 통신이 없으면 승인이 만료됩니다. "+
+                (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
+                "통신사 공유 한도가 적용될 수 있어요.");
+        connect.setVisibility(o.discovery?View.VISIBLE:View.GONE);
+        set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Auto setup unavailable","자동 연결을 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
+        String steps;
+        if(!korean){
+            steps=ready?"1   Join the Wi-Fi shown above. Stay connected even if it says “No internet.”":
+                    "1   Turn on mobile data and turn off your regular hotspot. Other devices will disconnect.";
+            if(helper){
+                steps+=ready?"\n\n2   Run zRelay Connect on the laptop. Enter the code above the first time.":
+                        "\n\n2   Run zRelay Connect from GitHub Releases on your laptop, then join this Wi-Fi.";
+                steps+="\n\n3   "+(o.openPage?"The setup page opens automatically. ":"")+"Approve the matching laptop IP on this phone.";
+                steps+="\n\nThe separate Chrome or Edge window closes on disconnect. Save your work first.";
+            }else{
+                steps+="\n\n2   Open the phone’s setup address in a browser and approve the laptop IP here.";
+                steps+="\n\n3   Set "+protocols(o)+" to "+(ready?r.address:"the IP shown here")+" on port "+o.port+".";
+            }
+        }else{
+            steps=ready?"1   표시된 Wi-Fi에 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요.":
+                    "1   모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.";
+            if(helper){
+                steps+=ready?"\n\n2   노트북에서 zRelay Connect를 실행하고 첫 연결 때 위 코드를 입력하세요.":
+                        "\n\n2   노트북에서 GitHub Releases의 zRelay Connect를 먼저 실행한 뒤 이 Wi-Fi에 연결하세요.";
+                steps+="\n\n3   "+(o.openPage?"연결 안내가 자동으로 열립니다. ":"")+"휴대전화에서 노트북 IP를 확인하고 승인하세요.";
+                steps+="\n\n별도 Chrome 또는 Edge 창은 연결이 끊기면 닫힙니다. 먼저 작업을 저장하세요.";
+            }else{
+                steps+="\n\n2   브라우저에서 "+(ready?"위 접속 주소를":"Wi-Fi를 연 뒤 표시되는 주소를")+" 열고 휴대전화에서 승인하세요.";
+                steps+="\n\n3   "+protocols(o)+" 프록시 서버에 "+(ready?r.address:"앱에 표시된 IP")+", 포트에 "+o.port+" 값을 입력하세요.";
+            }
+        }
+        set(guide,steps);
         if(!ready){
             rendered="";counters.clear();devices.removeAllViews();ssid.setText("");password.setText("");endpoint.setText("");return;
         }
-        set(ssid,r.ssid);set(password,showPass?r.pass:"••••••••");set(reveal,showPass?"숨기기":"보기");
-        set(endpoint,"http://"+r.address+":8787/");
+        set(ssid,r.ssid);set(password,showPass?r.pass:"••••••••");set(reveal,showPass?tr("Hide","숨기기"):tr("Show","보기"));
+        set(endpoint,"http://"+r.address+":"+o.port+"/");
         List<NetworkPolicy.Client> list=r.clients();
-        StringBuilder key=new StringBuilder("live");int count=0;long total=0;
-        for(NetworkPolicy.Client c:list){key.append(c.ip).append('/').append(c.state);if(c.state==NetworkPolicy.ALLOWED)count++;total+=c.rx+c.tx;}
-        set(capacity,count+" / 2 승인");set(amount,"이번 세션 중계량   "+size(total));
+        StringBuilder key=new StringBuilder("live");int count=0;
+        for(NetworkPolicy.Client c:list){key.append(c.ip).append('/').append(c.state);if(c.state==NetworkPolicy.ALLOWED)count++;}
+        set(capacity,tr("Approved  ·  ","승인됨  ·  ")+count);
+        long total=r.totalBytes();
+        set(amount,tr("Session usage   ","이번 공유에서 사용   ")+size(total));
+        usage.setVisibility(left<0?View.GONE:View.VISIBLE);
+        extend.setVisibility(left<0?View.GONE:View.VISIBLE);
+        if(left>=0)usage.setProgress((int)(1000d*total/Math.max(1L,total+left)));
+        remaining.setTextColor(paused?WARN:FADE);
+        set(remaining,left<0?tr("No app limit","앱 한도 없음"):paused?tr("Paused at your limit","한도 소진으로 일시정지"):tr("Remaining   ","남은 양   ")+size(left)+"  /  "+size(total+left));
         if(!rendered.equals(key.toString())){
             rendered=key.toString();devices.removeAllViews();counters.clear();
-            if(list.isEmpty())text(devices,"노트북에서 접속 주소를 열면 여기에 표시됩니다.",14,FADE,false,9);
+            if(list.isEmpty())text(devices,tr("Connection requests will appear here.","노트북에서 연결을 요청하면 여기에 표시됩니다."),14,FADE,false,9);
             for(NetworkPolicy.Client c:list){
                 LinearLayout card=block(devices,WHITE,10);
                 text(card,c.ip,17,INK,true,0);
                 counters.put(c.ip,text(card,"",13,FADE,false,4));
                 LinearLayout actions=row(card,false,9);
                 boolean ok=c.state==NetworkPolicy.ALLOWED,blocked=c.state==NetworkPolicy.DENIED;
-                text(actions,ok?"승인됨":blocked?"차단됨":"승인 대기",14,ok?GREEN:blocked?WARN:INK,true,0);
-                if(!blocked)button(actions,"차단",SOFT,WARN,v->change(r,c.ip,false));
-                if(!ok)button(actions,"승인",INK,WHITE,v->change(r,c.ip,true));
+                text(actions,ok?tr("Allowed","승인됨"):blocked?tr("Blocked","차단됨"):tr("Pending","승인 대기"),14,ok?GREEN:blocked?WARN:INK,true,0);
+                if(!blocked)button(actions,tr("Block","차단"),SOFT,WARN,v->change(r,c.ip,false));
+                if(!ok)button(actions,tr("Allow","승인"),INK,WHITE,v->change(r,c.ip,true));
             }
         }
-        for(NetworkPolicy.Client c:list)set(counters.get(c.ip),"받음 "+size(c.rx)+"    보냄 "+size(c.tx));
+        for(NetworkPolicy.Client c:list)set(counters.get(c.ip),tr("Down ","받음 ")+size(c.rx)+tr("    Up ","    보냄 ")+size(c.tx));
+    }
+    void confirmExtra(){
+        RelayService r=RelayService.running;
+        if(r==null||r.remainingBytes()<0)return;
+        new AlertDialog.Builder(this).setTitle(tr("Add 1 GB to this session?","이번 공유에 1 GB를 추가할까요?"))
+                .setMessage(tr("This raises the app limit for this session only. Your carrier allowance stays the same.","앱에서 허용하는 한도만 늘어납니다. SKT의 공유 가능량은 늘어나지 않습니다. 다음 공유에는 저장한 한도가 적용됩니다."))
+                .setNegativeButton(tr("Cancel","취소"),null)
+                .setPositiveButton(tr("Add 1 GB","1 GB 추가"),(dialog,which)->{
+                    if(r==RelayService.running&&r.remainingBytes()>=0){r.addGB();render();}
+                }).show();
     }
     void change(RelayService source,String ip,boolean approve){
         if(source!=RelayService.running||!source.authorize(ip,approve))
-            Toast.makeText(this,"현재 대기 목록과 승인 한도 두 대를 확인하세요.",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,tr("Check the pending requests and try again.","대기 목록을 확인하고 다시 시도하세요."),Toast.LENGTH_SHORT).show();
         render();
     }
     private final class RadioGlyph extends View{

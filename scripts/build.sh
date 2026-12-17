@@ -6,9 +6,9 @@ sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 : "${sdk:?Set ANDROID_HOME to the Android SDK directory}"
 sdk="$(cd "$sdk" && pwd -P)"
 tools="$sdk/build-tools/35.0.0"
-android="$sdk/platforms/android-35/android.jar"
+android="$sdk/platforms/android-37.0/android.jar"
 if [[ ! -f "$android" || ! -x "$tools/apksigner" ]]; then
-  echo 'Install Android SDK packages platforms;android-35 and build-tools;35.0.0.' >&2
+  echo 'Install Android SDK packages platforms;android-37.0 and build-tools;35.0.0.' >&2
   exit 1
 fi
 if [[ -n ${JAVA_HOME:-} ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
@@ -29,8 +29,8 @@ if [[ "$mode" != sign ]]; then
     src="$app/java/ai/twolab/relay"
     mkdir -p "$work"/{tests,classes,generated,dex}
     javac -encoding UTF-8 --release 8 -d "$work/tests" \
-      "$src"/{LocalProxy,NetworkPolicy}.java tests/{LocalProxyTest,NetworkPolicyTest}.java
-    for test in LocalProxyTest NetworkPolicyTest; do
+      "$src"/{LocalProxy,NetworkPolicy,RelayPage,SessionMeter}.java tests/{LocalProxyTest,NetworkPolicyTest,SessionMeterTest}.java
+    for test in LocalProxyTest NetworkPolicyTest SessionMeterTest; do
       java -ea -cp "$work/tests" "ai.twolab.relay.$test"
     done
 
@@ -49,8 +49,10 @@ if [[ "$mode" != sign ]]; then
       version+=(--version-name "$VERSION_NAME")
     fi
 
+    mkdir -p "$work/assets"
+    cp MANIFESTO*.md "$work/assets/"
     "$tools/aapt2" compile --dir "$app/res" -o "$work/res.zip"
-    "$tools/aapt2" link -I "$android" --manifest "$app/AndroidManifest.xml" \
+    "$tools/aapt2" link -I "$android" -A "$work/assets" --manifest "$app/AndroidManifest.xml" \
       --java "$work/generated" "${version[@]}" -o "$work/package.apk" "$work/res.zip"
     mapfile -d '' -t sources < <(find "$app/java" "$work/generated" -type f -name '*.java' -print0)
     javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$android:$tools/core-lambda-stubs.jar" -d "$work/classes" "${sources[@]}"

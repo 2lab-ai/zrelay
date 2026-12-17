@@ -1,7 +1,6 @@
 package ai.twolab.relay;
 
 import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
@@ -28,9 +27,14 @@ import java.util.regex.Pattern;
 
 /** A single Wi-Fi session. Each client connection carries one HTTP request or one TLS tunnel. */
 public final class LocalProxy implements Closeable {
+    public enum State { PENDING, APPROVED, BLOCKED, EXPIRED, EXHAUSTED }
     public interface Gate {
+        boolean local(String ip);
+        State status(String ip, boolean register);
         boolean allowed(String ip);
         void bytes(String ip, long up, long down);
+        default boolean exhausted() { return false; }
+        default int reserve(int n) { return n; }
     }
 
     /** Resolve on the selected upstream network. Reject all nonpublic destinations before dialing. */
@@ -43,6 +47,9 @@ public final class LocalProxy implements Closeable {
     private static final int HEADER_SECONDS = 15;
     private static final int IDLE_SECONDS = 180;
     private static final Pattern TOKEN = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
+    private static final Pattern LINES = Pattern.compile("\r\n");
+    private static final Pattern TARGET = Pattern.compile("[!-~]+");
+    private static final Pattern LENGTH = Pattern.compile("[0-9]{1,19}");
     private static final Pattern METHODS = Pattern.compile("GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS");
     private static final byte[] ESTABLISHED = latin("HTTP/1.1 200 Connection Established\r\n\r\n");
 
@@ -50,6 +57,8 @@ public final class LocalProxy implements Closeable {
     private final Dialer dialer;
     private final ServerSocket server;
     private final String localAuthority;
+    private final RelayPage page;
+    private final boolean http, https, korean;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor workers = pool("zRelay-client");
     private final ThreadPoolExecutor uploads = pool("zRelay-up");
@@ -57,19 +66,37 @@ public final class LocalProxy implements Closeable {
             Executors.newSingleThreadScheduledExecutor(r -> thread(r, "zRelay-timer"));
 
     public LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer) throws IOException {
+        this(bind, port, gate, dialer, true, true);
+    }
+
+    public LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https)
+            throws IOException {
+        this(bind, port, gate, dialer, http, https, false);
+    }
+
+    public LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
+            boolean korean) throws IOException {
+        if (!http && !https) throw new IllegalArgumentException("Enable at least one protocol");
         if (bind == null || bind.isAnyLocalAddress() || bind.isMulticastAddress()
                 || "255.255.255.255".equals(bind.getHostAddress()) || gate == null || dialer == null) {
             throw new IllegalArgumentException("A unicast bind address and both callbacks are required");
         }
         this.gate = gate;
         this.dialer = dialer;
+        this.http = http;
+        this.https = https;
+        this.korean = korean;
         server = new ServerSocket();
         try {
             server.bind(new InetSocketAddress(bind, port), MAX_SESSIONS);
             localAuthority = bind.getHostAddress() + ":" + server.getLocalPort();
+            page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean);
             timer.scheduleAtFixedRate(() -> {
                 long now = System.nanoTime();
-                for (Session s : sessions) if (now - s.deadline >= 0) s.close();
+                // Local setup, PAC and status never acquire a remote socket.
+                for (Session s : sessions) {
+                    if (now - s.deadline >= 0 || (s.remote != null && gate.exhausted())) s.close();
+                }
             }, 1, 1, TimeUnit.SECONDS);
             thread(this::accept, "zRelay-listener").start();
         } catch (IOException | RuntimeException e) {
@@ -147,27 +174,34 @@ public final class LocalProxy implements Closeable {
 
         @Override public void run() {
             try {
-                boolean permitted = gate.allowed(ip);
-                InputStream in = new BufferedInputStream(client.getInputStream());
-                String head = readHeader(in);
-                if (!permitted || !gate.allowed(ip)) {
-                    reply("403 Forbidden", "이 노트북의 주소는 " + ip + "입니다.\n\n"
-                            + "휴대전화의 zRelay에서 이 주소와 일치하는 기기만 승인하고 이 페이지를 새로고침하세요.");
+                if (!gate.local(ip)) return;
+                ClientStream in = new ClientStream(client.getInputStream());
+                Request req = parse(in.readHeader(), localAuthority);
+                if (req.localPath != null) {
+                    serveLocal(req);
                     return;
                 }
-                Request req = parse(head, localAuthority);
-                if (req.local) {
-                    reply("200 OK", "기기 " + ip + " 승인 완료\n\n"
-                            + "HTTP와 HTTPS 프록시에 아래 값을 입력하세요.\n"
-                            + "서버    " + server.getInetAddress().getHostAddress() + "\n포트    " + port()
-                            + "\n\n사용 후 기존 프록시 설정으로 되돌리세요.");
+                if (req.tunnel ? !https : !http) {
+                    reply("403 Forbidden", korean ? "휴대전화에서 이 방식의 웹 연결을 꺼 두었습니다."
+                            : "This protocol is disabled on the phone.");
                     return;
                 }
-                if (client.isClosed() || !gate.allowed(ip)) return;
+                if (client.isClosed()) return;
+                if (gate.exhausted()) {
+                    reply("403 Forbidden", korean ? "설정한 중계 한도에 도달했습니다. 휴대전화에서 한도를 늘리세요."
+                            : "Data limit reached. Increase the limit in zRelay on the phone.");
+                    return;
+                }
+                if (!gate.allowed(ip)) {
+                    reply("403 Forbidden", (korean ? "휴대전화에서 이 노트북의 주소 " + ip + "를 확인하고 승인하세요."
+                            : "Check and approve this laptop's IP " + ip + " on the phone.")
+                            + "\nhttp://" + localAuthority + "/");
+                    return;
+                }
                 touch();
                 remote = dialer.connect(req.host, req.tunnel ? 443 : 80);
                 // Revocation can race DNS and connect. No traffic may survive that race.
-                if (client.isClosed() || !gate.allowed(ip)) return;
+                if (client.isClosed() || gate.exhausted() || !gate.allowed(ip)) return;
                 OutputStream out = remote.getOutputStream();
                 OutputStream back = client.getOutputStream();
                 if (req.tunnel) {
@@ -182,46 +216,86 @@ public final class LocalProxy implements Closeable {
                         }
                     });
                 } else {
+                    if (gate.reserve(req.header.length) != req.header.length) {
+                        reply("403 Forbidden", korean ? "중계 한도가 부족합니다. 휴대전화에서 한도를 늘리세요."
+                                : "Insufficient data. Increase the limit in zRelay on the phone.");
+                        return;
+                    }
                     out.write(req.header);
                     gate.bytes(ip, req.header.length, 0);
+                    if (gate.exhausted()) return;
                     pump(in, out, true, req.length);
                 }
                 pump(remote.getInputStream(), back, false, -1);
-                if (!committed) reply("502 Bad Gateway", "서버에서 응답이 없습니다.");
+                if (!committed) reply("502 Bad Gateway", korean ? "서버에서 응답이 없습니다." : "No response from the server.");
             } catch (BadRequest invalid) {
-                reply("400 Bad Request", "HTTP 80, HTTPS 443 웹 요청만 지원합니다.");
+                reply("400 Bad Request", korean ? "HTTP 80, HTTPS 443 웹 요청만 지원합니다."
+                        : "Use HTTP on port 80 or HTTPS on port 443.");
             } catch (IOException | RuntimeException failed) {
-                if (!committed) reply("502 Bad Gateway", "연결할 수 없습니다. 주소와 모바일 데이터를 확인하세요.");
+                if (!committed) reply("502 Bad Gateway", korean ? "연결할 수 없습니다. 주소와 모바일 데이터를 확인하세요."
+                        : "Connection failed. Check the address and mobile data.");
             } finally {
                 close();
             }
         }
 
         private void pump(InputStream in, OutputStream out, boolean up, long remaining) throws IOException {
-            byte[] buffer = new byte[32768];
+            byte[] buffer = new byte[65536];
             while (remaining != 0) {
                 int n = in.read(buffer, 0, remaining < 0 ? buffer.length : (int)Math.min(remaining, buffer.length));
                 if (n < 0) {
                     if (remaining > 0) throw new EOFException();
                     break;
                 }
+                int grant = gate.reserve(n);
+                if (grant <= 0 || grant > n) throw new EOFException();
+                n = grant;
                 if (!up) committed = true;
                 out.write(buffer, 0, n);
                 touch();
                 gate.bytes(ip, up ? n : 0, up ? 0 : n);
+                if (gate.exhausted()) return;
                 if (remaining > 0) remaining -= n;
             }
         }
 
         private void reply(String status, String message) {
+            send(status, "text/plain; charset=utf-8", "zRelay\n\n" + message + "\n", false);
+        }
+
+        private State state(boolean register) {
+            State current = gate.status(ip, register);
+            return gate.exhausted() ? State.EXHAUSTED : current;
+        }
+
+        private void serveLocal(Request req) {
+            switch (req.localPath) {
+                case "/proxy.pac":
+                    send("200 OK", "application/x-ns-proxy-autoconfig", page.pac(), req.head);
+                    break;
+                case "/status":
+                    send("200 OK", "text/plain; charset=utf-8",
+                            state(false).name().toLowerCase(Locale.ROOT), req.head);
+                    break;
+                case "/":
+                    send("200 OK", "text/html; charset=utf-8", page.html(ip, state(!req.head)), req.head);
+                    break;
+                default:
+                    send("404 Not Found", "text/plain; charset=utf-8", "zRelay", req.head);
+            }
+        }
+
+        private void send(String status, String type, String body, boolean head) {
             if (committed || client.isClosed()) return;
             committed = true;
-            byte[] content = ("zRelay\n\n" + message + "\n").getBytes(StandardCharsets.UTF_8);
+            byte[] content = body.getBytes(StandardCharsets.UTF_8);
             try {
                 OutputStream out = client.getOutputStream();
                 out.write(latin("HTTP/1.1 " + status + "\r\nConnection: close\r\nCache-Control: no-store\r\n"
-                        + "Content-Type: text/plain; charset=utf-8\r\nContent-Length: " + content.length + "\r\n\r\n"));
-                out.write(content);
+                        + "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
+                        + "Referrer-Policy: no-referrer\r\nContent-Security-Policy: " + page.csp() + "\r\n"
+                        + "Content-Type: " + type + "\r\nContent-Length: " + content.length + "\r\n\r\n"));
+                if (!head) out.write(content);
             } catch (IOException ignored) { }
         }
     }
@@ -233,34 +307,50 @@ public final class LocalProxy implements Closeable {
     }
 
     private static final class Request {
-        boolean local, tunnel;
-        String host;
+        boolean head, tunnel;
+        String host, localPath;
         byte[] header;
         long length;
     }
 
-    /** Preserve bytes after CRLF CRLF: CONNECT clients may already have sent TLS data. */
-    private static String readHeader(InputStream in) throws IOException, BadRequest {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        int last = 0;
-        while (bytes.size() < MAX_HEADER) {
-            int ch = in.read();
-            if (ch < 0) throw new EOFException();
-            if (ch == 127 || (ch < 32 && ch != 13 && ch != 10 && ch != 9)) throw new BadRequest();
-            bytes.write(ch);
-            last = (last << 8) | ch;
-            if (last == 0x0d0a0d0a) return bytes.toString("ISO-8859-1");
+    /** Reads chunks until CRLF CRLF, leaving early HTTP body or TLS bytes in the same buffer. */
+    private static final class ClientStream extends BufferedInputStream {
+        ClientStream(InputStream in) { super(in, 8192); }
+
+        // Only the session thread reads the header before handing off to the upload worker.
+        String readHeader() throws IOException, BadRequest {
+            mark(MAX_HEADER);
+            int last = 0;
+            while (pos < MAX_HEADER) {
+                if (pos == count) {
+                    if (super.read() == -1) throw new EOFException();
+                    --pos;
+                }
+                byte[] bytes = buf;
+                int end = Math.min(count, MAX_HEADER);
+                for (int i = pos; i < end; ++i) {
+                    int ch = bytes[i] & 255;
+                    if (ch == 127 || (ch < 32 && ch != 13 && ch != 10 && ch != 9)) throw new BadRequest();
+                    last = (last << 8) | ch;
+                    if (last == 0x0d0a0d0a) {
+                        pos = i + 1;
+                        markpos = -1;
+                        return new String(bytes, 0, pos, StandardCharsets.ISO_8859_1);
+                    }
+                }
+                pos = end;
+            }
+            throw new BadRequest();
         }
-        throw new BadRequest();
     }
 
     private static Request parse(String head, String localAuthority) throws BadRequest {
-        String[] lines = head.split("\r\n");
+        String[] lines = LINES.split(head);
         if (lines.length == 0 || lines.length > 101) throw new BadRequest();
         for (String line : lines) if (line.indexOf('\r') >= 0 || line.indexOf('\n') >= 0) throw new BadRequest();
         String[] line = lines[0].split(" ", -1);
         if (line.length != 3 || !(line[2].equals("HTTP/1.1") || line[2].equals("HTTP/1.0"))
-                || !line[1].matches("[!-~]+")) throw new BadRequest();
+                || !TARGET.matcher(line[1]).matches()) throw new BadRequest();
         Request req = new Request();
         req.tunnel = line[0].equals("CONNECT");
         if (!req.tunnel && !METHODS.matcher(line[0]).matches()) throw new BadRequest();
@@ -282,7 +372,7 @@ public final class LocalProxy implements Closeable {
                     hostField = value;
                     break;
                 case "content-length":
-                    if (lengthSeen || !value.matches("[0-9]{1,19}")) throw new BadRequest();
+                    if (lengthSeen || !LENGTH.matcher(value).matches()) throw new BadRequest();
                     try { req.length = Long.parseLong(value); }
                     catch (NumberFormatException e) { throw new BadRequest(); }
                     lengthSeen = true;
@@ -301,9 +391,13 @@ public final class LocalProxy implements Closeable {
             }
         }
         if (hostField == null && "HTTP/1.1".equals(line[2])) throw new BadRequest();
-        if ("GET".equals(line[0]) && localAuthority.equals(hostField)
-                && (line[1].equals("/") || line[1].equals("http://" + localAuthority + "/"))) {
-            req.local = true;
+        if (localAuthority.equals(hostField)) {
+            req.head = "HEAD".equals(line[0]);
+            if ((!req.head && !"GET".equals(line[0])) || req.length != 0) throw new BadRequest();
+            String target = line[1], base = "http://" + localAuthority;
+            if (target.startsWith(base + "/")) target = target.substring(base.length());
+            if (!target.startsWith("/") || target.startsWith("//")) throw new BadRequest();
+            req.localPath = target;
             return req;
         }
 

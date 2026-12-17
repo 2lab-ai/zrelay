@@ -1,0 +1,57 @@
+//go:build interop
+
+package main
+
+import (
+	"net"
+	"os"
+	"strings"
+	"testing"
+)
+
+// scripts/test-discovery.sh supplies fresh packets from the actual Android signer.
+func TestJavaDiscoveryProof(t *testing.T) {
+	raw, err := os.ReadFile(os.Getenv("ZRELAY_DISCOVERY_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("unexpected JVM fixture format, got %d lines", len(lines))
+	}
+	code, first, second, restarted, public := lines[0], lines[1], lines[2], lines[3], lines[4]
+	src := &net.UDPAddr{IP: net.IPv4(192, 168, 169, 17), Port: discoveryPort}
+	parse := func(data, nonce string) (phone, bool) { return parseReply(data, src, sampleNetwork(), nonce) }
+	a, ok := parse(first, challenge)
+	if !ok || !a.open || a.host != "192.168.169.17" || a.port != 8877 || !hex32(a.session) {
+		t.Fatal("could not verify JVM response or its endpoint")
+	}
+	if len(code) != 12 || parseCode(code) != a.pin[:12] || code != a.pin[:12] {
+		t.Fatal("desktop pin does not match the phone's displayed code")
+	}
+	if _, ok = parse(first, sessionID); ok {
+		t.Fatal("replayed proof accepted for a different nonce")
+	}
+	b, ok := parse(second, sessionID)
+	if !ok || !a.sameSession(b) {
+		t.Fatal("second challenge did not preserve the same AP session")
+	}
+	c, ok := parse(restarted, challenge)
+	if !ok || c.open || c.pin != a.pin || c.session == a.session {
+		t.Fatal("wrong identity, preference, or new session")
+	}
+	for _, change := range [][2]string{{a.session, strings.Repeat("0", 32)}, {" 8877 ", " 8899 "}, {" 1 ", " 0 "}} {
+		if _, ok = parse(strings.Replace(first, change[0], change[1], 1), challenge); ok {
+			t.Fatal("accepted modified signed message")
+		}
+	}
+	src.IP = net.IPv4(192, 168, 169, 18)
+	if _, ok = parse(first, challenge); ok {
+		t.Fatal("accepted proof from a different private IP")
+	}
+	src.IP = net.IPv4(192, 0, 2, 17)
+	external := &net.IPNet{IP: net.IPv4(192, 0, 2, 75), Mask: net.CIDRMask(24, 32)}
+	if _, ok = parseReply(public, src, external, challenge); ok {
+		t.Fatal("accepted a signed non-private address")
+	}
+}

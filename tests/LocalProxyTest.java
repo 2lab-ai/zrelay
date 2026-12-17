@@ -21,7 +21,10 @@ public final class LocalProxyTest {
     private static final String LOCAL_IP = "127.0.0.1";
     private static final AtomicInteger dials = new AtomicInteger();
     private static final AtomicLong up = new AtomicLong(), down = new AtomicLong();
+    private static final AtomicInteger registrations = new AtomicInteger(), checks = new AtomicInteger();
     private static volatile boolean approved;
+    private static volatile boolean exhausted;
+    private static volatile int remaining = -1;
 
     private static void check(boolean ok, String detail) {
         if (!ok) throw new AssertionError(detail);
@@ -46,15 +49,59 @@ public final class LocalProxyTest {
         return result.toString("ISO-8859-1");
     }
 
-    private static void status(int port, String text, int code) throws IOException {
+    private static String status(int port, String text, int code) throws IOException {
         try (Socket c = request(port, text)) {
-            String response = read(c, 4096);
+            String response = new String(read(c, 32768).getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
             check(response.startsWith(PREFIX + code), "Expected status " + code + ", got " + response);
             if (text.startsWith("GET / HTTP/1.1") && (code == 403 || code == 200)) {
                 check(response.contains(LOCAL_IP), "The laptop cannot identify its own approval request");
                 if (code == 200) check(response.contains(Integer.toString(port)), "Missing proxy port");
             }
+            return response;
         }
+    }
+
+    private static String local(int port, String path) {
+        return "GET " + path + " HTTP/1.1\r\nHost: " + LOCAL_IP + ":" + port + "\r\n\r\n";
+    }
+
+    private static void testSetup(int port) throws IOException {
+        int at = checks.get(), started = registrations.get();
+        String endpoint = LOCAL_IP + ":" + port;
+        String pac = status(port, local(port, "/proxy.pac"), 200);
+        check(pac.contains("Content-Type: application/x-ns-proxy-autoconfig\r\n")
+                && pac.contains("function FindProxyForURL(") && pac.contains("PROXY " + endpoint)
+                && pac.contains("return 'DIRECT'") && !pac.contains("dnsResolve"), "Bad PAC");
+        String head = status(port, local(port, "/proxy.pac").replace("GET ", "HEAD "), 200);
+        check(head.endsWith(EOL + EOL), "HEAD has a body");
+        check(status(port, local(port, "/status"), 200).endsWith("pending"), "Expected pending");
+        status(port, local(port, "/missing"), 404);
+        status(port, local(port, "/proxy.pac").replace("GET ", "POST "), 400);
+        status(port, local(port, "/").replace(LOCAL_IP, "other.invalid"), 400);
+        status(port, local(port, "/status").replace(LOCAL_IP, "other.invalid"), 400);
+        status(port, local(port, "/proxy.pac").replace(LOCAL_IP, "other.invalid"), 400);
+        status(port, local(port, "http://other.invalid/"), 400);
+        status(port, local(port, "//other.invalid/"), 400);
+        status(port, local(port, "/").replace(EOL + EOL, EOL + "Content-Length: 1\r\n\r\nx"), 400);
+        check(registrations.get() == started, "A read-only route registered a client");
+        String setup = status(port, local(port, "/"), 200);
+        check(setup.contains("<html lang=\"en\"") && setup.contains("data-state=\"pending\"")
+                && setup.contains("http://" + endpoint + "/proxy.pac") && setup.contains("fetch('/status'")
+                && setup.contains("Content-Security-Policy:") && setup.contains("frame-ancestors 'none'")
+                && setup.contains("Cache-Control: no-store"), "Invalid setup HTML or security headers");
+        check(registrations.get() == started + 1, "Landing page must register the laptop");
+        approved = true;
+        check(status(port, local(port, "/status"), 200).endsWith("approved"), "Approval not visible");
+        check(status(port, local(port, "http://" + endpoint + "/"), 200).contains("data-state=\"approved\""),
+                "Proxied setup URL did not reach the phone");
+        check(status(port, local(port, "/proxy.pac"), 200).equals(pac), "PAC changed on approval");
+        check(checks.get() == at, "Portal request reset grant expiration");
+        exhausted = true;
+        status(port, CONNECT, 403);
+        status(port, GET + EOL, 403);
+        check(status(port, local(port, "/status"), 200).endsWith("exhausted"), "Missing budget signal");
+        check(status(port, local(port, "/"), 200).contains("data-state=\"exhausted\""), "Missing budget UI");
+        exhausted = approved = false;
     }
 
     private static void closed(Socket s) throws IOException {
@@ -82,6 +129,46 @@ public final class LocalProxyTest {
             GET + "X-Long: " + new String(new char[32768]).replace('\0', 'x') + "\r\n\r\n"
         };
         for (String message : bad) status(port, message, 400);
+    }
+
+    private static void testBoundaries(int port) throws IOException {
+        String start = local(port, "/status").replace(EOL + EOL, EOL + "X-Padding: ");
+        for (int size : new int[]{8191, 8192, 8193, 8194, 8195, 16385, 32768, 32769}) {
+            String h = start + new String(new char[size - start.length() - 4]).replace('\0', 'a') + EOL + EOL;
+            status(port, h, size > 32768 ? 400 : 200);
+        }
+    }
+
+    private static void testTruncation(int port, ServerSocket upstream) throws IOException {
+        remaining = 3;
+        String established = "HTTP/1.1 200 Connection Established\r\n\r\n";
+        String header = CONNECT.replace(EOL + EOL, EOL + "X-Padding: " +
+                new String(new char[10000]).replace('\0', 'a') + EOL + EOL);
+        try (Socket c = request(port, header + "abcdef"); Socket u = upstream.accept()) {
+            u.setSoTimeout(3500);
+            check(established.equals(read(c, established.length())), "Large header blocked CONNECT");
+            check("abc".equals(read(u, 8)), "Upload exceeded the data limit or lost buffered TLS bytes");
+            check(remaining == 0, "Bytes not reserved");
+        }
+        remaining = 3;
+        try (Socket c = request(port, CONNECT); Socket u = upstream.accept()) {
+            u.setSoTimeout(3500);
+            check(established.equals(read(c, established.length())), "Missing CONNECT response");
+            send(u, "123456");
+            check("123".equals(read(c, 10)), "Download exceeded the data limit");
+        }
+        remaining = -1;
+        // A different device exhausts the budget while this tunnel sits idle.
+        try (Socket c = request(port, CONNECT); Socket u = upstream.accept()) {
+            u.setSoTimeout(3500);
+            check(established.equals(read(c, established.length())), "Idle CONNECT not established");
+            exhausted = true;
+            closed(c);
+            closed(u);
+            check(status(port, local(port, "/status"), 200).endsWith("exhausted"), "Status unavailable at limit");
+        } finally {
+            exhausted = false;
+        }
     }
 
     private static void plain(int port, ServerSocket upstream) throws IOException {
@@ -131,7 +218,19 @@ public final class LocalProxyTest {
     public static void main(String[] args) throws Exception {
         Inet4Address local = (Inet4Address)InetAddress.getByName(LOCAL_IP);
         LocalProxy.Gate gate = new LocalProxy.Gate() {
-            @Override public boolean allowed(String ip) { return approved && LOCAL_IP.equals(ip); }
+            @Override public boolean local(String ip) { return LOCAL_IP.equals(ip); }
+            @Override public LocalProxy.State status(String ip, boolean register) {
+                if (register) registrations.incrementAndGet();
+                return approved ? LocalProxy.State.APPROVED : LocalProxy.State.PENDING;
+            }
+            @Override public boolean allowed(String ip) { checks.incrementAndGet(); return approved && local(ip); }
+            @Override public boolean exhausted() { return exhausted || remaining == 0; }
+            @Override public synchronized int reserve(int n) {
+                if (remaining < 0) return n;
+                int grant = Math.min(n, remaining);
+                remaining -= grant;
+                return grant;
+            }
             @Override public void bytes(String ip, long out, long in) {
                 up.addAndGet(out);
                 down.addAndGet(in);
@@ -151,11 +250,29 @@ public final class LocalProxyTest {
                 new LocalProxy((Inet4Address)InetAddress.getByName("0.0.0.0"), 0, gate, dialer).close();
                 throw new AssertionError("Wildcard bind accepted");
             } catch (IllegalArgumentException expected) { }
+            try {
+                new LocalProxy(local, 0, gate, dialer, false, false).close();
+                throw new AssertionError("No enabled protocol");
+            } catch (IllegalArgumentException expected) { }
+            approved = true;
+            for (boolean http : new boolean[]{false,true}) {
+                try (LocalProxy proxy = new LocalProxy(local, 0, gate, dialer, http, !http, true)) {
+                    int p = proxy.port();
+                    String pac = status(p, local(p, "/proxy.pac"), 200);
+                    check(pac.contains("scheme === '" + (http ? "https" : "http") + "') return 'PROXY "
+                            + LOCAL_IP + ":" + p + "'; // Disabled.") && !pac.contains("; DIRECT"),
+                            "PAC must direct disabled web protocols to local rejection");
+                    check(status(p, local(p, "/"), 200).contains("<html lang=\"ko\""), "Language mismatch");
+                    check(status(p, http ? CONNECT : GET + EOL, 403).contains("휴대전화"), "Missing translated error");
+                }
+            }
+            approved = false;
             Socket stalled;
             try (LocalProxy proxy = new LocalProxy(local, 0, gate, dialer)) {
                 port = proxy.port();
                 String setup = "GET / HTTP/1.1\r\nHost: " + LOCAL_IP + ":" + port + "\r\n\r\n";
-                status(port, setup, 403);
+                testSetup(port);
+                testBoundaries(port);
                 status(port, CONNECT, 403);
                 status(port, GET + EOL, 403);
                 approved = true;
@@ -167,6 +284,7 @@ public final class LocalProxyTest {
                 check(dials.get() == 2, "Unexpected external request");
                 approved = true;
                 status(port, GET.replace("test.invalid", "fail.invalid") + EOL, 502);
+                testTruncation(port, upstream);
                 stalled = request(port, "GET ");
                 status(port, setup, 200);
             }
@@ -176,6 +294,6 @@ public final class LocalProxyTest {
                 throw new AssertionError("Server remained open after close()");
             } catch (IOException expected) { }
         }
-        System.out.println("LocalProxyTest PASS: local approvals, framing, HTTP, CONNECT, usage, revocation, errors and shutdown");
+        System.out.println("LocalProxyTest PASS: portal, PAC, languages, protocols, quota, approvals, HTTP, CONNECT, usage and shutdown");
     }
 }

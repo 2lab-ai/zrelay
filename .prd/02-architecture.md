@@ -1,5 +1,7 @@
 Status: in-progress
 
+> 2026-12-17 · [03-connect](03-connect.md) supersedes the two-device restriction and the original manual setup.
+
 # Android와 노트북의 연결 경계
 
 2026-12-17

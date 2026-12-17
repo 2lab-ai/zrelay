@@ -14,11 +14,38 @@ public final class NetworkPolicyTest {
         for(String x:new String[]{"192.168.8.0","192.168.8.255","192.168.8.147","192.168.7.2","192.168.8.02","::1","no"})check(!p.allowed(x));
         check(p.snapshot().isEmpty()&&!p.set(a,true));
         check(!p.allowed(a)&&!p.allowed(b)&&!p.allowed(c));
-        check(p.set(a,true)&&p.set(b,true)&&!p.set(c,true));
+        check(p.set(a,true)&&p.set(b,true)&&p.set(c,true));
         p.bytes(a,123,321);check(p.snapshot().get(0).rx==321);
         check(p.set(a,false)&&!p.allowed(a)&&p.set(c,true));
         time[0]+=NetworkPolicy.IDLE;check(!p.allowed(c)&&p.expire().size()==2);
         check(p.set(b,true)&&p.allowed(b));p.close();check(!p.allowed(b)&&p.snapshot().isEmpty());
-        System.out.println("NetworkPolicy PASS: destinations, subnet, two clients, counters, revocation, timeout, close");
+        NetworkPolicy open=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.8.147"),24,()->time[0],1);
+        check(open.status(a,false)==LocalProxy.State.EXPIRED&&open.snapshot().isEmpty());
+        check(open.status("192.168.7.2",true)==LocalProxy.State.BLOCKED&&open.snapshot().isEmpty());
+        for(int i=1;i<=24;i++){
+            String ip="192.168.8."+i;
+            check(open.status(ip,true)==LocalProxy.State.PENDING);
+        }
+        check(open.snapshot().size()==24);
+        for(int i=1;i<=24;i++)check(open.set("192.168.8."+i,true));
+        time[0]+=59_999;
+        check(open.status(a,true)==LocalProxy.State.APPROVED);
+        check(open.status(a,false)==LocalProxy.State.APPROVED);
+        check(open.allowed(b));
+        time[0]++;
+        check(open.status(a,false)==LocalProxy.State.PENDING);
+        check(open.expire().size()==23&&open.allowed(b));
+        check(open.set(c,false)&&open.status(c,true)==LocalProxy.State.BLOCKED);
+        time[0]+=180_000;
+        check(open.expire().size()==1&&open.status(a,false)==LocalProxy.State.EXPIRED);
+        check(open.status(c,false)==LocalProxy.State.BLOCKED);
+        open.close();
+        for(int minutes:new int[]{0,-1,1441}){
+            try {
+                new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.8.147"),24,()->0L,minutes);
+                throw new AssertionError("Invalid timeout");
+            } catch(IllegalArgumentException expected){}
+        }
+        System.out.println("NetworkPolicy PASS: subnet, 24 concurrent approvals, idle expiration despite polling, revocation");
     }
 }

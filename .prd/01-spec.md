@@ -1,5 +1,7 @@
 Status: in-progress
 
+> 2026-12-17 · [03-connect](03-connect.md) supersedes the two-device restriction and the original manual setup.
+
 # zRelay · 개인용 Wi-Fi 웹 프록시
 
 2026-12-17 | Android 11 이상 | 2lab-ai/zrelay

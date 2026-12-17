@@ -13,3 +13,12 @@ Status: in-progress
 3. 공유 종료 후 노트북의 프록시를 원복한다. 다음 세션에서 이전 승인이 사라졌는지 확인한다.
 
 통신사 과금 분류는 앱에서 검증할 수 없다.
+
+## R4 · Public preview
+
+| ID | Status | Scope | Branch | Proof |
+|---|---|---|---|---|
+| W4 | 🟡 | Discovery, approval page and laptop companion | main | protocol, replay, browser scoping |
+| W5 | 🟡 | Settings, languages and client policy | main | Android and socket tests |
+| W6 | 🟡 | Rights, project comparison and throughput | main | docs and live benchmark |
+| G3 | 🟡 | Public MIT preview | main | downloadable assets and checksums |

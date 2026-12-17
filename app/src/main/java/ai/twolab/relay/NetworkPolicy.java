@@ -22,10 +22,17 @@ final class NetworkPolicy implements LocalProxy.Gate {
     }
     private final Clock clock;
     private final int host,mask;
+    private final long idle;
     private boolean closed;
     private final LinkedHashMap<String,Client> clients=new LinkedHashMap<>();
     NetworkPolicy(Inet4Address ap,int prefix,Clock clock){
+        this(ap,prefix,clock,15);
+    }
+    NetworkPolicy(Inet4Address ap,int prefix,Clock clock,int idleMinutes){
         if(!ap.isSiteLocalAddress()||prefix<16||prefix>30) throw new IllegalArgumentException("invalid AP");
+        if(clock==null||idleMinutes<1||idleMinutes>1440)
+            throw new IllegalArgumentException("invalid access policy");
+        this.idle=idleMinutes*60_000L;
         this.clock=clock; host=ipv4(ap.getHostAddress()); mask=-1<<(32-prefix);
     }
     private static int ipv4(String ip){
@@ -44,7 +51,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
         }
         return n==4?out:-1;
     }
-    boolean local(String ip){
+    @Override public boolean local(String ip){
         int a=ipv4(ip);
         return a!=-1 && a!=host && (a&mask)==(host&mask) && (a&~mask)!=0 && (a&~mask)!=~mask;
     }
@@ -66,16 +73,25 @@ final class NetworkPolicy implements LocalProxy.Gate {
                 && !(x==32 && y==1 && (z<2 || (z==13 && w==184)))
                 && !(x==63 && (y&240)==240);
     }
-    @Override public synchronized boolean allowed(String ip){
-        if(closed||!local(ip))return false;
+    /** Status, setup and PAC requests must never keep a grant alive. */
+    @Override public synchronized LocalProxy.State status(String ip,boolean register){
+        if(closed||!local(ip))return LocalProxy.State.BLOCKED;
         Client c=clients.get(ip);
         long now=clock.now();
         if(c==null){
-            if(clients.size()<12)clients.put(ip,new Client(ip,now));
-            return false;
+            if(!register)return LocalProxy.State.EXPIRED;
+            clients.put(ip,new Client(ip,now));
+            return LocalProxy.State.PENDING;
         }
-        if(c.state!=ALLOWED||now-c.touched>=IDLE)return false;
-        c.touched=now;return true;
+        if(c.state==DENIED)return LocalProxy.State.BLOCKED;
+        if(c.state==ALLOWED&&now-c.touched<idle)return LocalProxy.State.APPROVED;
+        if(c.state==PENDING&&register)c.touched=now;
+        return LocalProxy.State.PENDING;
+    }
+    @Override public synchronized boolean allowed(String ip){
+        if(status(ip,true)!=LocalProxy.State.APPROVED)return false;
+        clients.get(ip).touched=clock.now();
+        return true;
     }
     @Override public synchronized void bytes(String ip,long up,long down){
         Client c=clients.get(ip);
@@ -86,10 +102,6 @@ final class NetworkPolicy implements LocalProxy.Gate {
     synchronized boolean set(String ip,boolean allow){
         Client c=clients.get(ip);
         if(closed||c==null)return false;
-        if(allow&&c.state!=ALLOWED){
-            int count=0;for(Client other:clients.values())if(other.state==ALLOWED)count++;
-            if(count>=2)return false;
-        }
         c.state=allow?ALLOWED:DENIED;c.touched=clock.now();return true;
     }
     synchronized List<String> expire(){
@@ -98,7 +110,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
         Iterator<Client> it=clients.values().iterator();
         while(it.hasNext()){
             Client c=it.next();
-            if(c.state==ALLOWED && now-c.touched>=IDLE){
+            if(c.state==ALLOWED && now-c.touched>=idle){
                 c.state=PENDING;c.touched=now;revoked.add(c.ip);
             }else if(c.state==PENDING&&now-c.touched>=180_000&&c.rx+c.tx==0)it.remove();
         }

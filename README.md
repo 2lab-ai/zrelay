@@ -1,51 +1,43 @@
 # zRelay
 
-Android 휴대전화에서 보호된 Wi-Fi를 열고 개인 노트북 두 대의 웹 연결을 승인하거나 차단한다. 프록시 서버가 휴대전화 안에서 실행된다. 별도 계정, 루팅, 노트북용 앱은 필요 없다.
+**Bring your laptop browser back online when the building Wi-Fi goes down.**
 
-**Android 11 이상 · HTTP 80 / HTTPS 443 · 세션당 최대 두 주소 동시 승인**
+Your Android phone hosts a private Wi-Fi network. A small helper recognizes the phone and opens an approval page in a separate Chrome or Edge window. Only that window uses the proxy by default. Your everyday browser and its network settings stay as you left them.
 
-[![Android APK 빌드](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml/badge.svg?branch=main)](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml) · [APK 받는 방법](docs/BUILD.md#apk-받기) · [검증 기록](.prd/relay/loop.done.md)
+[**Download the preview**](https://github.com/2lab-ai/zrelay/releases) · [Setup / 한국어 안내](docs/CONNECT.md) · [Manifesto](MANIFESTO.md) · [사용자 권리 선언](MANIFESTO.ko.md) · [MIT](LICENSE)
 
-<p>
-  <img src="docs/start.png" width="30%" alt="Wi-Fi 열기와 시작 전 확인 사항">
-  <img src="docs/active.png" width="30%" alt="전용 Wi-Fi 이름, 숨긴 암호, 접속 주소와 기기 승인">
-  <img src="docs/settings.png" width="30%" alt="노트북에서 진행할 연결 순서">
-</p>
+[![Build Android and desktop](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml/badge.svg?branch=main)](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml)
 
-Android 12 에뮬레이터에서 캡처했다. 화면의 Wi-Fi 이름과 IP는 예시다. 연결할 때는 휴대전화에 표시된 값을 사용한다.
+## Get connected
 
-## 처음 연결하기
+1. Install the Android APK and extract zRelay Connect on each laptop. Choose macOS arm64 for Apple silicon, macOS amd64 for Intel or Windows amd64 for x64. Save open work before switching away from the built-in hotspot. Preview signatures and update limits are explained in [Build](docs/BUILD.md).
+2. Turn on mobile data, turn off the system hotspot and tap **Start Wi-Fi**. On Android 11 or 12 grant precise location access and enable location services. On newer devices allow Nearby devices.
+3. Run Connect and join the Wi-Fi shown by zRelay. Stay connected even if the network says “No internet”. Type the phone’s 12-character code in Connect once. No URL to type or proxy menu to navigate.
+4. Match the IP on the automatically opened page and tap **Approve** on the phone. The page updates on its own. Use that window for web traffic.
+5. Save your work before stopping. The helper closes its temporary browser window and deletes the temporary profile when it exits or loses phone replies for about 12 seconds.
 
-1. 휴대전화에서 모바일 데이터를 켠다. 기본 모바일 핫스팟을 끄면 연결 중이던 기기들의 인터넷이 끊긴다. 진행 중인 작업을 먼저 저장한다.
-2. zRelay의 **Wi-Fi 열기**를 누른다. Android 13 이상은 주변 기기, Android 11·12는 정확한 위치 권한과 위치 서비스가 필요하다. 알림을 허용하면 알림창에서 바로 종료할 수 있다.
-3. 노트북을 앱에 나온 Wi-Fi에 연결한다. ‘인터넷 없음’이 표시되어도 연결을 유지한다. 이 Wi-Fi는 로컬 연결만 제공한다.
-4. 브라우저 주소창에 앱의 접속 주소 전체를 입력한다. 예를 들어 앱의 IP가 192.168.42.17이면 `http://192.168.42.17:8787/`을 연다. 실제 주소는 세션마다 달라질 수 있다. 첫 요청에는 승인 안내가 나온다.
-5. 노트북의 Wi-Fi IP와 휴대전화의 승인 대기 IP가 일치하는지 확인하고 **승인**을 누른다. 페이지를 새로 고쳐 승인됨을 확인한다.
-6. 노트북에서 프록시를 설정하고 브라우저로 HTTPS 사이트를 연다. 다른 노트북에서도 3~6번을 반복한다.
+For Korean choose **Settings → Language → 한국어 → Save** on the phone. On the laptop, run Connect with `-lang ko`. Without Connect, use the displayed local URL and PAC file or manual proxy settings. The phone cannot launch software on an unmanaged laptop by itself.
 
-| 시스템 | 프록시 설정 |
-|---|---|
-| macOS | 시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시. 웹 프록시(HTTP)와 보안 웹 프록시(HTTPS) 모두 앱의 IP와 포트 8787을 지정한다. |
-| Windows | 설정 → 네트워크 및 인터넷 → 프록시 → 수동 프록시 설정. 주소는 앱의 IP, 포트는 8787로 지정한다. |
+## What you control
 
-서버 주소 필드에는 IP만 입력한다. 예시에 쓰인 IP를 그대로 사용하지 않는다. 기존 프록시 설정을 기록해 두었다가 사용 후 복원한다. 시스템 설정을 바꾸기 어려우면 프록시를 따로 설정할 수 있는 브라우저에서만 사용한다.
+- Approve or revoke each IP independently. **No app-imposed device quota.** Android, Wi-Fi hardware and connection resources determine capacity. An IP can be reassigned. Only share the password with people you trust.
+- Change the proxy port, HTTP and HTTPS availability, discovery, page opening, idle expiry, stop timer and optional session budget. Android 17 or later can request a custom network name and password. Older systems generate them. Changes to connection settings apply to the next Wi-Fi session.
+- With no budget specified there is no byte cap. Set a session allowance to pause web traffic across all clients while keeping the approval page available. Add 1 GB on the phone to resume. Allowance is reserved before writes, so failed writes can consume part of it. These are local estimates. Carrier billing and conditions still apply.
+- No cloud account, root, custom certificate or permanent background installation. Pairing authenticates discovery replies with a pinned public key. Browsing still relies on Wi-Fi security and HTTPS. The phone grants access by session IP. It does not keep a browsing history.
 
-## 관리와 종료
+## Where it fits
 
-- 노트북의 요청이 도착해야 승인 목록에 나타난다. Wi-Fi에 접속한 모든 장비를 탐지하지 않는다. **차단**은 해당 IP의 프록시 연결을 닫는다. 무선 접속 자체를 해제하지 않는다.
-- 승인은 세션의 IP에 연결된다. 유휴 15분 후 승인이 만료된다. IP가 재할당될 수 있으므로 본인 기기만 연결하고 사용 후 **공유 종료**를 누른다. 종료 시 승인 목록과 통계가 사라진다.
-- 숫자는 앱이 중계한 바이트 수다. 실제 회선 사용량은 통신사 앱에서 확인한다. 가입한 요금제의 테더링 제한과 이용 조건이 적용될 수 있다.
-- **공유 종료** 후 노트북의 프록시 설정을 복원한다. 전체 인터넷을 공유하려면 Android 기본 핫스팟을 다시 사용한다.
+| Project | Best fit | How zRelay differs |
+|---|---|---|
+| [TetherFuseNet](https://github.com/pyamsoft/tetherfusenet) | Rootless Wi-Fi Direct and a client-configured HTTP proxy | Connect finds a paired phone and sets up a separate browser window. |
+| [Relay](https://github.com/Mahdi-mortazavi/relay) | A full WireGuard tunnel including UDP for one Windows PC per session | Multiple Mac and Windows clients can share web access without a tunnel driver. |
+| [hxmy proxy](https://github.com/wresource/hxmy-proxy) | SOCKS, PAC, detailed traffic rules and diagnostics | A shorter workflow for temporary use, session-only approval and a shared budget. |
+| [ISP Picker](https://github.com/danialrp/isp-picker) | Pick Chrome’s network path on a Mac, including Android over ADB | Wireless setup on Mac and Windows with phone-side approval, no ADB. |
 
-## 제약과 문제 해결
+Comparison based on the linked project documentation on 2026-12-17. Full-device traffic, games, UDP, arbitrary destination ports, HTTP upgrades and chunked request bodies are outside zRelay’s scope. Use a system hotspot or a suitable tunnel when those are essential. The web proxy supports HTTP port 80 and HTTPS CONNECT port 443 and blocks private upstream addresses.
 
-- 이 앱은 일반 HTTP와 HTTPS CONNECT를 처리한다. TLS 인증서를 바꾸지 않는다. UDP, 임의 목적지 포트, 사설 주소, HTTP 업그레이드와 chunked 요청 본문을 지원하지 않는다. 게임과 일부 개발 도구는 프록시를 무시할 수 있다.
-- Android가 앱에 허용한 기본 인터넷 경로를 따른다. 휴대전화에서 인터넷이 되는지 확인한다. VPN 정책, DNS, AP 지원 여부와 제조사별 로컬 통신 제한에 따라 동작이 다를 수 있다.
-- 전용 Wi-Fi의 IPv4 주소를 특정할 수 없으면 앱이 중지된다. 다른 핫스팟 및 기존 Wi-Fi 연결을 끄고 모바일 데이터를 켜서 다시 시도한다. 외부망 인터페이스 전체에 포트를 열지 않는다.
-- 웹 요청 내용과 접속 이력은 파일로 남기지 않는다. 평문 HTTP에는 종단 간 암호화가 없으므로 개인정보를 입력하는 사이트에는 HTTPS를 사용한다.
+## Verify it
 
-## 빌드
+[Build from source](docs/BUILD.md) · [Benchmarks](docs/PERFORMANCE.md) · [Product scope](.prd/03-connect.md) · [Open tests](.prd/relay/loop.md)
 
-[빌드와 서명](docs/BUILD.md) · [인수 기준](.prd/01-spec.md) · [구현 경계](.prd/02-architecture.md) · [검증 현황](.prd/relay/loop.md)
-
-GitHub Actions의 **Build Android APK** 실행에서 `zRelay-APK`를 받는다. 로컬 빌드는 Android SDK 35와 JDK 17 이상에서 `bash scripts/build.sh`로 실행한다. 서명 키를 설정하지 않은 빌드는 임시 키를 사용하므로 다른 빌드로 교체할 때 삭제 후 재설치가 필요하다.
+Automated tests cover signed discovery across Java and Go, approval of 24 simulated IPs, session accounting, CONNECT, PAC, disconnects and recovery. These checks do not establish a real device count, carrier handling or a particular mobile speed. Please keep credentials and identifying network data out of issue reports.

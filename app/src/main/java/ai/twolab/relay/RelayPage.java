@@ -1,0 +1,243 @@
+package ai.twolab.relay;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
+import java.util.Locale;
+
+/** All variable HTML values come from the bound IPv4 socket or a closed set of states. */
+final class RelayPage {
+    private final String template;
+    private final String pac;
+
+    private final boolean korean;
+
+    RelayPage(String host, int port, boolean http, boolean https) {
+        this(host, port, http, https, false);
+    }
+
+    RelayPage(String host, int port, boolean http, boolean https, boolean korean) {
+        this.korean = korean;
+        String protocols = http && https ? "HTTP · HTTPS" : http ? "HTTP" : "HTTPS";
+        template = content().replace("@host", host).replace("@port", Integer.toString(port))
+                .replace("@protocols", protocols).replace("@script", SCRIPT);
+        pac = pacScript(host + ":" + port, http, https);
+    }
+
+    String html(String client, LocalProxy.State state) {
+        return template.replace("@client", client).replace("@state", state.name().toLowerCase(Locale.ROOT));
+    }
+
+    String pac() { return pac; }
+    String csp() { return CSP; }
+
+    // No DNS queries in PAC. The phone rejects disabled web protocols with a local 403.
+    // Never add a DIRECT fallback to a public web route when the phone is unreachable.
+    private static String pacScript(String authority, boolean http, boolean https) {
+        return "function FindProxyForURL(url, host) {\n"
+                + "  var scheme = url.split(':')[0].toLowerCase();\n"
+                + "  host = host.toLowerCase().replace(/\\.$/, '').replace(/^\\[|\\]$/g, '');\n"
+                + "  if (host.indexOf(':') >= 0) {\n"
+                + "    if (!/^[23][a-f0-9]{3}:/.test(host)) return 'DIRECT';\n"
+                + "  } else if (host.indexOf('.') < 0 || /(^|\\.)(local|localhost|home\\.arpa)$/.test(host)) return 'DIRECT';\n"
+                + "  if (/^\\d+\\.\\d+\\.\\d+\\.\\d+$/.test(host) && "
+                + "/^(0|10|127|169\\.254|172\\.(1[6-9]|2\\d|3[01])|192\\.168|100\\.(6[4-9]|[789]\\d|1[01]\\d|12[0-7]))\\./.test(host)) return 'DIRECT';\n"
+                + "  if (" + (http ? "scheme === 'http'" : "false") + " || "
+                + (https ? "scheme === 'https'" : "false") + ") return 'PROXY " + authority + "';\n"
+                + (http && https ? "" : "  if (scheme === '" + (http ? "https" : "http")
+                    + "') return 'PROXY " + authority + "'; // Disabled. Reject on phone.\n")
+                + "  return 'DIRECT';\n}\n";
+    }
+
+    private static String hash(String script) {
+        try {
+            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(script.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(bytes);
+        } catch (NoSuchAlgorithmException unreachable) {
+            throw new AssertionError(unreachable);
+        }
+    }
+
+    private static final String SCRIPT = "'use strict';\n"
+            + "const hero = document.getElementById('hero');\n"
+            + "const pac = document.getElementById('pac');\n"
+            + "const result = document.getElementById('result');\n"
+            + "document.getElementById('copy').addEventListener('click',async () => {\n"
+            + "  pac.focus(); pac.select();\n"
+            + "  let copied = false;\n"
+            + "  try {\n"
+            + "    if (navigator.clipboard && window.isSecureContext) {\n"
+            + "      await navigator.clipboard.writeText(pac.value); copied = true;\n"
+            + "    } else copied = document.execCommand('copy');\n"
+            + "  } catch (_) {}\n"
+            + "  result.textContent = copied ? result.dataset.success : result.dataset.manual;\n"
+            + "});\n"
+            + "let failures = 0;\n"
+            + "async function update() {\n"
+            + "  const controller = new AbortController();\n"
+            + "  const timeout = setTimeout(() => controller.abort(), 3500);\n"
+            + "  try {\n"
+            + "    const response = await fetch('/status', {cache:'no-store', credentials:'omit', redirect:'error', signal:controller.signal});\n"
+            + "    const state = await response.text();\n"
+            + "    if (!response.ok || !['pending','approved','blocked','expired','exhausted'].includes(state)) throw Error();\n"
+            + "    if (hero.dataset.state !== state) hero.dataset.state = state;\n"
+            + "    failures = 0;\n"
+            + "  } catch (_) {\n"
+            + "    if (++failures >= 2) hero.dataset.state = 'offline';\n"
+            + "  } finally {\n"
+            + "    clearTimeout(timeout);\n"
+            + "    setTimeout(update, document.hidden ? 9000 : 2000);\n"
+            + "  }\n"
+            + "}\n"
+            + "setTimeout(update, 1500);";
+
+    private static final String CSP = "default-src 'none'; connect-src 'self'; script-src 'sha256-"
+            + hash(SCRIPT) + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+            + "form-action 'none'; frame-ancestors 'none'";
+
+    private String t(String en, String ko) { return korean ? ko : en; }
+
+    private String content() {
+        return "<!doctype html><html "
+            + t("lang=\"en\"",
+                "lang=\"ko\"")
+            + "><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>zRelay · "
+            + t("Laptop setup",
+                "노트북 연결")
+            + "</title><link rel=\"icon\" href=\"data:,\"><style>*{box-sizing:border-box}"
+            + ":root{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif;color:#14241f;background:#f3f6f3;"
+            + "word-break:keep-all;line-height:1.65}body{margin:0}main{max-width:860px;margin:auto;padding:clamp(18px,5vw,60px) 20px}header,.split,.copy{display:flex;"
+            + "align-items:center;justify-content:space-between;gap:12px}header{margin-bottom:24px}.brand{font-size:26px;letter-spacing:-1.3px;line-height:1;"
+            + "font-weight:800}small,footer{font-size:13px;color:#54675f}.hero{position:relative;overflow:hidden;border-radius:26px;"
+            + "background:radial-gradient(ellipse at 94% 12%,#204a39,transparent 56%),#101f1b;color:#fff;padding:clamp(25px,5vw,40px);--light:#a2f4c8}"
+            + ".hero[data-state=blocked],.hero[data-state=offline]{--light:#ffcab5}"
+            + ".hero[data-state=exhausted],.hero[data-state=expired]{--light:#ffe4a7}.lamp{display:inline-flex;align-items:center;gap:8px;"
+            + "font-size:13px;color:var(--light);font-weight:650}.lamp:before{content:\"\";width:8px;height:8px;border-radius:50%;background:currentColor;"
+            + "box-shadow:0 0 0 4px #ffffff12}h1{font-size:clamp(24px,4.8vw,36px);line-height:1.35;letter-spacing:-.055em;margin:12px 0 7px}h2,summary{font-size:18px;"
+            + "letter-spacing:-.04em;font-weight:700}h2,p{margin:0}p,li{font-size:15px;color:#485c54}.hero p{color:#dfebe5}.hero svg{width:92px;height:auto;"
+            + "color:var(--light);flex-shrink:0}.info{display:flex;gap:12px 40px;flex-wrap:wrap;border-top:1px solid #ffffff29;margin-top:28px;padding-top:19px}"
+            + ".info small{display:block;color:#bdd0c7;margin-bottom:2px}.info strong{font-variant-numeric:tabular-nums;font-size:18px}.info .ip{color:var(--light)}"
+            + ".card{margin-top:14px;border:1px solid #e1e8e2;border-radius:20px;padding:22px 26px;background:#fff}.card p{margin-top:7px}summary{cursor:pointer}"
+            + ".copy{margin-top:14px;gap:8px}input,button{font:inherit;font-size:14px;border-radius:12px;padding:12px;border:1px solid #dae5dc}"
+            + "input{background:#f6f9f7;color:#172b22;min-width:0;flex:1}button{background:#a3f4c5;border-color:#a3f4c5;color:#14241f;font-weight:700;cursor:pointer;"
+            + "padding:12px 20px}button:hover{background:#75e9ae}button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #2ca473;"
+            + "outline-offset:3px}ol{padding-left:22px;margin:12px 0}li{padding-left:4px}li+li{margin-top:7px}footer{padding:18px 3px}footer a{color:#255841}"
+            + ".copymsg{display:block;margin:6px 0;color:#106b42}[data-show]{display:none}"
+            + "[data-state=pending] [data-show=pending],[data-state=approved] [data-show=approved],[data-state=blocked] [data-show=blocked],[data-state=expired] [data-show=expired],[data-state=exhausted] [data-show=exhausted],[data-state=offline] [data-show=offline]{display:block}"
+            + "@media(max-width:650px){.hero svg{display:none}.card{padding:18px 20px}.info{column-gap:18px}.hero{padding:24px 21px}.info strong{font-size:16px}"
+            + ".brand{font-size:23px}main{padding:22px 14px}header{margin:0 3px 18px}.copy{flex-wrap:wrap}button{padding:12px 14px}}</style></head><body><main>"
+            + "<header><span class=\"brand\">zRelay</span><small>2lab.ai　/　"
+            + t("Laptop setup",
+                "노트북 연결")
+            + "</small></header><section class=\"hero\" id=\"hero\" data-state=\"@state\"><div class=\"split\"><div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
+            + "<div data-show=\"pending\"><span class=\"lamp\">"
+            + t("Awaiting approval",
+                "승인 대기")
+            + "</span><h1>"
+            + t("Approve on your phone",
+                "휴대전화에서 승인하세요")
+            + "</h1><p>"
+            + t("In zRelay, approve the laptop IP shown below.<br>This page updates automatically.",
+                "zRelay의 기기 승인 목록에서 아래 노트북 IP를 찾고 승인하세요.<br>승인되면 이 화면이 자동으로 바뀝니다.")
+            + "</p></div><div data-show=\"approved\"><span class=\"lamp\">"
+            + t("Approved",
+                "승인 완료")
+            + "</span><h1>"
+            + t("Your proxy is ready",
+                "웹 프록시를 사용할 수 있어요")
+            + "</h1><p>"
+            + t("Open a new tab in the zRelay Connect browser window.<br>If you opened this page yourself, set up the proxy below.",
+                "zRelay Connect가 연 창에서 새 탭을 열어 웹에 접속하세요.<br>직접 이 페이지를 열었다면 아래에서 프록시를 설정하세요.")
+            + "</p></div><div data-show=\"blocked\"><span class=\"lamp\">"
+            + t("Blocked",
+                "차단됨")
+            + "</span><h1>"
+            + t("Web access paused",
+                "공유가 중지됐어요")
+            + "</h1><p>"
+            + t("Check and approve this laptop’s IP on your phone to reconnect.",
+                "다시 사용하려면 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요.")
+            + "</p></div><div data-show=\"expired\"><span class=\"lamp\">"
+            + t("Request expired",
+                "요청 만료")
+            + "</span><h1>"
+            + t("Request approval again",
+                "승인을 다시 요청하세요")
+            + "</h1><p>"
+            + t("Reload this page to send a new request to your phone.",
+                "이 페이지를 새로고침하면 휴대전화에 승인 요청이 다시 표시됩니다.")
+            + "</p></div><div data-show=\"exhausted\"><span class=\"lamp\">"
+            + t("Data limit reached",
+                "한도 도달")
+            + "</span><h1>"
+            + t("Sharing is paused",
+                "중계 한도를 모두 썼어요")
+            + "</h1><p>"
+            + t("Increase the limit in zRelay on your phone to continue.",
+                "계속 사용하려면 휴대전화의 zRelay에서 중계 한도를 늘리세요.")
+            + "</p></div><div data-show=\"offline\"><span class=\"lamp\">"
+            + t("No response",
+                "응답 없음")
+            + "</span><h1>"
+            + t("Check the Wi-Fi connection",
+                "휴대전화 연결을 확인하세요")
+            + "</h1><p>"
+            + t("Make sure zRelay Wi-Fi is on. If the address changed, open the new one.",
+                "전용 Wi-Fi가 켜져 있는지 확인하세요. 주소가 바뀌었다면 새 주소를 여세요.")
+            + "</p></div></div><svg viewBox=\"0 0 100 100\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"6\" stroke-linecap=\"round\">"
+            + "<path d=\"M7 36Q50 0 93 36M21 51Q50 27 79 51M35 66Q50 54 65 66\"/><circle cx=\"50\" cy=\"81\" r=\"5\" fill=\"currentColor\" stroke=\"none\"/></svg></div>"
+            + "<div class=\"info\"><div><small>"
+            + t("Laptop IP",
+                "이 노트북 IP")
+            + "</small><strong class=\"ip\">@client</strong></div><div><small>"
+            + t("Phone IP",
+                "휴대전화 IP")
+            + "</small><strong>@host</strong></div><div><small>"
+            + t("Port",
+                "포트")
+            + "</small><strong>@port</strong></div><div><small>"
+            + t("Protocols",
+                "허용 방식")
+            + "</small><strong>@protocols</strong></div></div></section><section class=\"card\"><h2>"
+            + t("Automatic connection",
+                "자동 연결")
+            + "</h2><p>"
+            + t("Keep <b>zRelay Connect</b> running while you use this network. When you join the phone’s Wi-Fi, Connect opens a separate browser window with the proxy configured. On first use, enter the pairing code shown on your phone.",
+                "노트북에서 <b>zRelay Connect</b>를 실행해 두면 전용 Wi-Fi에 연결할 때 전용 브라우저 창에 프록시가 적용됩니다. 처음 한 번은 휴대전화의 연결 코드를 입력하세요. 사용 중에는 Connect를 계속 실행해 두세요.")
+            + "</p></section><details class=\"card\"><summary>"
+            + t("PAC address and manual setup",
+                "자동 프록시 구성 주소와 수동 설정")
+            + "</summary><p>"
+            + t("To connect without the helper, save your current proxy settings, then paste the PAC address below into your network settings.",
+                "도우미 없이 연결하려면 기존 설정을 기록한 후 아래 PAC 주소를 네트워크 설정에 입력하세요.")
+            + "</p><div class=\"copy\"><input id=\"pac\" aria-label=\""
+            + t("PAC address",
+                "자동 프록시 구성 주소")
+            + "\" readonly value=\"http://@host:@port/proxy.pac\"><button id=\"copy\" type=\"button\">"
+            + t("Copy URL",
+                "주소 복사")
+            + "</button></div><small class=\"copymsg\" id=\"result\" data-success=\""
+            + t("Address copied.",
+                "주소를 복사했어요.")
+            + "\" data-manual=\""
+            + t("Press ⌘C or Ctrl+C to copy the selected address.",
+                "선택한 주소를 ⌘C 또는 Ctrl+C로 복사하세요.")
+            + "\" role=\"status\"></small><ol><li><b>Mac</b>　"
+            + t("Go to System Settings → Network → Wi-Fi → Details → Proxies → Automatic proxy configuration and enter the URL.",
+                "시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시 → 자동 프록시 구성에서 URL을 입력하세요.")
+            + "</li><li><b>Windows</b>　"
+            + t("Go to Settings → Network & internet → Proxy → Use setup script and enter the script address.",
+                "설정 → 네트워크 및 인터넷 → 프록시 → 설정 스크립트 사용에서 스크립트 주소를 입력하세요.")
+            + "</li></ol><p>"
+            + t("For manual <b>@protocols</b> setup, use <b>@host</b> as the server and <b>@port</b> as the port. Restore your original proxy settings when done.",
+                "수동 설정은 <b>@protocols</b> 프록시 서버에 <b>@host</b>, 포트에 <b>@port</b>를 입력하세요. 공유를 마치면 기존 설정으로 복원하세요.")
+            + "</p></details><footer>"
+            + t("This page shows phone approval status. Carrier sharing limits may apply.",
+                "이 화면은 휴대전화의 승인 상태를 표시합니다. 이동통신사 공유 한도가 적용될 수 있어요.")
+            + "　<a href=\"https://github.com/2lab-ai/zrelay/releases\" target=\"_blank\" rel=\"noreferrer noopener\">"
+            + t("Releases ↗",
+                "릴리스 보기 ↗")
+            + "</a></footer></main><script>@script</script></body></html>";
+    }
+}

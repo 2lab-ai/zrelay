@@ -1,0 +1,383 @@
+// zRelay Connect runs only while the user keeps this process open.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Select help text and package-level errors before flag.Parse handles -h.
+var language = languageArgs(os.Args[1:])
+
+func languageArgs(args []string) string {
+	lang := "en"
+	for i, a := range args {
+		if a == "--" {
+			break
+		}
+		switch {
+		case a == "-lang" || a == "--lang":
+			if i+1 < len(args) {
+				lang = args[i+1]
+			}
+		case strings.HasPrefix(a, "-lang=") || strings.HasPrefix(a, "--lang="):
+			_, lang, _ = strings.Cut(a, "=")
+		}
+	}
+	return lang
+}
+
+func msg(en, ko string) string {
+	if language == "ko" {
+		return ko
+	}
+	return en
+}
+
+const missingTimeout = 12 * time.Second
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "zRelay ·", err)
+		os.Exit(1)
+	}
+}
+
+func readPin(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	value := strings.TrimSpace(string(data))
+	if _, err = hex.DecodeString(value); len(value) != 64 || err != nil {
+		return "", errors.New(msg("The paired phone record is damaged. Use -forget to clear it and pair again.", "저장한 휴대전화 정보가 손상됐습니다. -forget 으로 지우고 다시 연결하세요."))
+	}
+	return strings.ToUpper(value), nil
+}
+
+func savePin(path, pin string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	// Two concurrently launched instances must not replace one another's pairing.
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(pin + "\n")
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+func parseCode(line string) string {
+	s := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(line))
+	if _, err := hex.DecodeString(s); len(s) != 12 || err != nil {
+		return ""
+	}
+	return s
+}
+
+// This is the same local, consent-gated page as a manual visit. Do not send
+// cookies or use the machine's current proxy. Never follow a Location header.
+func register(ctx context.Context, p phone) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin(), nil)
+	if err != nil {
+		return err
+	}
+	client := http.Client{
+		Timeout:       2 * time.Second,
+		Transport:     &http.Transport{DisableKeepAlives: true, DisableCompression: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf(msg("Setup page returned HTTP %d", "연결 안내 응답 %d"), res.StatusCode)
+	}
+	return nil
+}
+
+type connectFunc func(context.Context, phone, bool) (func() error, error)
+
+type registrationError struct{ error }
+
+func activate(ctx context.Context, p phone, system bool) (func() error, error) {
+	if err := register(ctx, p); err != nil {
+		return nil, registrationError{err}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !system {
+		return startBrowser(p.host, p.port, p.open)
+	}
+	restore, err := startSystemProxy(p.host, p.port)
+	if err != nil {
+		return nil, err
+	}
+	if p.open {
+		if err = openPage(p.origin()); err != nil {
+			fmt.Println(msg("Could not open the setup page.", "자동으로 페이지를 열지 못했습니다."), err)
+		}
+	}
+	return restore, nil
+}
+
+type connection struct {
+	phone
+	last  time.Time
+	close func() error
+}
+
+func (c *connection) stop() error {
+	if c.close == nil {
+		return nil
+	}
+	closeFn := c.close
+	*c = connection{}
+	return closeFn()
+}
+
+func (c *connection) expired(now time.Time) bool {
+	return c.close != nil && now.Sub(c.last) >= missingTimeout
+}
+
+func (c *connection) refresh(q observation) bool {
+	if c.close == nil || !c.sameSession(q.phone) {
+		return false
+	}
+	if q.at.After(c.last) {
+		c.last = q.at
+	}
+	return true
+}
+
+func readInput(ctx context.Context) <-chan string {
+	in := make(chan string)
+	go func() {
+		defer close(in)
+		lines := bufio.NewScanner(os.Stdin)
+		for lines.Scan() {
+			select {
+			case <-ctx.Done():
+				return
+			case in <- strings.TrimSpace(lines.Text()):
+			}
+		}
+	}()
+	return in
+}
+
+func run() error {
+	lang := flag.String("lang", "en", msg("Language: en or ko", "언어: en 또는 ko"))
+	manual := flag.String("host", "", msg("Use the phone's private IPv4 address instead of automatic discovery", "자동 탐색이 안 될 때 휴대전화에 표시된 사설 IPv4 주소만 지정"))
+	system := flag.Bool("system", false, msg("Use the system proxy after confirmation", "시스템 프록시 사용 (사용자 확인 필요)"))
+	restore := flag.Bool("restore", false, msg("Recover system proxy settings after an interrupted session", "비정상 종료 뒤 이전 시스템 프록시 복구"))
+	forget := flag.Bool("forget", false, msg("Forget the paired phone", "저장한 휴대전화 등록 해제"))
+	flag.Parse()
+	if (*lang != "ko" && *lang != "en") || flag.NArg() != 0 || (*forget && *restore) || ((*forget || *restore) && (*system || *manual != "")) {
+		flag.Usage()
+		return errors.New(msg("Check the selected options.", "옵션 조합을 확인하세요."))
+	}
+	if *restore {
+		if err := osRecover(); err != nil {
+			return err
+		}
+		fmt.Println(msg("Proxy recovery check finished.", "복구 확인을 마쳤습니다."))
+		return nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "zRelay", "phone.sha256")
+	if *forget {
+		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		fmt.Println(msg("Phone registration cleared.", "저장된 휴대전화 등록을 해제했습니다."))
+		return nil
+	}
+	pin, err := readPin(path)
+	if err != nil {
+		return err
+	}
+	var host net.IP
+	if *manual != "" {
+		host = net.ParseIP(*manual)
+		if !private4(host) || host.String() != *manual {
+			return errors.New(msg("Enter the private IPv4 address shown by the phone after -host.", "-host 뒤에 휴대전화에 표시된 사설 IPv4 주소만 입력하세요."))
+		}
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+	input := readInput(ctx)
+	fmt.Println(msg("zRelay Connect  ·  Press q + Enter or Ctrl+C to quit.", "zRelay Connect  ·  종료하려면 q + Enter 또는 Ctrl+C"))
+	if *system {
+		fmt.Println(msg("System proxy mode may affect other apps on this computer.", "연결 중에는 시스템 프록시를 변경합니다. 다른 앱에도 적용될 수 있습니다."))
+		fmt.Print(msg("Normal exit restores proxy settings. Type yes to continue. ", "정상 종료하면 복원됩니다. 계속하려면 yes를 입력하세요. "))
+		select {
+		case <-ctx.Done():
+			return nil
+		case confirmation := <-input:
+			if confirmation != "yes" {
+				return nil
+			}
+		}
+	} else {
+		fmt.Println(msg("Only the dedicated Chrome or Edge window will use the proxy. It closes when disconnected.", "Chrome 또는 Edge의 별도 창에만 프록시를 적용합니다. 연결 해제 시 해당 창이 닫힙니다."))
+	}
+	fmt.Println(msg("Start Wi-Fi on the phone and connect this laptop. Stay connected even if it says “No internet”.", "휴대전화에서 Wi-Fi를 열고 노트북을 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요."))
+	if pin == "" {
+		fmt.Println(msg("To pair once, enter the 12-character code shown on the phone and press Enter.", "최초 연결을 위해 휴대전화에 표시된 12자리 연결 코드를 입력한 후 Enter를 누르세요."))
+	}
+	replies := make(chan observation, 16)
+	go discover(ctx, host, replies)
+	check := time.NewTicker(time.Second)
+	defer check.Stop()
+	return watch(ctx, *system, path, pin, input, replies, check.C, activate)
+}
+
+func watch(ctx context.Context, system bool, path, pin string, input <-chan string,
+	replies <-chan observation, ticks <-chan time.Time, connect connectFunc) (result error) {
+	var active connection
+	defer func() {
+		if err := active.stop(); err != nil {
+			result = err
+		}
+	}()
+	var entered string
+	var warned bool
+	var lastTry time.Time
+	var failed phone
+	started := time.Now()
+	var hint bool
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case line, ok := <-input:
+			if !ok {
+				input = nil
+				if pin == "" && entered == "" {
+					return errors.New(msg("Run in a terminal to enter the pairing code.", "터미널에서 실행하여 연결 코드를 입력하세요."))
+				}
+				continue
+			}
+			switch strings.ToLower(line) {
+			case "q":
+				return nil
+			case "r":
+				if err := active.stop(); err != nil {
+					return err
+				}
+				lastTry = time.Time{}
+				failed = phone{}
+				fmt.Println(msg("Reconnecting…", "다시 연결합니다."))
+			default:
+				if pin != "" {
+					fmt.Println(msg("Enter r to reconnect or q to quit.", "다시 연결하려면 r, 종료하려면 q를 입력하세요."))
+					continue
+				}
+				entered = parseCode(line)
+				warned = false
+				if entered == "" {
+					fmt.Println(msg("Check the code. It has 12 characters from 0–9 and A–F.", "숫자와 A~F로 구성된 12자리 코드를 확인하세요."))
+				} else {
+					fmt.Println(msg("Waiting for a reply from your phone…", "휴대전화 응답을 확인 중입니다."))
+				}
+			}
+		case now := <-ticks:
+			if !hint && now.Sub(started) >= 15*time.Second && active.close == nil {
+				fmt.Println(msg("Check Wi-Fi and automatic connection on the phone. You can also restart with -host and the phone's IP.", "연결이 안 되면 휴대전화의 자동 연결 설정과 노트북 Wi-Fi를 확인하세요. -host 옵션에 휴대전화 IP를 지정해 다시 실행할 수도 있습니다."))
+				hint = true
+			}
+			if active.expired(now) {
+				if err := active.stop(); err != nil {
+					return err
+				}
+				fmt.Println(msg("Disconnected. Proxy stopped. Reconnecting when the phone returns.", "연결이 끊겨 프록시 사용을 종료했습니다. 다시 연결되면 자동으로 시작합니다."))
+			}
+		case q := <-replies:
+			if ctx.Err() != nil {
+				return nil
+			}
+			if time.Since(q.at) > 3*time.Second {
+				continue
+			}
+			if pin == "" {
+				if entered == "" {
+					continue
+				}
+				if q.pin[:12] != entered {
+					if !warned {
+						fmt.Println(msg("No matching phone found. Check the code and re-enter it.", "입력한 코드와 일치하는 휴대전화를 찾지 못했습니다. 확인 후 다시 입력하세요."))
+						warned = true
+					}
+					continue
+				}
+				if err := savePin(path, q.pin); err != nil {
+					return err
+				}
+				pin = q.pin
+				entered = ""
+				fmt.Println(msg("Phone paired. This computer will recognize it automatically while zRelay Connect is running.", "휴대전화를 등록했습니다. 다음부터 이 휴대전화에 자동으로 연결됩니다."))
+			}
+			if pin != q.pin {
+				if !warned {
+					fmt.Println(msg("Ignoring a different phone. If you changed phones, quit and run with -forget to pair again.", "다른 휴대전화의 응답은 무시합니다. 기기를 바꿨다면 종료 후 -forget 으로 등록을 해제하세요."))
+					warned = true
+				}
+				continue
+			}
+			if active.refresh(q) || failed.sameSession(q.phone) || time.Since(lastTry) < 5*time.Second {
+				continue
+			}
+			if err := active.stop(); err != nil {
+				return err
+			}
+			lastTry = time.Now()
+			cleanup, err := connect(ctx, q.phone, system)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil
+				}
+				if _, ok := err.(registrationError); !ok {
+					// Do not repeat system prompts or relaunch a failing browser.
+					failed = q.phone
+					fmt.Println(msg("Proxy setup failed. Press r + Enter to retry.", "프록시 설정 실패. 다시 시도하려면 r + Enter를 누르세요."), err)
+				} else {
+					fmt.Println(msg("Connection failed. Retrying…", "연결 실패. 다시 시도합니다."), err)
+				}
+				fmt.Println(msg("Manual setup page", "수동 연결 주소"), q.origin())
+				continue
+			}
+			hint = true
+			failed = phone{}
+			active = connection{q.phone, time.Now(), cleanup}
+			fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요."))
+			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())
+			fmt.Println(msg("Press r + Enter to reconnect or q + Enter to quit.", "다시 연결하려면 r + Enter, 종료하려면 q + Enter."))
+		}
+	}
+}
