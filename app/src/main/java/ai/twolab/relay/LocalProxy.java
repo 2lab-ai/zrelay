@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -47,7 +48,10 @@ public final class LocalProxy implements Closeable {
         byte[] reply(byte[] request) throws Exception;
     }
 
-    private static final int MAX_SESSIONS = 48;
+    // Forwarding capacity is shared across IPs. It never limits who can be approved.
+    static final int MIN_SESSIONS = 16, DEFAULT_SESSIONS = 128, MAX_SESSIONS = 192;
+    private static final int HEADROOM = 8;
+    private static final int SMALL_BUFFER = 8192, BULK_BUFFER = 65536;
     private static final int MAX_HEADER = 32768;
     private static final int HEADER_SECONDS = 15;
     private static final int IDLE_SECONDS = 180;
@@ -62,13 +66,16 @@ public final class LocalProxy implements Closeable {
     private final Gate gate;
     private final Dialer dialer;
     private final ServerSocket server;
+    private final Thread listener;
     private final String localAuthority;
     private final RelayPage page;
     private volatile DiscoveryResponder discovery;
     private final boolean http, https, korean;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
-    private final ThreadPoolExecutor workers = pool("zRelay-client");
-    private final ThreadPoolExecutor uploads = pool("zRelay-up");
+    private final ThreadPoolExecutor workers, uploads;
+    private final Semaphore forwards;
+    // At most 4 MiB in large copy buffers. A busy relay still moves data in 8 KiB chunks.
+    private final Semaphore bulk = new Semaphore(64);
     private final ScheduledExecutorService timer =
             Executors.newSingleThreadScheduledExecutor(r -> thread(r, "zRelay-timer"));
 
@@ -83,6 +90,13 @@ public final class LocalProxy implements Closeable {
 
     public LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean) throws IOException {
+        this(bind, port, gate, dialer, http, https, korean, DEFAULT_SESSIONS);
+    }
+
+    public LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
+            boolean korean, int maxSessions) throws IOException {
+        if (maxSessions < MIN_SESSIONS || maxSessions > MAX_SESSIONS)
+            throw new IllegalArgumentException("Invalid forwarding capacity");
         if (!http && !https) throw new IllegalArgumentException("Enable at least one protocol");
         if (bind == null || bind.isAnyLocalAddress() || bind.isMulticastAddress()
                 || "255.255.255.255".equals(bind.getHostAddress()) || gate == null || dialer == null) {
@@ -93,9 +107,15 @@ public final class LocalProxy implements Closeable {
         this.http = http;
         this.https = https;
         this.korean = korean;
+        forwards = new Semaphore(maxSessions);
+        // Local setup and signed checks can run at full forwarding capacity. A closed
+        // tunnel's upload worker may still be exiting when a new one takes its place.
+        workers = pool("zRelay-client", maxSessions + HEADROOM);
+        uploads = pool("zRelay-up", maxSessions + HEADROOM);
+        listener = thread(this::accept, "zRelay-listener");
         server = new ServerSocket();
         try {
-            server.bind(new InetSocketAddress(bind, port), MAX_SESSIONS);
+            server.bind(new InetSocketAddress(bind, port), maxSessions + HEADROOM);
             localAuthority = bind.getHostAddress() + ":" + server.getLocalPort();
             page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean);
             timer.scheduleAtFixedRate(() -> {
@@ -105,7 +125,7 @@ public final class LocalProxy implements Closeable {
                     if (now - s.deadline >= 0 || (s.remote != null && gate.exhausted())) s.close();
                 }
             }, 1, 1, TimeUnit.SECONDS);
-            thread(this::accept, "zRelay-listener").start();
+            listener.start();
         } catch (IOException | RuntimeException e) {
             close();
             throw e;
@@ -113,13 +133,14 @@ public final class LocalProxy implements Closeable {
     }
 
     private static Thread thread(Runnable job, String name) {
-        Thread t = new Thread(job, name);
+        // A size hint for runtimes that honor it. All worker paths are iterative.
+        Thread t = new Thread(null, job, name, 256 * 1024L);
         t.setDaemon(true);
         return t;
     }
 
-    private static ThreadPoolExecutor pool(String name) {
-        return new ThreadPoolExecutor(0, MAX_SESSIONS, 30, TimeUnit.SECONDS,
+    private static ThreadPoolExecutor pool(String name, int capacity) {
+        return new ThreadPoolExecutor(0, capacity, 15, TimeUnit.SECONDS,
                 new SynchronousQueue<>(), r -> thread(r, name));
     }
 
@@ -140,7 +161,7 @@ public final class LocalProxy implements Closeable {
                 }
             }
         } catch (IOException failed) {
-            close();
+            if (!server.isClosed()) close();
         }
     }
 
@@ -152,6 +173,12 @@ public final class LocalProxy implements Closeable {
     @Override public void close() {
         discovery = null;
         quietly(server);
+        // On some runtimes the listening descriptor survives until accept() unwinds.
+        // Drain that race before returning the port to the next sharing session.
+        if (Thread.currentThread() != listener) {
+            try { listener.join(250); }
+            catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+        }
         for (Session s : sessions) s.close();
         workers.shutdownNow();
         uploads.shutdownNow();
@@ -183,8 +210,10 @@ public final class LocalProxy implements Closeable {
         }
 
         @Override public void run() {
+            boolean forwarding = false;
             try {
                 if (!gate.local(ip)) return;
+                client.setTcpNoDelay(true);
                 ClientStream in = new ClientStream(client.getInputStream());
                 Request req = parse(in.readHeader(), localAuthority);
                 if (req.localPath != null) {
@@ -206,6 +235,12 @@ public final class LocalProxy implements Closeable {
                     reply("403 Forbidden", (korean ? "휴대전화에서 이 노트북의 주소 " + ip + "를 확인하고 승인하세요."
                             : "Check and approve this laptop's IP " + ip + " on the phone.")
                             + "\nhttp://" + localAuthority + "/");
+                    return;
+                }
+                forwarding = forwards.tryAcquire();
+                if (!forwarding) {
+                    reply("503 Service Unavailable", korean ? "동시 연결이 가득 찼습니다. 잠시 후 다시 시도하세요."
+                            : "All connections are in use. Try again shortly.");
                     return;
                 }
                 touch();
@@ -246,26 +281,38 @@ public final class LocalProxy implements Closeable {
                         : "Connection failed. Check the address and mobile data.");
             } finally {
                 close();
+                if (forwarding) forwards.release();
             }
         }
 
         private void pump(InputStream in, OutputStream out, boolean up, long remaining) throws IOException {
-            byte[] buffer = new byte[65536];
-            while (remaining != 0) {
-                int n = in.read(buffer, 0, remaining < 0 ? buffer.length : (int)Math.min(remaining, buffer.length));
-                if (n < 0) {
-                    if (remaining > 0) throw new EOFException();
-                    break;
+            if (remaining == 0) return;
+            byte[] buffer = new byte[remaining < 0 ? SMALL_BUFFER : (int)Math.min(remaining, SMALL_BUFFER)];
+            boolean large = false;
+            try {
+                while (remaining != 0) {
+                    int n = in.read(buffer, 0, remaining < 0 ? buffer.length : (int)Math.min(remaining, buffer.length));
+                    if (n < 0) {
+                        if (remaining > 0) throw new EOFException();
+                        break;
+                    }
+                    int grant = gate.reserve(n);
+                    if (grant <= 0 || grant > n) throw new EOFException();
+                    n = grant;
+                    if (!up) committed = true;
+                    out.write(buffer, 0, n);
+                    touch();
+                    gate.bytes(ip, up ? n : 0, up ? 0 : n);
+                    if (gate.exhausted()) return;
+                    if (remaining > 0) remaining -= n;
+                    if (!large && n == SMALL_BUFFER && (remaining < 0 || remaining > SMALL_BUFFER)
+                            && bulk.tryAcquire()) {
+                        large = true;
+                        buffer = new byte[BULK_BUFFER];
+                    }
                 }
-                int grant = gate.reserve(n);
-                if (grant <= 0 || grant > n) throw new EOFException();
-                n = grant;
-                if (!up) committed = true;
-                out.write(buffer, 0, n);
-                touch();
-                gate.bytes(ip, up ? n : 0, up ? 0 : n);
-                if (gate.exhausted()) return;
-                if (remaining > 0) remaining -= n;
+            } finally {
+                if (large) bulk.release();
             }
         }
 

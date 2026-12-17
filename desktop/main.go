@@ -1,4 +1,4 @@
-// zRelay Connect runs only while the user keeps this process open.
+// zRelay Connect supports interactive use and an optional per-user login item.
 package main
 
 import (
@@ -199,11 +199,56 @@ func run() error {
 	system := flag.Bool("system", false, msg("Use the system proxy after confirmation", "시스템 프록시 사용 (사용자 확인 필요)"))
 	restore := flag.Bool("restore", false, msg("Recover system proxy settings after an interrupted session", "비정상 종료 뒤 이전 시스템 프록시 복구"))
 	forget := flag.Bool("forget", false, msg("Forget the paired phone", "저장한 휴대전화 등록 해제"))
+	login := flag.String("autostart", "", msg("Login helper: enable, status, stop, reconnect or disable", "로그인 자동 연결: enable 등록, status 상태, stop 중지, reconnect 재연결, disable 해제"))
+	duration := flag.String("check", "", msg("Check signed local replies for 5s–60m, e.g. -check 2m", "서명된 로컬 응답을 5초~60분 동안 확인합니다. 예: -check 2m"))
+	target := flag.String("check-url", "", msg("With -check, download once via the proxy (public HTTPS only, up to 8 MiB body, data charges may apply)", "-check와 함께 프록시로 한 번 다운로드합니다. 공개 HTTPS만 지원, 본문 최대 8 MiB, 데이터 요금 발생 가능"))
 	flag.Parse()
-	if (*lang != "ko" && *lang != "en") || flag.NArg() != 0 || (*forget && *restore) || ((*forget || *restore) && (*system || *manual != "")) {
+	if !validLoginOptions(*login, *system, *restore, *forget, *manual) || (*lang != "ko" && *lang != "en") || flag.NArg() != 0 || (*forget && *restore) || ((*forget || *restore) && (*system || *manual != "")) {
 		flag.Usage()
 		return errors.New(msg("Check the selected options.", "옵션 조합을 확인하세요."))
 	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "zRelay", "phone.sha256")
+	var host net.IP
+	if *manual != "" {
+		host = net.ParseIP(*manual)
+		if !private4(host) || host.String() != *manual {
+			return errors.New(msg("Enter the private IPv4 address shown by the phone after -host.", "-host 뒤에 휴대전화에 표시된 사설 IPv4 주소만 입력하세요."))
+		}
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+	diagnostic := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "check" || f.Name == "check-url" {
+			diagnostic = true
+		}
+	})
+	if diagnostic {
+		if *system || *forget || *restore || *login != "" {
+			return errors.New(msg("Use -check alone or with -host, -lang or -check-url.", "-check는 -host, -lang, -check-url과만 함께 사용할 수 있습니다."))
+		}
+		return runDiagnostic(ctx, path, *duration, *target, host)
+	}
+	cfg := loginConfig{dir: filepath.Dir(path)}
+	unattended := *login == "run"
+	if *login != "" {
+		cfg.item, err = osLoginFile()
+		if err != nil {
+			return err
+		}
+		if !unattended {
+			return cfg.manage(*login, *lang)
+		}
+	}
+	release, err := cfg.begin(unattended)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if *restore {
 		if err := osRecover(); err != nil {
 			return err
@@ -211,11 +256,6 @@ func run() error {
 		fmt.Println(msg("Proxy recovery check finished.", "복구 확인을 마쳤습니다."))
 		return nil
 	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "zRelay", "phone.sha256")
 	if *forget {
 		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
@@ -227,17 +267,26 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	var host net.IP
-	if *manual != "" {
-		host = net.ParseIP(*manual)
-		if !private4(host) || host.String() != *manual {
-			return errors.New(msg("Enter the private IPv4 address shown by the phone after -host.", "-host 뒤에 휴대전화에 표시된 사설 IPv4 주소만 입력하세요."))
+	if unattended {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		exe, err = filepath.EvalSymlinks(exe)
+		if err != nil {
+			return err
+		}
+		if err = cfg.allowed(exe, *lang, pin); err != nil {
+			return err
 		}
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer cancel()
-	input := readInput(ctx)
-	fmt.Println(msg("zRelay Connect  ·  Press q + Enter or Ctrl+C to quit.", "zRelay Connect  ·  종료하려면 q + Enter 또는 Ctrl+C"))
+	var input <-chan string
+	if unattended {
+		fmt.Println(msg("zRelay Connect at login. Use -autostart stop or -autostart disable to quit.", "zRelay Connect 자동 연결 중. 종료는 -autostart stop, 자동 시작 해제는 -autostart disable입니다."))
+	} else {
+		input = readInput(ctx)
+		fmt.Println(msg("zRelay Connect  ·  Press q + Enter or Ctrl+C to quit.", "zRelay Connect  ·  종료하려면 q + Enter 또는 Ctrl+C"))
+	}
 	if *system {
 		fmt.Println(msg("System proxy mode may affect other apps on this computer.", "연결 중에는 시스템 프록시를 변경합니다. 다른 앱에도 적용될 수 있습니다."))
 		fmt.Print(msg("Normal exit restores proxy settings. Type yes to continue. ", "정상 종료하면 복원됩니다. 계속하려면 yes를 입력하세요. "))
@@ -258,6 +307,9 @@ func run() error {
 	}
 	replies := make(chan observation, 16)
 	m := &monitor{links: networks}
+	if unattended {
+		m.login = &cfg
+	}
 	go m.discover(ctx, host, replies)
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
@@ -315,6 +367,19 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 			}
 		case now := <-ticks:
+			if m.login != nil {
+				switch m.login.command() {
+				case "stop":
+					return nil
+				case "reconnect":
+					if err := stop(); err != nil {
+						return err
+					}
+					lastTry = time.Time{}
+					failed = phone{}
+					continue
+				}
+			}
 			if !hint && now.Sub(started) >= 15*time.Second && active.close == nil {
 				fmt.Println(msg("Check Wi-Fi and automatic connection on the phone. You can also restart with -host and the phone's IP.", "연결이 안 되면 휴대전화의 자동 연결 설정과 노트북 Wi-Fi를 확인하세요. -host 옵션에 휴대전화 IP를 지정해 다시 실행할 수도 있습니다."))
 				hint = true
@@ -381,7 +446,9 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 				lastTry = time.Time{}
 			}
-			if failed.sameSession(q.phone) || time.Since(lastTry) < 5*time.Second {
+			// A temporary desktop startup failure must not strand a login
+			// session. Never repeat system confirmation or retry a manual failure.
+			if failed.sameSession(q.phone) && (system || m.login == nil || !elapsed(time.Now(), lastTry, time.Minute)) || time.Since(lastTry) < 5*time.Second {
 				continue
 			}
 			if !m.links().contains(q.phone) {
@@ -396,7 +463,11 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if _, ok := err.(registrationError); !ok {
 					// Do not repeat system prompts or relaunch a failing browser.
 					failed = q.phone
-					fmt.Println(msg("Proxy setup failed. Press r + Enter to retry.", "프록시 설정 실패. 다시 시도하려면 r + Enter를 누르세요."), err)
+					if m.login != nil {
+						fmt.Println(msg("Browser unavailable. Retrying in a minute.", "브라우저를 열지 못했습니다. 1분 뒤 다시 시도합니다."), err)
+					} else {
+						fmt.Println(msg("Proxy setup failed. Press r + Enter to retry.", "프록시 설정 실패. 다시 시도하려면 r + Enter를 누르세요."), err)
+					}
 				} else {
 					fmt.Println(msg("Connection failed. Retrying…", "연결 실패. 다시 시도합니다."), err)
 				}
@@ -415,7 +486,11 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			m.update(&active)
 			fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요."))
 			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())
-			fmt.Println(msg("Press r + Enter to reconnect or q + Enter to quit.", "다시 연결하려면 r + Enter, 종료하려면 q + Enter."))
+			if m.login == nil {
+				fmt.Println(msg("Press r + Enter to reconnect or q + Enter to quit.", "다시 연결하려면 r + Enter, 종료하려면 q + Enter."))
+			} else {
+				fmt.Println(msg("Use -autostart reconnect to reopen the browser.", "브라우저를 다시 열려면 -autostart reconnect를 실행하세요."))
+			}
 		}
 	}
 }

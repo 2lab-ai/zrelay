@@ -31,7 +31,7 @@ final class DirectGroup implements AutoCloseable {
         this.listener = listener;
     }
 
-    void start(String name, String pass) {
+    void start(String name, String pass, boolean recovering) {
         if (closing || channel != null) return;
         if (active != null) {
             fail("Wi-Fi Direct is still closing. Try again in a few seconds.",
@@ -61,8 +61,19 @@ final class DirectGroup implements AutoCloseable {
             main.postDelayed(this::unavailable, 20000);
             manager.requestGroupInfo(channel, existing -> {
                 if (closing) return;
-                if (existing != null) { busy(); return; }
-                create(config);
+                if (existing == null) { create(config); return; }
+                // The radio can outlive our process. Never take over another app's
+                // group, or trust a matching SSID alone when credentials are redacted.
+                if (!recovering || !existing.isGroupOwner() || !name.equals(existing.getNetworkName())
+                        || !pass.equals(existing.getPassphrase()) || existing.getInterface() == null
+                        || existing.getInterface().isEmpty()) {
+                    busy();
+                    return;
+                }
+                accepted = true;
+                iface = existing.getInterface();
+                main.removeCallbacksAndMessages(null);
+                listener.ready(name, iface);
             });
         } catch (RuntimeException e) { error(e); }
     }

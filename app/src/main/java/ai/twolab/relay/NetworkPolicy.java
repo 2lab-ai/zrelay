@@ -6,7 +6,6 @@ import java.util.*;
 
 /** No Android dependencies. All grants and byte counters belong to one AP reservation. */
 final class NetworkPolicy implements LocalProxy.Gate {
-    static final long IDLE = 15 * 60_000L;
     interface Clock { long now(); }
     static final int PENDING=0, ALLOWED=1, DENIED=2;
     static final class Client {
@@ -26,11 +25,11 @@ final class NetworkPolicy implements LocalProxy.Gate {
     private boolean closed;
     private final LinkedHashMap<String,Client> clients=new LinkedHashMap<>();
     NetworkPolicy(Inet4Address ap,int prefix,Clock clock){
-        this(ap,prefix,clock,15);
+        this(ap,prefix,clock,0);
     }
     NetworkPolicy(Inet4Address ap,int prefix,Clock clock,int idleMinutes){
         if(!ap.isSiteLocalAddress()||prefix<16||prefix>30) throw new IllegalArgumentException("invalid AP");
-        if(clock==null||idleMinutes<1||idleMinutes>1440)
+        if(clock==null||idleMinutes<0||idleMinutes>1440)
             throw new IllegalArgumentException("invalid access policy");
         this.idle=idleMinutes*60_000L;
         this.clock=clock; host=ipv4(ap.getHostAddress()); mask=-1<<(32-prefix);
@@ -84,7 +83,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
             return LocalProxy.State.PENDING;
         }
         if(c.state==DENIED)return LocalProxy.State.BLOCKED;
-        if(c.state==ALLOWED&&now-c.touched<idle)return LocalProxy.State.APPROVED;
+        if(c.state==ALLOWED&&(idle==0||now-c.touched<idle))return LocalProxy.State.APPROVED;
         if(c.state==PENDING&&register)c.touched=now;
         return LocalProxy.State.PENDING;
     }
@@ -110,7 +109,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
         Iterator<Client> it=clients.values().iterator();
         while(it.hasNext()){
             Client c=it.next();
-            if(c.state==ALLOWED && now-c.touched>=idle){
+            if(c.state==ALLOWED && idle>0 && now-c.touched>=idle){
                 c.state=PENDING;c.touched=now;revoked.add(c.ip);
             }else if(c.state==PENDING&&now-c.touched>=180_000&&c.rx+c.tx==0)it.remove();
         }

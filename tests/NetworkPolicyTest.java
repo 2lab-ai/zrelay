@@ -9,7 +9,7 @@ public final class NetworkPolicyTest {
         for(String a:new String[]{"1.1.1.1","8.8.8.8","2606:4700:4700::1111"})
             check(NetworkPolicy.publicIP(InetAddress.getByName(a)));
         long[] time={0};
-        NetworkPolicy p=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.8.147"),24,()->time[0]);
+        NetworkPolicy p=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.8.147"),24,()->time[0],15);
         String a="192.168.8.2",b="192.168.8.3",c="192.168.8.4";
         for(String x:new String[]{"192.168.8.0","192.168.8.255","192.168.8.147","192.168.7.2","192.168.8.02","::1","no"})check(!p.allowed(x));
         check(p.snapshot().isEmpty()&&!p.set(a,true));
@@ -17,7 +17,7 @@ public final class NetworkPolicyTest {
         check(p.set(a,true)&&p.set(b,true)&&p.set(c,true));
         p.bytes(a,123,321);check(p.snapshot().get(0).rx==321);
         check(p.set(a,false)&&!p.allowed(a)&&p.set(c,true));
-        time[0]+=NetworkPolicy.IDLE;check(!p.allowed(c)&&p.expire().size()==2);
+        time[0]+=15L*60_000;check(!p.allowed(c)&&p.expire().size()==2);
         check(p.set(b,true)&&p.allowed(b));p.close();check(!p.allowed(b)&&p.snapshot().isEmpty());
         NetworkPolicy open=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.8.147"),24,()->time[0],1);
         check(open.status(a,false)==LocalProxy.State.EXPIRED&&open.snapshot().isEmpty());
@@ -40,7 +40,16 @@ public final class NetworkPolicyTest {
         check(open.expire().size()==1&&open.status(a,false)==LocalProxy.State.EXPIRED);
         check(open.status(c,false)==LocalProxy.State.BLOCKED);
         open.close();
-        for(int minutes:new int[]{0,-1,1441}){
+        NetworkPolicy stable=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.8.147"),24,()->time[0]);
+        check(!stable.allowed(a)&&stable.set(a,true)&&!stable.allowed(b));
+        time[0]+=7L*24*60*60_000;
+        check(stable.status(a,false)==LocalProxy.State.APPROVED);
+        check(stable.expire().isEmpty()&&stable.allowed(a));
+        check(stable.status(b,false)==LocalProxy.State.EXPIRED);
+        check(stable.set(a,false)&&!stable.allowed(a));
+        stable.close();
+        check(!stable.allowed(a));
+        for(int minutes:new int[]{-1,1441}){
             try {
                 new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.8.147"),24,()->0L,minutes);
                 throw new AssertionError("Invalid timeout");

@@ -16,3 +16,13 @@ Status: in-progress
 
 4. Wi-Fi Direct 모드에서 이름과 암호가 공유 재시작 후에도 유지되는지, 암호 변경 후에는 이전 암호로 접속되지 않는지 확인한다.
 5. 화면을 잠그고 실제 모바일 데이터로 전송한다. 잠금 직후, 2분 후, 30분 후에 연결과 절전 상태를 기록한다. 실제 단말이 없어 이 항목은 열어 둔다.
+
+## R6 · Preview 3 · 2026-12-18
+
+| ID | Status | Scope | Branch | Proof |
+|---|---|---|---|---|
+| W9 | 🟡 | Login, disconnection and removal | main | desktop OS builds and tests |
+| W10 | 🟡 | Foreground lifetime and idle settings | main | service and session recovery tests |
+| W11 | 🟡 | Concurrent tunnels and performance | main | concurrent clients and transfer integrity |
+| W12 | 🟡 | Signing continuity | main | certificate check and update pair |
+| W13 | 🟡 | Private project documentation | main | packaged assets and spec check |

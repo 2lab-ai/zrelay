@@ -21,7 +21,9 @@ public final class RelayService extends Service {
     String ssid="",pass="",address="",message="";
     RelaySettings options=RelaySettings.DEFAULT;
     String fingerprint="";
-    boolean discoveryReady;
+    boolean discoveryReady, recovered;
+    private long readyAt, revision;
+    private int boot = -1;
     private Discovery discovery;
     private SessionMeter meter;
     private final Runnable deadline=()->finish(tr("Session timer ended.","설정한 공유 시간이 끝났어요."));
@@ -76,6 +78,10 @@ public final class RelayService extends Service {
     private final Runnable monitor=new Runnable(){
         public void run(){
             if(stopped.get()||gate==null)return;
+            // Handler delays use uptime. Count deep sleep against the chosen wall duration too.
+            if(SessionRecovery.timerEnded(options.stopMinutes,readyAt,SystemClock.elapsedRealtime())){
+                deadline.run();return;
+            }
             for(String ip:gate.expire())proxy.disconnect(ip);
             if(SystemClock.elapsedRealtime()-lastCheck>=4000){
                 lastCheck=SystemClock.elapsedRealtime();
@@ -123,12 +129,29 @@ public final class RelayService extends Service {
         return out;
     }
     @Override public IBinder onBind(Intent i){return null;}
+    private int restartMode(){
+        return options.resumable() && boot>=0 ? START_STICKY : START_NOT_STICKY;
+    }
     @Override public int onStartCommand(Intent i,int flags,int id){
-        if(i==null||!START.equals(i.getAction())){finish("");return START_NOT_STICKY;}
-        if(running==this||stopped.get())return START_NOT_STICKY;
-        running=this;lastError="";
+        if(stopped.get())return START_NOT_STICKY;
+        if(i!=null&&!START.equals(i.getAction())){finish("");return START_NOT_STICKY;}
+        if(running==this)return restartMode();
+        revision=RelaySettings.revision(this);
         options=RelaySettings.load(this);
-        message=tr("Starting private Wi-Fi","전용 Wi-Fi 준비 중");
+        try{boot=android.provider.Settings.Global.getInt(getContentResolver(),
+                android.provider.Settings.Global.BOOT_COUNT,-1);}
+        catch(SecurityException unavailable){boot=-1;}
+        // Only Android can deliver a null sticky restart. No alarm, worker or boot receiver
+        // starts a session. Timed, metered, temporary and edited sessions always fail closed.
+        recovered=i==null;
+        if(recovered){
+            if(!options.consumeSession(this,boot,SystemClock.elapsedRealtime())){
+                finish("");return START_NOT_STICKY;
+            }
+        }else RelaySettings.clearSession(this);
+        running=this;lastError="";
+        message=recovered?tr("Restoring private Wi-Fi","전용 Wi-Fi 복구 중"):
+                tr("Starting private Wi-Fi","전용 Wi-Fi 준비 중");
         wifi=getApplicationContext().getSystemService(WifiManager.class);cm=getSystemService(ConnectivityManager.class);
         try{
             getSystemService(NotificationManager.class).createNotificationChannel(
@@ -151,12 +174,13 @@ public final class RelayService extends Service {
                 if(session.randomWifi)for(Endpoint e:interfaces())original.add(e.key());
                 ui.post(()->{
                     if(stopped.get())return;
+                    if(recovered && revision!=RelaySettings.revision(this)){finish("");return;}
                     options=session;
                     requestWifi();
                 });
             }catch(Exception ex){ui.post(()->finish(tr("Check the Nearby devices permission and try again.","Wi-Fi 주소 확인 권한이 없어요. 주변 기기 권한을 확인하세요.")));}
         });
-        return START_NOT_STICKY;
+        return restartMode();
     }
     private Notification notification(){
         int f=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
@@ -183,7 +207,7 @@ public final class RelayService extends Service {
                     }
                     @Override public void failed(String en,String ko){finish(tr(en,ko));}
                 });
-                direct.start(WifiProfile.directName(options.ssid),options.passphrase);
+                direct.start(WifiProfile.directName(options.ssid),options.passphrase,recovered);
                 return;
             }
             WifiManager.LocalOnlyHotspotCallback callback=new WifiManager.LocalOnlyHotspotCallback(){
@@ -226,16 +250,20 @@ public final class RelayService extends Service {
                 Endpoint ep=fresh.get(0);
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
-                listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean);
+                listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions);
                 final LocalProxy server=listener;
                 ui.post(()->{
                     if(stopped.get()){policy.close();server.close();return;}
                     ui.removeCallbacks(timeout);
                     gate=policy;proxy=server;local=ep;address=ep.ip.getHostAddress();meter=budget;
+                    readyAt=SystemClock.elapsedRealtime();
+                    if(restartMode()==START_STICKY)RelaySettings.markReady(this,revision,boot,readyAt);
                     if(options.stopMinutes>0)ui.postDelayed(deadline,options.stopMinutes*60_000L);
                     if(options.discovery)worker.execute(()->startDiscovery(ep,policy));
-                    message=tr("Manage device approvals","기기 승인 대기 및 연결 관리");
-                    getSystemService(NotificationManager.class).notify(11,notification());
+                    message=recovered?tr("Wi-Fi restored. Approve each laptop again.","Wi-Fi를 복구했어요. 각 노트북을 다시 승인하세요."):
+                            tr("Manage device approvals","기기 승인 대기 및 연결 관리");
+                    try{getSystemService(NotificationManager.class).notify(11,notification());}
+                    catch(SecurityException ignored){ /* The foreground service can run with notifications muted. */ }
                     ui.post(monitor);
                 });
             }catch(Exception ex){
@@ -264,11 +292,21 @@ public final class RelayService extends Service {
         if(stopped.get()||(port!=80&&port!=443)||host.length()>253||host.indexOf('%')>=0)throw new IOException("blocked");
         Network n=cm.getActiveNetwork();
         if(n==null)throw new IOException("no connection");
+        long limit=SystemClock.elapsedRealtime()+10000;
+        try{return connect(n,host,port,limit);}
+        catch(IOException ex){
+            // A Wi-Fi/cellular handover can invalidate the original DNS or socket binding.
+            // Retry only on a new default network, before forwarding any user bytes.
+            Network next=cm.getActiveNetwork();
+            if(stopped.get()||next==null||next.equals(n)||SystemClock.elapsedRealtime()>=limit)throw ex;
+            return connect(next,host,port,limit);
+        }
+    }
+    private Socket connect(Network n,String host,int port,long limit)throws IOException{
         NetworkCapabilities cap=cm.getNetworkCapabilities(n);
         if(cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))throw new IOException("offline");
         InetAddress[] ips=n.getAllByName(host);
         for(InetAddress ip:ips)if(!NetworkPolicy.publicIP(ip))throw new IOException("not public");
-        long limit=SystemClock.elapsedRealtime()+10000;
         for(InetAddress ip:ips){
             int ms=(int)Math.min(4500,limit-SystemClock.elapsedRealtime());
             if(stopped.get()||ms<1)break;
@@ -290,7 +328,10 @@ public final class RelayService extends Service {
     }
     void finish(String reason){
         if(!stopped.compareAndSet(false,true))return;
+        // Withdraw the sticky start immediately, before waiting on any socket or radio cleanup.
+        stopSelf();
         releaseCpu();
+        RelaySettings.clearSession(this);
         lastError=reason;
         if(running==this)running=null;
         ui.removeCallbacks(timeout);ui.removeCallbacks(monitor);ui.removeCallbacks(deadline);
@@ -300,8 +341,9 @@ public final class RelayService extends Service {
         if(direct!=null)direct.close();
         if(reservation!=null)try{reservation.close();}catch(RuntimeException ignored){}
         worker.shutdownNow();
-        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+        stopForeground(STOP_FOREGROUND_REMOVE);
     }
     @Override public void onDestroy(){finish("");super.onDestroy();}
-    @Override public void onTaskRemoved(Intent rootIntent){finish("");}
+    // Removing the activity from Recents does not end a user-started foreground session.
+    // Stop remains available through the app and the persistent notification.
 }

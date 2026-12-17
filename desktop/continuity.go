@@ -47,6 +47,7 @@ func (links linkTable) contains(p phone) bool {
 // The watcher is the sole writer. Discovery may read an immutable snapshot
 // only after successful pinning and activation, and never across a link change.
 type monitor struct {
+	login   *loginConfig
 	current atomic.Pointer[observation]
 	links   func() linkTable
 }
@@ -116,25 +117,7 @@ func (m *monitor) prove(ctx context.Context, active observation, replies chan<- 
 	if !active.needsProof(time.Now()) || !links.contains(p) || !m.matches(p) {
 		return
 	}
-	nonce, err := challengeNonce()
-	if err != nil {
-		return
-	}
-	local := links[p.link]
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"discover/"+nonce, nil)
-	if err != nil {
-		return
-	}
-	const timeout = 1500 * time.Millisecond
-	client := http.Client{Timeout: timeout, Transport: localTransport(local.IP),
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	started := time.Now()
-	res, err := client.Do(req)
-	if err != nil {
-		return
-	}
-	defer res.Body.Close()
-	if !verifyHTTPReply(p, local, nonce, res) || !m.matches(p) || !m.links().contains(p) || elapsed(time.Now(), started, timeout) {
+	if !httpProof(ctx, p, links[p.link]) || !m.matches(p) || !m.links().contains(p) {
 		return
 	}
 	p.liveness = true
@@ -147,4 +130,28 @@ func (m *monitor) prove(ctx context.Context, active observation, replies chan<- 
 func (m *monitor) matches(p phone) bool {
 	active := m.current.Load()
 	return active != nil && active.link == p.link && active.sameSession(p)
+}
+
+func httpProof(ctx context.Context, p phone, local *net.IPNet) bool {
+	nonce, err := challengeNonce()
+	if err != nil {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"discover/"+nonce, nil)
+	if err != nil {
+		return false
+	}
+	const timeout = 1500 * time.Millisecond
+	client := http.Client{Timeout: timeout, Transport: localTransport(local.IP),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	started := time.Now()
+	res, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	if !verifyHTTPReply(p, local, nonce, res) || elapsed(time.Now(), started, timeout) {
+		return false
+	}
+	return true
 }

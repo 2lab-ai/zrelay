@@ -1,0 +1,16 @@
+Status: in-progress
+
+# Private preview 3 · continuity and updates
+
+2026-12-18 · Supersedes earlier defaults. Keep this repository private under MIT.
+
+| Request | Observable acceptance |
+|---|---|
+| T16 · Resume work on a paired laptop | Offer a per-user login option on macOS and Windows. Pair interactively first. Only a fresh response from the pinned phone may open the configured browser. Support inspection, manual stop and removal. Never make permanent proxy changes on login. |
+| T17 · Keep sharing after lock | The foreground service stays active after screen off and removing the activity from Recents. Explicit Stop releases all resources. Only an eligible interrupted session can be restarted by Android. Device approvals never survive a service restart. |
+| T18 · Avoid unexpected expiry | Idle approval timeout 0 disables expiry. Preserve configured positive values. Do not extend grants through status polling. Treat data and time limits separately. |
+| T19 · Allow concurrent web traffic | No device quota. Exercise more than 48 concurrent authenticated tunnels. Keep setup reachable under load and limit socket and buffer use. Compare the forwarding path against preview 2. |
+| T20 · Keep app data between versions | Check the signing identity and version, test a same-key installation over a prior build, and verify the app keeps the Wi-Fi and pairing identity. Prevent silent switching of the preview signing key. |
+| T21 · Keep scope and claims accurate | Reconcile earlier PRDs and both manifesto assets with private access. Test the same sources as the APK. Keep the physical network check open until a real result is available. |
+
+On the 2026-12-18 build host no physical Android handset is connected. An emulator can establish lifecycle and socket behavior. Only a handset and a real subscription can establish mobile throughput, background behavior on that manufacturer’s firmware and billing.

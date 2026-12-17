@@ -29,8 +29,8 @@ if [[ "$mode" != sign ]]; then
     src="$app/java/ai/twolab/relay"
     mkdir -p "$work"/{tests,classes,generated,dex}
     javac -encoding UTF-8 --release 8 -d "$work/tests" \
-      "$src"/{LocalProxy,NetworkPolicy,RelayPage,SessionMeter,WifiProfile}.java tests/{LocalProxyTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest}.java
-    for test in LocalProxyTest NetworkPolicyTest SessionMeterTest WifiProfileTest; do
+      "$src"/{LocalProxy,NetworkPolicy,RelayPage,SessionMeter,WifiProfile,SessionRecovery}.java tests/{LocalProxyTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest}.java
+    for test in LocalProxyTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest; do
       java -ea -cp "$work/tests" "ai.twolab.relay.$test"
     done
 

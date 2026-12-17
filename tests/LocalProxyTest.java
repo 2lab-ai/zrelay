@@ -254,6 +254,58 @@ public final class LocalProxyTest {
         status(proxy.port(), CONNECT, 403);
     }
 
+    /** Keep every tunnel open through the final exchange. Never dial outside loopback. */
+    private static void capacity(Inet4Address addr, LocalProxy.Gate gate, LocalProxy.Dialer dialer,
+                                 ServerSocket upstream, int limit) throws Exception {
+        int count = limit == 0 ? LocalProxy.DEFAULT_SESSIONS : limit;
+        String ok = "HTTP/1.1 200 Connection Established\r\n\r\n";
+        Socket[] clients = new Socket[count], peers = new Socket[count];
+        approved = true;
+        try (LocalProxy proxy = limit == 0 ? new LocalProxy(addr, 0, gate, dialer)
+                : new LocalProxy(addr, 0, gate, dialer, true, true, false, limit)) {
+            int port = proxy.port();
+            for (int i = 0; i < count; i++) {
+                clients[i] = request(port, CONNECT);
+                check(ok.equals(read(clients[i], ok.length())), "Rejected tunnel " + (i + 1));
+                peers[i] = upstream.accept();
+                peers[i].setSoTimeout(3500);
+            }
+            int before = dials.get();
+            status(port, CONNECT, 503);
+            status(port, GET + EOL, 503);
+            check(status(port, local(port, "/status"), 200).endsWith("approved"), "Starved local status");
+            status(port, local(port, "/proxy.pac"), 200);
+            check(dials.get() == before, "Attempted an upstream connection at capacity");
+            for (int i = 0; i < count; ++i) {
+                send(clients[i], "up" + i);
+                send(peers[i], "down" + i);
+            }
+            for (int i = 0; i < count; ++i) {
+                check(("up" + i).equals(read(peers[i], ("up" + i).length())), "Crossed upload");
+                check(("down" + i).equals(read(clients[i], ("down" + i).length())), "Crossed download");
+            }
+            approved = false;
+            proxy.disconnect(LOCAL_IP);
+            for (int i = 0; i < count; i++) {
+                closed(clients[i]);
+                closed(peers[i]);
+            }
+            status(port, CONNECT, 403);
+            approved = true;
+            try (Socket next = request(port, CONNECT); Socket remote = upstream.accept()) {
+                check(ok.equals(read(next, ok.length())), "No capacity after disconnect");
+                remote.setSoTimeout(3500);
+                send(next, "renewed");
+                check("renewed".equals(read(remote, 7)), "Replacement tunnel not working");
+            }
+            System.out.println("Capacity PASS: " + count + " live CONNECT tunnels, bidirectional payload, "
+                    + "overload, local status, group disconnect and recovery");
+        } finally {
+            for (Socket s : clients) if (s != null) s.close();
+            for (Socket s : peers) if (s != null) s.close();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address local = (Inet4Address)InetAddress.getByName(LOCAL_IP);
         LocalProxy.Gate gate = new LocalProxy.Gate() {
@@ -333,6 +385,15 @@ public final class LocalProxyTest {
                 request(port, "").close();
                 throw new AssertionError("Server remained open after close()");
             } catch (IOException expected) { }
+            for (int invalid : new int[]{LocalProxy.MIN_SESSIONS - 1, LocalProxy.MAX_SESSIONS + 1}) {
+                try {
+                    new LocalProxy(local, 0, gate, dialer, true, true, false, invalid).close();
+                    throw new AssertionError("Invalid session count accepted");
+                } catch (IllegalArgumentException expected) { }
+            }
+            check(LocalProxy.DEFAULT_SESSIONS > 48, "Default session limit regressed");
+            capacity(local, gate, dialer, upstream, LocalProxy.MIN_SESSIONS);
+            capacity(local, gate, dialer, upstream, 0);
         }
         System.out.println("LocalProxyTest PASS: discovery, portal, PAC, languages, protocols, quota, approvals, HTTP, CONNECT, usage and shutdown");
     }

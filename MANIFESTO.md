@@ -1,6 +1,6 @@
 # The right to choose your screen
 
-A fiber line fails at 11 a.m. At 11:05 a designer can still download a client’s file on her phone. At 11:06 she opens the same file on her laptop, over the same mobile connection, and finds that a second allowance has run out. She can keep paying for unlimited data and still be unable to send the work back.
+Imagine your office internet goes down just before a deadline. Your phone can still download the client’s spreadsheet. You need a keyboard and a larger screen to finish the work. If your hotspot allowance has run out, the same mobile plan sold as “unlimited” can leave you unable to send the file from your laptop.
 
 We believe subscribers should have the right to use the connection they pay for on their own devices. A larger screen, a keyboard, an accessibility tool or a change of operating system should never, on its own, change the price of a byte.
 
@@ -22,7 +22,9 @@ Sharing a connection with your own laptop is ordinary personal use. Commercial r
 
 ## Hold this project to the same standard
 
-zRelay should ask before it shares, let you revoke access and leave your ordinary browser settings alone by default. We publish the source, keep an optional local meter and impose no device quota. We cannot observe a carrier’s billing system. Our byte count describes only the data handled by this proxy.
+You choose which devices to approve and can revoke access at any time. By default, zRelay leaves your everyday browser settings alone. You decide whether to set a shared data budget. The app imposes no device quota. Its meter counts traffic handled by the proxy. Only your carrier can tell you how it counted those bytes.
+
+We distribute this preview through a private repository under the MIT license. Everyone who receives the code can inspect, modify and redistribute it under those terms.
 
 This is a demand for fairer plans and clearer rules. It does not establish a legal entitlement, alter a subscription or guarantee how a carrier will count traffic.
 

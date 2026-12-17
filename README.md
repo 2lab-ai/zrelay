@@ -14,9 +14,10 @@ Your Android phone hosts a private Wi-Fi network. A small helper recognizes the 
 2. On Android 11 or later, turn on mobile data, Wi-Fi and Location. Turn off the built-in hotspot and tap **Start Wi-Fi** in zRelay. Grant precise location on Android 11–12 or Nearby devices on Android 13+.
 3. Run Connect. Join the displayed network from the laptop’s regular Wi-Fi menu. Tap **Show** on the phone for the password. Keep the connection even if it says “No internet”. Enter the phone’s separate 12-character pairing code in Connect once.
 4. Match the IP on the page that opens automatically and tap **Allow** on the phone. Browse in that window. Approve each laptop again when you start a new sharing session.
-5. **Save your work before disconnecting.** Connect closes its temporary window and removes the temporary profile on exit, loss of the local link or sustained loss of phone replies. See [connection recovery](docs/CONNECT.md#screen-lock-and-recovery).
+5. Optional on macOS and Windows. After pairing, run `./zRelay-Connect -autostart enable` on Mac or `.\zRelay-Connect.exe -autostart enable` in PowerShell. From your next login, Connect watches for your paired phone automatically. Keep the helper in place. [Manage login and reconnection](docs/CONNECT.md#start-at-login).
+6. **Save your work before disconnecting.** Connect closes its temporary window and removes the temporary profile on exit, loss of the local link or sustained loss of phone replies. See [connection recovery](docs/CONNECT.md#screen-lock-and-recovery).
 
-For Korean choose **Settings → Language → 한국어 → Save** on the phone and run Connect with `-lang ko`. Without Connect, use the displayed local URL and PAC file or manual proxy settings. The phone cannot launch software on an unmanaged laptop by itself.
+The app and helper start in English. For Korean choose **Settings → Language → 한국어 → Save** on the phone and run Connect with `-lang ko`. Without Connect, use the displayed local URL and PAC file or manual proxy settings. The phone cannot launch software on an unmanaged laptop by itself.
 
 <p>
   <img src="docs/start.png" alt="Start Wi-Fi on the phone" width="28%">
@@ -30,10 +31,11 @@ For Korean choose **Settings → Language → 한국어 → Save** on the phone 
 
 - Approve or revoke each IP independently. **No app-imposed device quota.** Android, Wi-Fi hardware and connection resources determine capacity. An IP can be reassigned. Only share the password with people you trust.
 - **Keep the same Wi-Fi password.** On phones with Wi-Fi Direct, zRelay generates a network name and a password once per installation. The password is encrypted on the phone. Change it in **Settings → Private Wi-Fi**. Only the optional temporary Android hotspot requests fresh credentials each session.
-- **Share with the screen off.** The default **Keep sharing when locked** setting uses extra battery during sharing. Android can still restrict background traffic. The app links to battery settings so you can choose whether to allow unrestricted use.
-- Set the proxy port, HTTP and HTTPS availability, discovery, page opening, idle expiry, stop timer and session budget. Connection changes apply the next time you start sharing.
+- **Share with the screen off.** **Keep sharing when locked** is on by default and uses extra battery. Removing the app from Recents leaves sharing active. Use **Stop sharing** in the app or notification to end it. Android can still restrict background traffic. See [recovery and power settings](docs/CONNECT.md#screen-lock-and-recovery).
+- Set the port, HTTP and HTTPS availability, discovery, page opening, approval expiry, stop timer and session budget. The idle approval timeout defaults to 0 (off) on new installs. If an older setting is still active, enter 0 to disable it. Connection changes apply the next time you start sharing.
+- **TCP capacity** applies to all devices combined. The default is 128 simultaneous forwarded connections, adjustable from 16 to 192. A single browser can open many connections. A higher setting can use more memory and battery.
 - With no budget specified there is no byte cap. Set a session allowance to pause web traffic across all clients while keeping the approval page available. Add 1 GB on the phone to resume. Allowance is reserved before writes, so failed writes can consume part of it. These are local estimates. Carrier billing and conditions still apply.
-- No cloud account, root, custom certificate or permanent background installation. Pairing authenticates discovery replies with a pinned public key. Browsing still relies on Wi-Fi security and HTTPS. The phone grants access by session IP. It does not keep a browsing history.
+- Sharing requires no cloud account, root access or custom certificate. Starting Connect at login is opt-in for the current user. Pairing authenticates discovery replies with a pinned public key. Browsing still relies on Wi-Fi security and HTTPS. The phone grants access by session IP. It does not keep a browsing history.
 
 ## Where it fits
 
@@ -48,6 +50,10 @@ Comparison based on the linked project documentation on 2026-12-17. Full-device 
 
 ## Verify it
 
-[Build from source](docs/BUILD.md) · [Benchmarks](docs/PERFORMANCE.md) · [Product scope](.prd/03-connect.md) · [Open tests](.prd/relay/loop.md)
+After pairing, run `./zRelay-Connect -check 2m` on macOS or `.\zRelay-Connect.exe -check 2m` in PowerShell. Lock the phone when prompted. This checks local Wi-Fi replies only. For one optional speed sample, append `-check-url https://example.com/file.bin` with your own public file URL. **Mobile data may apply** (up to 8 MiB of content plus overhead). [Read the results](docs/CONNECT.md#test-with-the-screen-locked).
+
+페어링 후 위 명령에 `-lang ko`를 붙이고 안내에 따라 휴대폰을 잠그세요. `-check 2m`은 2분간 로컬 연결만 확인합니다. `-check-url`에 공개 HTTPS 파일 주소를 지정하면 한 번 속도를 측정하며 **본문 최대 8 MiB와 추가 통신량에 데이터 요금이 발생할 수 있습니다.** [화면 잠금 진단 안내](docs/CONNECT.md#화면-잠금-진단)
+
+[Build from source](docs/BUILD.md) · [Benchmarks](docs/PERFORMANCE.md) · [Product scope](.prd/01-spec.md) · [Continuity and updates](.prd/04-continuity.md) · [Open tests](.prd/relay/loop.md)
 
 Automated tests cover signed discovery across Java and Go, approval of 24 simulated IPs, session accounting, CONNECT, PAC, disconnects and recovery. These checks do not establish a real device count, carrier handling or a particular mobile speed. Please keep credentials and identifying network data out of issue reports.

@@ -16,23 +16,32 @@ final class RelaySettings {
     private static final String FILE = "relay-preferences";
     private static final String KEY = "zrelay.wifi.v1";
     static final int DISCOVERY_PORT = 48787;
-    static final RelaySettings DEFAULT = new RelaySettings(8787, 15, 0, 0,
+    static final RelaySettings DEFAULT = new RelaySettings(8787, 0, 0, 0,
             true, true, true, true, false, true, false, "", "");
 
-    final int port, idleMinutes, stopMinutes, budgetMB;
+    final int port, idleMinutes, stopMinutes, budgetMB, maxSessions;
     final boolean discovery, openPage, http, https, korean, keepAwake, randomWifi;
     final String ssid, passphrase;
 
     RelaySettings(int port, int idleMinutes, int stopMinutes, int budgetMB,
                   boolean discovery, boolean openPage, boolean http, boolean https, boolean korean, boolean keepAwake, boolean randomWifi,
                   String ssid, String passphrase) {
+        this(port, idleMinutes, stopMinutes, budgetMB, discovery, openPage, http, https, korean,
+                keepAwake, randomWifi, ssid, passphrase, LocalProxy.DEFAULT_SESSIONS);
+    }
+
+    RelaySettings(int port, int idleMinutes, int stopMinutes, int budgetMB,
+                  boolean discovery, boolean openPage, boolean http, boolean https, boolean korean,
+                  boolean keepAwake, boolean randomWifi, String ssid, String passphrase, int maxSessions) {
         if (port < 1024 || port > 65535 || port == DISCOVERY_PORT
-                || idleMinutes < 1 || idleMinutes > 1440
+                || idleMinutes < 0 || idleMinutes > 1440
+                || maxSessions < LocalProxy.MIN_SESSIONS || maxSessions > LocalProxy.MAX_SESSIONS
                 || stopMinutes < 0 || stopMinutes > 1440
                 || budgetMB < 0 || budgetMB > 999999
                 || !(http || https)
                 || !validWifi(ssid, passphrase)) throw new IllegalArgumentException();
         this.port = port;
+        this.maxSessions = maxSessions;
         this.idleMinutes = idleMinutes;
         this.stopMinutes = stopMinutes;
         this.budgetMB = budgetMB;
@@ -65,7 +74,8 @@ final class RelaySettings {
                 p.getInt("idle", d.idleMinutes), p.getInt("stop", d.stopMinutes),
                 p.getInt("budget", d.budgetMB), p.getBoolean("discovery", d.discovery), p.getBoolean("page", d.openPage),
                 p.getBoolean("http", d.http), p.getBoolean("https", d.https), p.getBoolean("korean", false),
-                p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "");
+                p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "",
+                p.getInt("maxSessions", d.maxSessions));
     }
 
     static String storedName(Context context) {
@@ -73,6 +83,41 @@ final class RelaySettings {
     }
 
     private static final Object WIFI_LOCK = new Object();
+
+    // Only a running service writes an activation record. It contains no keys or IPs.
+    private static final String BOOT = "sessionBoot", READY = "sessionReady", REV = "revision";
+
+    static long revision(Context context) {
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getLong(REV, 0);
+    }
+
+    boolean resumable() {
+        return SessionRecovery.eligible(keepAwake, randomWifi, budgetMB, stopMinutes);
+    }
+
+    static void clearSession(Context context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(BOOT).remove(READY).apply();
+    }
+
+    static void markReady(Context context, long revision, int boot, long now) {
+        if (boot < 0) return;
+        SharedPreferences p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        if (p.getLong(REV, 0) == revision) {
+            p.edit().putInt(BOOT, boot).putLong(READY, now).apply();
+            // A concurrent settings edit always wins.
+            if (p.getLong(REV, 0) != revision) clearSession(context);
+        }
+    }
+
+    /** Consume the marker once. Failed attempts must not produce a restart loop. */
+    boolean consumeSession(Context context, int boot, long now) {
+        SharedPreferences p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        boolean allowed = p.contains("name") && p.contains("sealed") &&
+                SessionRecovery.canResume(resumable(), p.getInt(BOOT, -1),
+                        boot, p.getLong(READY, -1L), now);
+        clearSession(context);
+        return allowed;
+    }
 
     /** Worker only. Never replace unreadable credentials with a new network. */
     RelaySettings withStableWifi(Context context) throws GeneralSecurityException, IOException {
@@ -97,13 +142,14 @@ final class RelaySettings {
                 if (!validWifi(name, password)) throw new GeneralSecurityException();
             }
             return new RelaySettings(port, idleMinutes, stopMinutes, budgetMB,
-                    discovery, openPage, http, https, korean, keepAwake, randomWifi, name, password);
+                    discovery, openPage, http, https, korean, keepAwake, randomWifi, name, password, maxSessions);
         }
     }
 
     void save(Context context) throws GeneralSecurityException, IOException {
         SharedPreferences.Editor edit = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-                .edit().putInt("port", port)
+                .edit().remove(BOOT).remove(READY).putLong(REV, revision(context) + 1)
+                .putInt("port", port).putInt("maxSessions", maxSessions)
                 .putInt("idle", idleMinutes).putInt("stop", stopMinutes)
                 .putInt("budget", budgetMB)
                 .putBoolean("discovery", discovery).putBoolean("page", openPage)

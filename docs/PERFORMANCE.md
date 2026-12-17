@@ -1,6 +1,15 @@
 # CONNECT performance
 
-The preview uses a 64 KiB buffer per transfer direction and parses request headers in chunks. The two-stream loopback tests completed faster in the preview. Single-stream results overlapped, and the direct TCP control varied enough that these runs cannot establish a speedup on a phone.
+Preview 3 raises the default limit from 48 to 128 simultaneous TCP forwards. On Linux, 128 loopback tunnels carried distinct payloads in both directions at the same time. Separate throughput tests used one or two streams. Phone throughput and the number of Wi-Fi clients a handset can support remain unmeasured.
+
+## Capacity and memory · 2026-12-18
+
+- The setting accepts 16–192 active forwards across all approved devices. A single browser can use several forwards. The limit places no quota on device approvals.
+- Eight extra request workers leave room for the setup page, status, PAC and signed probes while all forwarding slots are occupied. An excess forward receives HTTP 503 when a worker is available. If even the request workers are saturated, the proxy closes the new socket.
+- Each CONNECT direction starts with an 8 KiB copy buffer. After a full read it can grow to 64 KiB. Up to 64 directions can hold large buffers at once, totaling 4 MiB for those buffers. Others can continue at 8 KiB. With 128 tunnels, the initial directional buffers total 2 MiB. These figures exclude request headers, thread stacks, socket buffers and other allocations.
+- The proxy enables TCP_NODELAY on client sockets and retires unused pool threads after 15 seconds. The 180-second idle TCP timeout is independent of the device approval timer. Setting the latter to 0 keeps the approval until revocation or session end.
+
+The [loopback test](../tests/LocalProxyTest.java) holds every tunnel open, verifies that both HTTP and CONNECT reject excess work without dialing upstream, checks status and PAC access, sends unique payloads in both directions, revokes the group and opens a replacement tunnel. The 16- and 128-tunnel tests passed three times with a 48 MiB JVM heap limit. An additional local run substituted the maximum of 192 for 128 and passed with a 32 MiB JVM heap limit. Native allocations are outside those heap limits. The standard build runs the 16- and 128-tunnel cases.
 
 ## Reproduce
 
@@ -17,7 +26,20 @@ Each run alternates direct TCP and the actual Java HTTP CONNECT proxy for three 
 - **First byte** is the median time per connection from opening the socket through receiving the first origin byte. For CONNECT this includes the proxy handshake.
 - The harness uses an approved test gate and a loopback dialer. It excludes Android scheduling, real clients, Wi-Fi, cellular service, DNS, TLS and production quota checks.
 
-## Measurements · 2026-12-17
+## Preview 3 measurements · 2026-12-18
+
+Linux x86-64, OpenJDK 21.0.13.1, 64 MiB per stream, three warmups and nine measured rounds. The four runs used preview 3, preview 2, preview 2, preview 3 in that order. Each row gives the range of two run medians. The [preview 2 source](https://github.com/2lab-ai/zrelay/tree/v0.2.0-preview.2) used LocalProxy blob `55bac3fcad`. Preview 3 used `9abe5743e0`.
+
+| Streams | Build | Direct TCP (MiB/s) | CONNECT (MiB/s) | CONNECT first byte (ms) |
+|---:|---|---:|---:|---:|
+| 1 | Preview 2 | 1,783.9–2,199.1 | 989.8–1,243.6 | 1.545–1.782 |
+| 1 | Preview 3 | 2,089.4–2,196.7 | 1,232.4–1,243.4 | 1.417–1.490 |
+| 2 | Preview 2 | 3,702.8–4,228.5 | 1,896.2–1,969.5 | 2.172–2.316 |
+| 2 | Preview 3 | 3,733.0–4,018.5 | 2,023.6–2,065.1 | 1.479–1.528 |
+
+All payload lengths, CRC32 checks and tunnel byte counts passed. Preview 3 had shorter first-byte times and higher two-stream rates in this series. Single-stream rates overlapped. An earlier standalone preview 2 run reached 1,792.0 MiB/s with one stream and 1,886.4 MiB/s with two. Host variation and the small sample make sustained speedup uncertain.
+
+## Historical comparison · 2026-12-17
 
 Linux x86-64, OpenJDK 21.0.13.1, default sample. Each row shows the range of two run medians, measured in baseline, preview, preview, baseline order. The baseline used the source tree at [f8b158c](https://github.com/2lab-ai/zrelay/commit/f8b158c968cac09aeed4f94154588a9ea17f59d0) with the new gate's unused `status` method removed from the harness. The preview used LocalProxy blob `71db383302`.
 
@@ -28,8 +50,8 @@ Linux x86-64, OpenJDK 21.0.13.1, default sample. Each row shows the range of two
 | 2 | Baseline | 3,370–3,781 | 1,673–1,940 | 1.38–1.52 |
 | 2 | Preview | 4,170–4,274 | 2,185–2,666 | 1.14–1.24 |
 
-## Buffer choice
+## Earlier buffer experiments
 
-A separate sweep on temporary builds varied the copy buffer before the header changes. In two runs per size, 64 KiB led the single-stream tests at 8, 16, 32 and 64 KiB using 64 MiB payloads. A 48 MiB sweep of 32, 64 and 128 KiB showed no consistent benefit from 128 KiB. At 48 simultaneous CONNECT tunnels, two 64 KiB buffers each require 6 MiB in total, plus headers, sockets and thread stacks.
+A separate sweep on temporary builds varied the copy buffer before the header changes. In two runs per size, 64 KiB led the single-stream tests at 8, 16, 32 and 64 KiB using 64 MiB payloads. A 48 MiB sweep of 32, 64 and 128 KiB showed no consistent benefit from 128 KiB. The previous fixed 64 KiB design allocated 6 MiB of directional copy buffers for 48 simultaneous CONNECT tunnels.
 
 For a real-world comparison, keep the devices, signal, origin and payload fixed. Alternate baseline and preview runs, and report each laptop's completion time, both laptops' combined rate and phone temperature. Mobile transfers may count against a carrier allowance.

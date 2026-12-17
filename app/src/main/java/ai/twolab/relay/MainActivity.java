@@ -157,7 +157,10 @@ public final class MainActivity extends RelayScreen {
         button(setup,tr("Manual setup and PAC URL","수동 설정 · PAC 주소"),SOFT,INK,v->instructions());
         footer=text(content,"",12,FADE,false,16);
         footer.setLineSpacing(dp(3),1);
-        text(content,"2lab.ai  ·  zRelay 0.2",12,FADE,true,15);
+        String version="";
+        try{version=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+        catch(PackageManager.NameNotFoundException ignored){}
+        text(content,"2lab.ai  ·  zRelay"+version,12,FADE,true,15);
     }
     RelaySettings current(){
         RelayService s=RelayService.running;
@@ -185,8 +188,8 @@ public final class MainActivity extends RelayScreen {
                 "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
                 "종료 후 원래 설정으로 복원하세요. 프록시를 무시하는 앱과 UDP는 지원하지 않습니다.";
         if(o.discovery)tip+=tr(
-                "\n\nzRelay Connect options\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
-                "\n\nzRelay Connect 실행 옵션\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
+                "\n\nzRelay Connect options\nAfter pairing, run Connect with -autostart enable for startup at next login. Use -autostart disable to remove it.\n\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
+                "\n\nzRelay Connect 실행 옵션\n최초 등록 후 Connect에 -autostart enable 옵션을 주면 다음 로그인부터 자동 실행됩니다. 해제는 -autostart disable입니다.\n\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
         new AlertDialog.Builder(this).setTitle(tr("Laptop setup","노트북에서 설정하기")).setMessage(tip).setPositiveButton(tr("OK","확인"),null).show();
     }
     void toggle(){
@@ -257,6 +260,7 @@ public final class MainActivity extends RelayScreen {
         set(subline,paused?tr("Add 1 GB below to resume sharing.","아래에서 1 GB를 추가하면 다시 연결할 수 있어요."):
                 !on?connectionMode+"  ·  "+protocols(o):
                 !ready?tr("Waiting for the network address…","주소가 나타날 때까지 잠시 기다려 주세요."):
+                r.recovered&&r.clients().isEmpty()?tr("Wi-Fi restored. Approve each laptop again.","Wi-Fi를 복구했어요. 각 노트북을 다시 승인하세요."):
                 r.online()?tr("Your phone is online.","휴대전화 인터넷 연결 확인됨"):
                 tr("Check your phone’s internet connection.","휴대전화의 인터넷 연결을 확인하세요."));
         set(start,!on?tr("Start Wi-Fi","Wi-Fi 열기"):ready?tr("Stop sharing","공유 종료"):tr("Cancel","취소"));
@@ -266,10 +270,14 @@ public final class MainActivity extends RelayScreen {
         String mode=o.randomWifi?tr("Temporary Wi-Fi","임시 Wi-Fi"):tr("Saved Wi-Fi","고정 Wi-Fi");
         if(o.keepAwake)mode+=tr(" · Keep sharing when locked"," · 잠금 중 공유 유지");
         set(footer,mode+"\n"+(!korean?
-                "Only approved IPs can connect. Approval expires after "+o.idleMinutes+" min of inactivity. "+
+                (o.idleMinutes==0?"Approvals last until revoked or sharing ends. ":
+                        "Approval expires after "+o.idleMinutes+" min of inactivity. ")+
+                "Swiping this app away keeps sharing on. Use Stop sharing to end it. "+
                 (o.stopMinutes==0?"":"Sharing stops after "+o.stopMinutes+" min. ")+
                 "Carrier limits may apply.":
-                "이 Wi-Fi의 IP별로 승인하며 "+o.idleMinutes+"분간 통신이 없으면 승인이 만료됩니다. "+
+                (o.idleMinutes==0?"차단하거나 공유를 종료할 때까지 IP 승인을 유지합니다. ":
+                        o.idleMinutes+"분간 통신이 없으면 IP 승인이 만료됩니다. ")+
+                "최근 앱에서 닫아도 공유는 계속됩니다. 끄려면 ‘공유 종료’를 누르세요. "+
                 (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
                 "통신사 공유 한도가 적용될 수 있어요."));
         connect.setVisibility(o.discovery?View.VISIBLE:View.GONE);

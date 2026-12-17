@@ -19,7 +19,7 @@ import java.security.GeneralSecurityException;
 
 /** Edits a draft. Only the explicit save action changes the next reservation. */
 public final class SettingsActivity extends RelayScreen {
-    private EditText port, idle, stop, budget, name, pass;
+    private EditText port, idle, stop, budget, name, pass, maxSessions;
     private Switch discovery, page, http, https, keepAwake, randomWifi;
     private TextView batteryStatus;
     private Button saveButton, cancelButton;
@@ -65,12 +65,19 @@ public final class SettingsActivity extends RelayScreen {
         keepAwake=option(power,tr("Keep sharing when locked","잠금 상태에서 공유 유지"),14);
         text(power,tr("Keeps traffic moving with the screen off. Uses extra battery only while sharing. Android may still limit background activity.",
                 "화면이 꺼져도 통신을 계속 처리합니다. 공유 중에만 배터리를 더 사용합니다. 기기의 절전 설정에 따라 연결이 제한될 수 있어요."),13,FADE,false,5);
+        text(power,tr("Swiping away the app leaves sharing on. Use Stop sharing in the app or notification. Android can recover saved Wi-Fi while this option is on and no budget or stop timer applies. Recovery requires fresh approvals.",
+                "최근 앱에서 닫아도 공유는 유지됩니다. 앱이나 알림의 ‘공유 종료’로 끄세요. 이 옵션을 켜고 용량 한도와 자동 종료를 설정하지 않은 경우 Android가 고정 Wi-Fi를 복구할 수 있어요. 복구 후 기기를 다시 승인해야 합니다."),13,FADE,false,8);
         batteryStatus=text(power,"",13,GREEN,true,12);
         text(power,tr("If sharing stops when locked, choose zRelay in battery settings and allow unrestricted use.",
                 "화면 잠금 후 연결이 끊기면 배터리 설정에서 zRelay를 찾아 ‘제한 없음’ 또는 ‘최적화 안 함’을 선택하세요."),13,FADE,false,7);
         button(power,tr("Battery settings","배터리 설정 열기"),SOFT,GREEN,v->batterySettings());
         LinearLayout network=card(tr("Proxy","프록시"));
         port=number(network,tr("Port","포트"),tr("1024–65535 except 48787","1024~65535 · 48787 제외"),3);
+        String range=LocalProxy.MIN_SESSIONS+"–"+LocalProxy.MAX_SESSIONS;
+        maxSessions=number(network,tr("Concurrent TCP connections","동시 TCP 연결"),
+                tr(range+" across all devices",range+" · 모든 기기 합계"),16);
+        text(network,tr("Higher values use more memory under load. Each laptop can open many connections.",
+                "한 노트북에서도 여러 연결을 사용합니다. 값을 높이면 사용량이 많을 때 메모리를 더 씁니다."),13,FADE,false,5);
         http=option(network,"HTTP  ·  80",4);
         https=option(network,"HTTPS  ·  443",5);
         http.setOnCheckedChangeListener((v,on)->allowOne(http,https,on));
@@ -80,9 +87,9 @@ public final class SettingsActivity extends RelayScreen {
         budget=number(traffic,tr("Session limit","한 번에 공유할 양"),tr("0–999999 MB · 0 for no limit","0~999999 MB · 0은 제한 없음"),11);
         text(traffic,tr("Traffic pauses when all uploads and downloads reach this limit. Starting Wi-Fi resets the counter. Your carrier may count data differently.","모든 기기의 송수신량을 더해 한도에 도달하면 중계를 멈춥니다. Wi-Fi를 다시 열면 0부터 셉니다. 통신사 집계와 다를 수 있어요."),13,FADE,false,9);
         LinearLayout access=card(tr("Devices and timers","기기와 시간"));
-        idle=number(access,tr("Idle timeout","미사용 시 승인 만료"),tr("1–1440 minutes","1~1440분"),7);
+        idle=number(access,tr("Idle timeout","미사용 시 승인 만료"),tr("0–1440 min · 0 keeps approvals","0~1440분 · 0은 만료 없음"),7);
         stop=number(access,tr("Stop sharing after","공유 자동 종료"),tr("0–1440 min · 0 disables timer","0~1440분 · 0은 계속 공유"),8);
-        text(access,tr("Approvals apply to IP addresses for this session only.","기기 승인은 이 Wi-Fi 세션의 IP에만 적용됩니다."),13,FADE,false,9);
+        text(access,tr("Approvals follow IP addresses for this session. Use a timeout if devices change. A new device could receive an approved address.","승인은 이번 공유의 IP에 적용됩니다. 다른 기기가 승인된 IP를 배정받을 수 있어요. 기기가 자주 바뀌면 만료 시간을 설정하세요."),13,FADE,false,9);
 
         LinearLayout wifi=card(tr("Private Wi-Fi","전용 Wi-Fi"));
         randomWifi=option(wifi,tr("Use temporary Android hotspot","Android 임시 핫스팟 사용"),15);
@@ -235,6 +242,7 @@ public final class SettingsActivity extends RelayScreen {
         page.setAlpha(s.discovery?1f:0.45f);
         page.setChecked(s.openPage);
         port.setText(String.valueOf(s.port));
+        maxSessions.setText(String.valueOf(s.maxSessions));
         http.setChecked(s.http);
         https.setChecked(s.https);
         budget.setText(String.valueOf(s.budgetMB));
@@ -275,9 +283,12 @@ public final class SettingsActivity extends RelayScreen {
         int p=read(port,1024,65535,tr("Port","포트"));
         if(p<0)return;
         if(p==RelaySettings.DISCOVERY_PORT){fail(port,tr("Port 48787 is reserved for discovery.","48787은 자동 연결 전용 포트입니다."));return;}
+        int sessions=read(maxSessions,LocalProxy.MIN_SESSIONS,LocalProxy.MAX_SESSIONS,
+                tr("Concurrent TCP connections","동시 TCP 연결"));
+        if(sessions<0)return;
         int cap=read(budget,0,999999,tr("Data limit (MB)","데이터 한도(MB)"));
         if(cap<0)return;
-        int timeout=read(idle,1,1440,tr("Idle timeout (minutes)","미사용 시간(분)"));
+        int timeout=read(idle,0,1440,tr("Idle timeout (minutes)","미사용 시간(분)"));
         if(timeout<0)return;
         int duration=read(stop,0,1440,tr("Stop timer (minutes)","자동 종료 시간(분)"));
         if(duration<0)return;
@@ -293,7 +304,7 @@ public final class SettingsActivity extends RelayScreen {
         }
         if(!http.isChecked()&&!https.isChecked()){show(tr("Keep HTTP or HTTPS enabled.","HTTP와 HTTPS 중 하나 이상을 켜세요."));return;}
         RelaySettings draft=new RelaySettings(p,timeout,duration,cap,discovery.isChecked(),
-                page.isChecked(),http.isChecked(),https.isChecked(),language.getCheckedRadioButtonId()==13,keepAwake.isChecked(),randomWifi.isChecked(),ssid,password);
+                page.isChecked(),http.isChecked(),https.isChecked(),language.getCheckedRadioButtonId()==13,keepAwake.isChecked(),randomWifi.isChecked(),ssid,password,sessions);
         saveButton.setEnabled(false);
         cancelButton.setEnabled(false);
         new Thread(()->{

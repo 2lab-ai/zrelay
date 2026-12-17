@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  native:
+    name: Connect on ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [macos-15, windows-2025]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test native login registration, reconnect and recovery
+        working-directory: desktop
+        run: go test -count=1 -timeout 120s ./...
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -27,6 +43,7 @@ jobs:
         run: |
           go version
           bash scripts/desktop.sh
+          (cd desktop && go test -race -count=1 ./...)
       - name: Test and assemble
         run: |
           export VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
@@ -70,7 +87,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Preview v')))
-    needs: build
+    needs: [build, native]
     permissions:
       contents: write
       actions: read
@@ -106,13 +123,15 @@ jobs:
 
           Download the new phone and laptop builds before disconnecting. Turn on Wi-Fi and mobile data, stop the system hotspot and tap **Start Wi-Fi**. Join the displayed network and run zRelay Connect on each laptop. Enter the 12-character code once. The helper opens the setup page in a separate Chrome or Edge window with the proxy applied. Approve the displayed IP on your phone.
 
-          - Saved Wi-Fi Direct credentials by default on supported phones. Rotate them in Settings. The optional temporary Android hotspot still changes credentials.
-          - Screen-off sharing is on by default. Check battery settings if the phone still suspends traffic. Connect verifies the phone over HTTP if UDP replies stop and tolerates up to 90 seconds of missed checks in browser mode on the same link (12 seconds in system mode).
-          - No app-imposed device quota. Optional shared session budget, idle expiry and stop timer.
+          - **Screen lock**. Keep sharing when locked is on by default. Closing the app from Recents keeps sharing active. Tap Stop to end it. For sustained use, keep the idle timeout, stop timer and session budget at zero. Check battery settings if the phone suspends traffic.
+          - **Same Wi-Fi**. The default Wi-Fi Direct mode keeps the network name and password across sessions on supported phones. Use Settings to rotate them. Android's temporary hotspot changes credentials.
+          - **Connect at login**. After pairing, run `./zRelay-Connect -autostart enable` on macOS or `.\zRelay-Connect.exe -autostart enable` in PowerShell. On subsequent logins, Connect waits for the paired phone. Use `-autostart disable` to remove it. New sharing sessions require approval.
+          - **Check a locked phone**. Run Connect with `-check 2m` after pairing. Lock your phone and leave Wi-Fi connected. Signed local checks use no mobile data. Internet throughput requires a separate, optional HTTPS test.
+          - **Capacity**. No app-imposed device quota. The default is 128 concurrent forwarded TCP connections across devices. Choose 16 to 192 in Settings.
           - English by default. To use Korean, choose **Settings → Language → 한국어 → Save**. Run Connect with `-lang ko`.
           - Save work before disconnecting. The temporary browser window closes after connection loss or when Connect exits.
           - Preview helpers are unsigned. Verify the SHA-256 files. Device support and carrier billing vary.
-          - 휴대전화와 노트북 도구를 모두 업데이트하세요. 기본 모드는 Wi-Fi 이름과 암호를 유지합니다. 화면을 잠그면 끊기는 경우 설정에서 배터리 제한을 확인하세요.
+          - 휴대전화와 노트북 도구를 모두 업데이트하세요. 기본 Wi-Fi Direct 모드에서 이름과 비밀번호를 유지합니다. 잠금 중 공유 유지 기능을 켜고 승인 만료 시간을 0으로 설정하세요. 연결 후 `-check 2m`으로 잠금 상태의 응답을 확인할 수 있습니다.
           - [Setup / 한국어 안내](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md) · [User rights manifesto](https://github.com/2lab-ai/zrelay/blob/main/MANIFESTO.md)
           NOTES
           if [[ -f zRelay-test.apk ]]; then

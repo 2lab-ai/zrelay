@@ -17,7 +17,7 @@ The APK targets Android 11 and up. Compile with SDK 37.0. Wi-Fi Direct is option
 
 ## Automation
 
-GitHub Actions builds on pushes, pull requests and manual runs. Download zRelay-APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. A version tag like v0.2.1 publishes a release. A main-branch commit whose entire subject is `Preview v0.2.0-preview.1` (or a new number matching that pattern) creates a prerelease at that exact commit. The release job validates checksums. A temporary APK signature always marks the release as a preview.
+GitHub Actions builds on pushes, pull requests and manual runs. Download zRelay-APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. A version tag like v0.2.1 publishes a release. A main-branch commit whose entire subject is `Preview v0.2.0-preview.1` (or a new number matching that pattern) creates a prerelease at that exact commit. The Linux job also runs the Go race detector. The release waits for native Go tests on macOS and Windows. The Windows shortcut test uses a temporary folder. The release job validates checksums. A temporary APK signature always marks the release as a preview.
 
 ## Signing
 
