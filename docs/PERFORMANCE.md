@@ -26,9 +26,13 @@ Each run alternates direct TCP and the actual Java HTTP CONNECT proxy for three 
 - **First byte** is the median time per connection from opening the socket through receiving the first origin byte. For CONNECT this includes the proxy handshake.
 - The harness uses an approved test gate and a loopback dialer. It excludes Android scheduling, real clients, Wi-Fi, cellular service, DNS, TLS and production quota checks.
 
+### Installed Android build
+
+On your development machine, use your own USB debugging device, an installed zRelay preview, JDK 21, SDK Platform Tools, platform 37.0 and build-tools 35.0.0. Run `bash scripts/bench-android.sh SERIAL 8 5` with the serial displayed by `adb devices`. The script loads the relay from the installed APK and copies a temporary benchmark harness to the device. It runs in a separate shell process using only loopback, then removes the harness. For end-to-end testing over Wi-Fi use [Connect diagnostics](CONNECT.md#test-with-the-screen-locked).
+
 ## Preview 3 measurements · 2026-12-18
 
-Linux x86-64, OpenJDK 21.0.13.1, 64 MiB per stream, three warmups and nine measured rounds. The four runs used preview 3, preview 2, preview 2, preview 3 in that order. Each row gives the range of two run medians. The [preview 2 source](https://github.com/2lab-ai/zrelay/tree/v0.2.0-preview.2) used LocalProxy blob `55bac3fcad`. Preview 3 used `9abe5743e0`.
+Linux x86-64, OpenJDK 21.0.13.1, 64 MiB per stream, three warmups and nine measured rounds. The four runs used preview 3, preview 2, preview 2, preview 3 in that order. Each row gives the range of two run medians. The [preview 2 source](https://github.com/2lab-ai/zrelay/tree/v0.2.0-preview.2) used LocalProxy blob `55bac3fcad`. The pre-release benchmark used `9abe5743e0` before the listener shutdown fix. A separate run of the final forwarding code (`1949c0078d`) reached 1,425.0 MiB/s at 1.881 ms with one CONNECT stream and 2,848.2 MiB/s at 1.128 ms with two. All verification checks passed in that run.
 
 | Streams | Build | Direct TCP (MiB/s) | CONNECT (MiB/s) | CONNECT first byte (ms) |
 |---:|---|---:|---:|---:|
