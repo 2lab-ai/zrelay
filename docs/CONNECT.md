@@ -6,7 +6,7 @@ Get the Android APK and one laptop ZIP from [the private release](https://github
 
 ## Upgrading a preview
 
-**From previews 4–7**, save your work and stop sharing. Install the signed preview 8 APK over the existing app to keep your settings, saved Wi-Fi and pairing. Start sharing and approve the laptop again. The old Connect still works for browsing. Connect from preview 6 already supports `login` shortcuts and `-check-web`. Kernel relay only requires updating the phone.
+**From previews 4–8**, save your work and stop sharing. Install the signed preview 9 APK over the existing app to keep your settings, saved Wi-Fi and pairing. Start sharing and approve the laptop again. The old Connect still works for browsing. Connect from preview 6 already supports `login` shortcuts and `-check-web`. Kernel relay only requires updating the phone.
 
 To replace Connect, save your tabs. Quit a manual session with `q` and Enter. If you enabled startup, run the old helper with [`-autostart disable`](#start-at-login) first. Extract the new ZIP to a permanent folder, run Connect and use `login on` if you want startup again. Keep the existing pairing.
 
@@ -55,7 +55,9 @@ If Wi-Fi Direct is unavailable, enable the temporary hotspot and restart sharing
 
 ## Screen lock and recovery
 
-Preview 8 verifies the private address and the Android Wi-Fi Direct group. A brief lookup failure pauses new requests and approvals while existing transfers continue. An idle group with no clients is valid. A confirmed change of network identity stops sharing.
+During startup zRelay waits up to 45 seconds for Wi-Fi Direct. If the framework reports an old group with no clients, the app checks for the same owner, saved name and password and two inactive interface readings before asking Android to create the group again. A busy radio can still decline.
+
+Preview 9 verifies the private address and the Android Wi-Fi Direct group. A brief lookup failure pauses new requests and approvals while existing transfers continue. An idle group with no clients is valid. A confirmed change of network identity stops sharing.
 
 If Android drops the group or its control channel, the running service can reopen **saved Wi-Fi** with the same name and password. Keep **Keep sharing when locked** on. Automatic recovery requires unchanged settings, phone Wi-Fi on, no session data budget and no stop timer. There are up to three retries with 1, 3 and 8 second delays. Allow another set after a minute of stable sharing. If the group is rebuilt, reconnect the laptop if necessary and **approve its IP again**. Active downloads may need restarting. Stop cancels pending recovery.
 
@@ -113,7 +115,7 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 ### 이전 버전에서 업데이트
 
-**프리뷰 4~7**에서 작업을 저장하고 공유를 종료한 뒤 기존 앱 위에 서명된 프리뷰 8 APK를 설치하세요. 설정과 저장된 Wi-Fi, 페어링 정보가 유지됩니다. 공유를 다시 열고 노트북을 승인하세요. 기존 Connect로도 웹을 쓸 수 있습니다. 프리뷰 6의 Connect는 이미 `login`과 `-check-web`을 지원합니다. 커널 중계는 폰만 업데이트하면 됩니다.
+**프리뷰 4~8**에서 작업을 저장하고 공유를 종료한 뒤 기존 앱 위에 서명된 프리뷰 9 APK를 설치하세요. 설정과 저장된 Wi-Fi, 페어링 정보가 유지됩니다. 공유를 다시 열고 노트북을 승인하세요. 기존 Connect로도 웹을 쓸 수 있습니다. 프리뷰 6의 Connect는 이미 `login`과 `-check-web`을 지원합니다. 커널 중계는 폰만 업데이트하면 됩니다.
 
 교체 전 작업을 저장하세요. 수동으로 실행했다면 `q`와 Enter로 종료하고, 자동 시작을 등록했다면 기존 폴더에서 [`-autostart disable`](#start-at-login)을 실행하세요. 새 ZIP을 계속 쓸 폴더에 풀고 Connect를 실행하세요. 다시 자동 시작하려면 `login on`을 입력하세요. 기존 페어링은 그대로 두세요.
 
@@ -142,7 +144,9 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 ### 암호와 화면 잠금
 
-프리뷰 8은 전용 주소를 한 번 확인하지 못해도 공유를 종료하지 않습니다. 재확인 중에는 기존 전송을 유지하고 새 연결과 승인만 보류합니다. 연결된 기기가 0대여도 정상입니다. 다른 네트워크로 바뀐 것이 확인되면 공유를 중단합니다.
+시작할 때 Wi-Fi Direct 응답을 최대 45초 기다립니다. Android가 이전 그룹 정보를 계속 반환하면 소유권과 저장된 이름·암호, 접속 기기 유무, 인터페이스 비활성 상태를 두 차례 확인합니다. 조건이 맞으면 공유를 다시 요청합니다. 시스템이 거절하면 잠시 후 다시 시도하세요.
+
+프리뷰 9는 전용 주소를 한 번 확인하지 못해도 공유를 종료하지 않습니다. 재확인 중에는 기존 전송을 유지하고 새 연결과 승인만 보류합니다. 연결된 기기가 0대여도 정상입니다. 다른 네트워크로 바뀐 것이 확인되면 공유를 중단합니다.
 
 Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 저장된 이름과 암호로 복구를 시도합니다. **고정 Wi-Fi**와 **잠금 상태에서 공유 유지**를 사용하고, 폰의 Wi-Fi가 켜져 있어야 합니다. 공유를 시작한 뒤 설정을 바꿨거나 앱의 데이터 한도 또는 종료 시간을 지정했다면 다시 열지 않습니다. 재시도 간격은 1초, 3초, 8초이며 1분 이상 유지되면 다시 최대 세 번 시도할 수 있습니다. 그룹을 다시 열면 노트북에서 필요한 경우 Wi-Fi에 다시 연결하고 **휴대폰에서 IP를 다시 승인**하세요. 끊긴 다운로드는 다시 시작해야 할 수 있습니다. 공유 종료를 누르면 복구도 취소됩니다.
 

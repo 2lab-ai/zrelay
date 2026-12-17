@@ -7,7 +7,11 @@ import android.net.wifi.p2p.WifiP2pGroup;
 import android.net.wifi.p2p.WifiP2pManager;
 import android.os.Handler;
 import android.os.Looper;
+import java.net.NetworkInterface;
+import java.net.SocketException;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** One user-started Wi-Fi Direct group. All calls and callbacks run on the main looper. */
 final class DirectGroup implements AutoCloseable {
@@ -22,13 +26,28 @@ final class DirectGroup implements AutoCloseable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
     private final Listener listener;
+    private final Executor worker;
+    private final Predicate<String> inactive;
     private WifiP2pManager manager;
     private WifiP2pManager.Channel channel;
     private String name, pass, iface;
     private boolean creating, accepted, closing;
     private int query;
 
-    DirectGroup(Context context, Listener listener) {
+    DirectGroup(Context context, Listener listener, Executor worker) {
+        this(context, listener, worker, name -> {
+            try {
+                NetworkInterface link = NetworkInterface.getByName(name);
+                return link == null || !link.isUp();
+            } catch (SocketException | SecurityException unavailable) {
+                return false; // A lookup error is no proof of an inactive interface.
+            }
+        });
+    }
+
+    DirectGroup(Context context, Listener listener, Executor worker, Predicate<String> inactive) {
+        this.worker = worker;
+        this.inactive = inactive;
         this.context = context.getApplicationContext();
         this.listener = listener;
     }
@@ -61,29 +80,66 @@ final class DirectGroup implements AutoCloseable {
                 listener.channelLost();
             });
             if (channel == null) { unavailable(); return; }
-            main.postDelayed(this::unavailable, 20000);
+            main.postDelayed(this::timedOut, 45000);
+            initial(config, recovering, null);
+        } catch (RuntimeException e) { error(e); }
+    }
+
+    private void timedOut() {
+        fail("Wi-Fi Direct did not finish starting. Check Wi-Fi and try again.",
+                "Wi-Fi Direct 시작 응답이 늦어졌어요. Wi-Fi를 확인하고 다시 시도하세요.");
+    }
+
+    private void initial(WifiP2pConfig config, boolean recovering, String previous) {
+        if (closing || channel == null) return;
+        int id = ++query;
+        try {
             manager.requestGroupInfo(channel, existing -> {
-                if (closing) return;
+                if (closing || channel == null || id != query) return;
                 if (existing == null) { create(config); return; }
-                // The radio can outlive our process. Never take over another app's
-                // group, or trust a matching SSID alone when credentials are redacted.
-                if (!recovering || !existing.isGroupOwner() || !name.equals(existing.getNetworkName())
-                        || !pass.equals(existing.getPassphrase()) || existing.getInterface() == null
-                        || existing.getInterface().isEmpty()) {
+                // Android can report an old group after its virtual interface disappears.
+                // Neither an empty client list nor a matching name proves ownership.
+                String candidate = existing.getInterface();
+                if (!existing.isGroupOwner() || !name.equals(existing.getNetworkName())
+                        || !pass.equals(existing.getPassphrase()) || candidate == null || candidate.isEmpty()
+                        || (previous != null && !previous.equals(candidate))) {
                     busy();
                     return;
                 }
-                accepted = true;
-                iface = existing.getInterface();
-                main.removeCallbacksAndMessages(null);
-                listener.ready(name, iface);
+                boolean empty = existing.getClientList() != null && existing.getClientList().isEmpty();
+                worker.execute(() -> {
+                    boolean down = inactive.test(candidate);
+                    main.post(() -> {
+                        if (closing || channel == null || id != query) return;
+                        if (down && empty) {
+                            if (previous == null) {
+                                main.postDelayed(() -> initial(config, recovering, candidate), 1000);
+                            } else {
+                                // Ask Android to create the saved network, never issue removeGroup
+                                // for a stale snapshot. A busy radio may still decline the request.
+                                create(config);
+                            }
+                            return;
+                        }
+                        if (!recovering || down) { busy(); return; }
+                        accepted = true;
+                        iface = candidate;
+                        main.removeCallbacksAndMessages(null);
+                        listener.ready(name, iface);
+                    });
+                });
             });
         } catch (RuntimeException e) { error(e); }
     }
 
     private void create(WifiP2pConfig config) {
-        creating = true;
+        if (closing || channel == null) return;
         try {
+            if (!context.getSystemService(WifiManager.class).isWifiEnabled()) {
+                unavailable();
+                return;
+            }
+            creating = true;
             manager.createGroup(channel, config, new WifiP2pManager.ActionListener() {
                 @Override public void onSuccess() {
                     if (channel == null) return;
@@ -127,9 +183,17 @@ final class DirectGroup implements AutoCloseable {
                     return;
                 }
                 if (closing) { remove(); return; }
-                main.removeCallbacksAndMessages(null);
-                iface = group.getInterface();
-                listener.ready(name, iface);
+                String candidate = group.getInterface();
+                worker.execute(() -> {
+                    boolean down = inactive.test(candidate);
+                    main.post(() -> {
+                        if (closing || channel == null || id != query) return;
+                        if (down) { main.postDelayed(this::inspect, 500); return; }
+                        main.removeCallbacksAndMessages(null);
+                        iface = candidate;
+                        listener.ready(name, iface);
+                    });
+                });
             });
         } catch (RuntimeException e) {
             if (closing) release();

@@ -261,7 +261,7 @@ public final class RelayService extends Service {
             // Detach without a global remove: the group may have changed ownership.
             if(direct!=null){direct.detach();direct=null;}
             groupInterface=null;
-            ui.postDelayed(timeout,35000);
+            ui.postDelayed(timeout,options.randomWifi?35000:65000);
             requestWifi();
         },wait);
     }
@@ -344,7 +344,7 @@ public final class RelayService extends Service {
         watchChanges();
         keepCpu.run();
         if(stopped.get())return START_NOT_STICKY;
-        ui.postDelayed(timeout,35000);
+        ui.postDelayed(timeout,options.randomWifi?35000:65000);
         worker.execute(()->{
             final RelaySettings session;
             try{session=options.withStableWifi(this);}
@@ -404,7 +404,7 @@ public final class RelayService extends Service {
                             finish(tr("Wi-Fi Direct disconnected. Try again.","Wi-Fi Direct 연결이 끊겼어요. 다시 시도하세요."));
                         }
                     }
-                });
+                },worker);
                 direct.start(WifiProfile.directName(options.ssid),options.passphrase,recovered);
                 return;
             }

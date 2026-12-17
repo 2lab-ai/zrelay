@@ -34,6 +34,11 @@ if [[ "$mode" != sign ]]; then
       java -ea -cp "$work/tests" "ai.twolab.relay.$test"
     done
 
+    # The fake framework lives in its own test output and never enters the DEX.
+    mkdir -p "$work/direct-test"
+    javac -encoding UTF-8 --release 8 -Xlint:-options -d "$work/direct-test" \
+      "$src"/{DirectGroup,LinkGuard}.java tests/direct/*.java
+    java -ea -cp "$work/direct-test" ai.twolab.relay.DirectLab
     bash scripts/test-https.sh
 
     version=()

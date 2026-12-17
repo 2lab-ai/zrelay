@@ -24,3 +24,7 @@ The owner authorized one dedicated permanent signing key in the private reposito
 - T35. Keep an active tunnel when a single private address check fails. Block new access while verifying. Never keep approvals across actual network replacement. Stop for a different owner, changed address or disabled phone Wi-Fi.
 - T36. Within an eligible user-started session, recover a confirmed lost group or control channel. Retain the credentials, start with no grants and bound the retries. Stop, an edited profile, a budget or a shutdown timer must not reactivate sharing.
 - T37. Show recent interruptions and power state in Android settings. Never include passwords, Wi-Fi names, client addresses or browsing history. Diagnose separately from idle browser tunnel cleanup.
+
+## Preview 9 · Stale Android group
+
+- T38. On a slow Android 12 emulator we observed an inactive P2P interface and an old group snapshot after the 20-second startup deadline. A missing or down interface with zero clients is a candidate for recreation only after two checks one second apart with matching saved credentials, owner role and interface. Request creation without removing the cached group. An Android BUSY reply remains authoritative. Never assume that a cached group alone proves the phone is advertising.
