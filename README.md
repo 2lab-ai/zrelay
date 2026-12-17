@@ -4,6 +4,16 @@ Android 휴대전화에서 보호된 Wi-Fi를 열고 개인 노트북 두 대의
 
 **Android 11 이상 · HTTP 80 / HTTPS 443 · 세션당 최대 두 주소 동시 승인**
 
+[![Android APK 빌드](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml/badge.svg?branch=main)](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml) · [APK 받는 방법](docs/BUILD.md#apk-받기) · [검증 기록](.prd/relay/loop.done.md)
+
+<p>
+  <img src="docs/start.png" width="30%" alt="Wi-Fi 열기와 시작 전 확인 사항">
+  <img src="docs/active.png" width="30%" alt="전용 Wi-Fi 이름, 숨긴 암호, 접속 주소와 기기 승인">
+  <img src="docs/settings.png" width="30%" alt="노트북에서 진행할 연결 순서">
+</p>
+
+Android 12 에뮬레이터에서 캡처했다. 화면의 Wi-Fi 이름과 IP는 예시다. 연결할 때는 휴대전화에 표시된 값을 사용한다.
+
 ## 처음 연결하기
 
 1. 휴대전화에서 모바일 데이터를 켠다. 기본 모바일 핫스팟을 끄면 연결 중이던 기기들의 인터넷이 끊긴다. 진행 중인 작업을 먼저 저장한다.
