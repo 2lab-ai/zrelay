@@ -24,7 +24,7 @@ esac
 if [[ "$mode" != sign ]]; then
   # Do not pass signing inputs to test code or the compiler.
   (
-    unset ZRELAY_KEYSTORE_B64 ZRELAY_STORE_PASSWORD ZRELAY_KEY_ALIAS ZRELAY_KEY_PASSWORD
+    unset ZRELAY_ANDROID_SIGNING_IDENTITY ZRELAY_KEYSTORE_B64 ZRELAY_STORE_PASSWORD ZRELAY_KEY_ALIAS ZRELAY_KEY_PASSWORD
     app=app/src/main
     src="$app/java/ai/twolab/relay"
     mkdir -p "$work"/{tests,classes,generated,dex}
@@ -65,7 +65,28 @@ fi
 if [[ "$mode" == assemble ]]; then exit 0; fi
 [[ -f out/unsigned.apk ]] || { echo 'Run assemble first' >&2; exit 1; }
 rm -f -- out/zRelay{,-test}.apk{,.sha256}
-if [[ -n "${ZRELAY_KEYSTORE_B64:-}${ZRELAY_STORE_PASSWORD:-}${ZRELAY_KEY_ALIAS:-}${ZRELAY_KEY_PASSWORD:-}" ]]; then
+# Only the signing step receives the release identity. Never pass the key in argv.
+pinned=8ec76fbae4b32a225576bc39a8fa4e5c279e443dbf967d9d5dab8fa21185e6aa
+private_signing=false
+if [[ -n "${ZRELAY_ANDROID_SIGNING_IDENTITY:-}" ]]; then
+  umask 077
+  [[ "$ZRELAY_ANDROID_SIGNING_IDENTITY" == *.* ]] || { echo 'Malformed signing identity' >&2; exit 1; }
+  printf %s "${ZRELAY_ANDROID_SIGNING_IDENTITY%%.*}" | base64 --decode > "$work/key.pk8"
+  printf %s "${ZRELAY_ANDROID_SIGNING_IDENTITY#*.}" | base64 --decode > "$work/certificate.der"
+  unset ZRELAY_ANDROID_SIGNING_IDENTITY
+  actual=$(sha256sum "$work/certificate.der" | cut -d' ' -f1)
+  [[ "$actual" == "$pinned" ]] || { echo 'Wrong signing certificate' >&2; exit 1; }
+  openssl x509 -in "$work/certificate.der" -inform DER -out "$work/certificate.crt"
+  openssl x509 -in "$work/certificate.crt" -checkend 86400 -noout
+  openssl pkey -in "$work/key.pk8" -inform DER -pubout > "$work/key.pub"
+  openssl x509 -in "$work/certificate.crt" -pubkey -noout > "$work/certificate.pub"
+  cmp -s "$work/key.pub" "$work/certificate.pub" || { echo 'Signing key mismatch' >&2; exit 1; }
+  apk=zRelay.apk
+  private_signing=true
+elif [[ "${ZRELAY_REQUIRE_SIGNING:-false}" == true ]]; then
+  echo 'Release identity unavailable. Refusing to change the signing certificate.' >&2
+  exit 1
+elif [[ -n "${ZRELAY_KEYSTORE_B64:-}${ZRELAY_STORE_PASSWORD:-}${ZRELAY_KEY_ALIAS:-}${ZRELAY_KEY_PASSWORD:-}" ]]; then
   : "${ZRELAY_KEYSTORE_B64:?Missing keystore}" "${ZRELAY_STORE_PASSWORD:?Missing store password}" "${ZRELAY_KEY_ALIAS:?Missing alias}"
   export ZRELAY_KEY_PASSWORD="${ZRELAY_KEY_PASSWORD:-$ZRELAY_STORE_PASSWORD}"
   printf %s "$ZRELAY_KEYSTORE_B64" | base64 --decode > "$work/signing.ks"
@@ -80,12 +101,20 @@ else
     -storepass:env ZRELAY_STORE_PASSWORD -keypass:env ZRELAY_KEY_PASSWORD \
     -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=zRelay Test'
 fi
-"$tools/apksigner" sign --ks "$work/signing.ks" --ks-key-alias "$ZRELAY_KEY_ALIAS" \
-  --ks-pass env:ZRELAY_STORE_PASSWORD --key-pass env:ZRELAY_KEY_PASSWORD \
-  --v4-signing-enabled false --out "$work/$apk" out/unsigned.apk
+if [[ "$private_signing" == true ]]; then
+  flags=(--key "$work/key.pk8" --cert "$work/certificate.crt")
+else
+  flags=(--ks "$work/signing.ks" --ks-key-alias "$ZRELAY_KEY_ALIAS" --ks-pass env:ZRELAY_STORE_PASSWORD --key-pass env:ZRELAY_KEY_PASSWORD)
+fi
+"$tools/apksigner" sign "${flags[@]}" --v4-signing-enabled false --out "$work/$apk" out/unsigned.apk
+rm -f -- "$work/key.pk8" "$work/signing.ks"
 unset ZRELAY_STORE_PASSWORD ZRELAY_KEY_PASSWORD ZRELAY_KEY_ALIAS
 "$tools/zipalign" -c 4 "$work/$apk"
-"$tools/apksigner" verify --verbose --print-certs "$work/$apk"
+"$tools/apksigner" verify --verbose --print-certs "$work/$apk" | tee "$work/verification.txt"
+if [[ "$private_signing" == true ]]; then
+  grep -Fxq "Signer #1 certificate SHA-256 digest: $pinned" "$work/verification.txt" || exit 1
+  grep -Fxq 'Number of signers: 1' "$work/verification.txt" || exit 1
+fi
 "$tools/aapt2" dump badging "$work/$apk" | sed -n '1p'
 mv "$work/$apk" "out/$apk"
 rm -f out/unsigned.apk
