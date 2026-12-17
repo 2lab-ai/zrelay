@@ -1,0 +1,12 @@
+.worktrees/
+out/
+build/
+.gradle/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.idsig
+*.p12
+*.pem
+.idea/
