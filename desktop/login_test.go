@@ -157,6 +157,9 @@ func TestLoginNoTerminal(t *testing.T) {
 	send(p)
 	send(p)
 	tick()
+	// A tick send unblocks as soon as watch receives it. A second observation
+	// is a barrier for that tick's command handling, just like the next probe.
+	send(p)
 	if starts.Load() != 1 {
 		t.Fatal("initial launch", starts.Load())
 	}
@@ -166,23 +169,27 @@ func TestLoginNoTerminal(t *testing.T) {
 	tick()
 	send(p)
 	tick()
+	send(p)
 	if starts.Load() != 2 || stops.Load() != 1 {
 		t.Fatal("reconnect", starts.Load(), stops.Load())
 	}
 	stop := make(chan error, 1)
 	go func() { stop <- cfg.signal("stop") }()
+	// Observe termination directly. A correctly consumed stop marker can
+	// disappear before a concurrent filesystem poll sees it.
+watchExit:
 	for {
-		if _, err := os.Stat(cfg.file("login.stop")); err == nil {
-			break
+		select {
+		case ticks <- time.Now():
+			time.Sleep(time.Millisecond)
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			break watchExit
+		case <-ctx.Done():
+			t.Fatal("stop time limit")
 		}
-		if ctx.Err() != nil {
-			t.Fatal("stop timeout")
-		}
-		time.Sleep(time.Millisecond)
-	}
-	tick()
-	if err := <-done; err != nil {
-		t.Fatal(err)
 	}
 	if err := <-stop; err != nil {
 		t.Fatal(err)
