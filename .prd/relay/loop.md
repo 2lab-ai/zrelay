@@ -15,10 +15,3 @@ Status: in-progress
 5. 화면을 잠그고 실제 모바일 데이터로 전송한다. 잠금 직후, 2분 후, 30분 후에 연결과 절전 상태를 기록한다. 실제 단말이 없어 이 항목은 열어 둔다.
 
 노트북에서 Connect를 실행해 휴대전화를 등록한 다음, 별도 창에서 `-check 2m`과 `-check 30m`으로 잠금 중 서명된 응답을 확인한다. 기기와의 통신은 모바일 인터넷 전송과 따로 점검한다. 통신사 과금 분류는 앱에서 검증할 수 없다.
-
-## R6 · Preview 3 · 2026-12-18
-
-| ID | Status | Scope | Branch | Proof |
-|---|---|---|---|---|
-| W10 | 🟡 | Foreground lifetime and idle settings | main | service and session recovery tests |
-| W12 | 🚪 | Release signing continuity | main | Persistent signing requires owner approval. Never use the emulator test key to distribute APKs. |

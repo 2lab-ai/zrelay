@@ -43,6 +43,12 @@ Linux x86-64, OpenJDK 21.0.13.1, 64 MiB per stream, three warmups and nine measu
 
 All payload lengths, CRC32 checks and tunnel byte counts passed. Preview 3 had shorter first-byte times and higher two-stream rates in this series. Single-stream rates overlapped. An earlier standalone preview 2 run reached 1,792.0 MiB/s with one stream and 1,886.4 MiB/s with two. Host variation and the small sample make sustained speedup uncertain.
 
+## Device runtime checks · 2026-12-18
+
+The Android 12 x86 software emulator loaded the installed APK’s proxy classes. One MiB per stream, three warmups and three measured rounds passed every length, CRC32 and byte-accounting check. The emulator measured 2.2 MiB/s and 4.3 MiB/s via CONNECT for one and two streams. CPU emulation dominates these rates. Do not use them to estimate handset throughput.
+
+With the charger disconnected in the emulator, Wi-Fi Direct stayed active during 134 seconds of screen-off sleep. Two synthetic local addresses made 32 sets of signed HTTP, signed UDP and PAC requests without failure. Of these, 24 sets began and finished during sleep. Removing the app task via Android’s task manager left the foreground service running. The explicit Stop action released its ports and CPU lock. After sharing restarted the displayed password and pairing code matched the earlier values, and both addresses were pending approval again.
+
 ## Historical comparison · 2026-12-17
 
 Linux x86-64, OpenJDK 21.0.13.1, default sample. Each row shows the range of two run medians, measured in baseline, preview, preview, baseline order. The baseline used the source tree at [f8b158c](https://github.com/2lab-ai/zrelay/commit/f8b158c968cac09aeed4f94154588a9ea17f59d0) with the new gate's unused `status` method removed from the harness. The preview used LocalProxy blob `71db383302`.

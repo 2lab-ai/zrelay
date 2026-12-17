@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ai.twolab.relay"
-    android:versionCode="5" android:versionName="0.2.0-preview.4-rc1">
+    android:versionCode="6" android:versionName="0.2.0-preview.4">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
     <uses-feature android:name="android.hardware.wifi" android:required="true"/>
     <uses-feature android:name="android.hardware.wifi.direct" android:required="false"/>

@@ -8,7 +8,7 @@ Download the APK and Connect from [the same private release](https://github.com/
 
 Save your work and stop sharing. Quit Connect. If you enabled login startup, use `-autostart disable` before replacing the helper. Re-enable it from the new folder after pairing.
 
-Try updating the APK in place first. If Android reports a signing conflict with an earlier preview, verify the new file before removing the old app. **Uninstalling clears settings, saved Wi-Fi credentials and the phone’s pairing identity.** After a reinstall, run `./zRelay-Connect -forget` on macOS or `.\zRelay-Connect.exe -forget` in Windows PowerShell on each paired laptop. Run Connect again and verify the new code. Ordinary stops and starts retain the pairing.
+Preview 4 starts a new, pinned signing identity. Upgrade in place from preview 4 onward. When moving from previews 1–3, record the existing Wi-Fi name and password privately before removing the old app. Verify the new file first. Reinstall once, then enter your previous Wi-Fi name and password in Settings → Private Wi-Fi before starting. **Uninstalling clears settings, saved Wi-Fi credentials and the phone’s pairing identity.** After a reinstall, run `./zRelay-Connect -forget` on macOS or `.\zRelay-Connect.exe -forget` in Windows PowerShell on each paired laptop. Run Connect again and verify the new code. Ordinary stops and starts retain the pairing.
 
 ## First connection
 
@@ -81,7 +81,7 @@ Pair once, leave discovery on and join the phone’s Wi-Fi. You can keep Connect
 
 작업을 저장하고 공유를 종료하세요. 로그인 자동 시작을 등록했다면 기존 폴더에서 `-autostart disable`로 해제한 뒤 새 파일로 교체하세요. 일반 실행 중에는 `q`와 Enter로 종료하세요.
 
-먼저 기존 앱을 유지한 채 APK 업데이트를 시도하세요. 이전 프리뷰와 서명이 달라 설치되지 않으면 새 파일의 출처를 확인한 뒤 기존 앱을 삭제하고 새로 설치하세요. **삭제하면 설정과 Wi-Fi 암호, 연결 코드가 초기화됩니다.** 이때 각 노트북에서 맥은 `./zRelay-Connect -forget`, 윈도우는 `.\zRelay-Connect.exe -forget`을 한 번 실행하고 새 코드로 다시 등록하세요.
+프리뷰 4부터 고정 서명으로 배포합니다. 이후 같은 서명의 상위 버전은 기존 앱 위에 설치하세요. 프리뷰 1~3을 쓰던 분은 먼저 Wi-Fi 이름과 암호를 안전하게 기록한 뒤 파일 출처를 확인하고 기존 앱을 삭제하세요. 새 앱에서 설정 → 전용 Wi-Fi에 같은 값을 저장하면 기존 Wi-Fi 정보를 재사용할 수 있습니다. **삭제하면 설정과 Wi-Fi 암호, 연결 코드가 초기화됩니다.** 이때 각 노트북에서 맥은 `./zRelay-Connect -forget`, 윈도우는 `.\zRelay-Connect.exe -forget`을 한 번 실행하고 새 코드로 다시 등록하세요.
 
 ### 첫 연결
 

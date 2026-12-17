@@ -1,6 +1,6 @@
 Status: in-progress
 
-# Private preview 3 · continuity and updates
+# Private previews 3 and 4 · continuity and updates
 
 2026-12-18 · Supersedes earlier defaults. Keep this repository private under MIT.
 
@@ -14,3 +14,7 @@ Status: in-progress
 | T21 · Keep scope and claims accurate | Reconcile earlier PRDs and both manifesto assets with private access. Test the same sources as the APK. Keep the physical network check open until a real result is available. |
 
 On the 2026-12-18 build host no physical Android handset is connected. An emulator can establish lifecycle and socket behavior. Only a handset and a real subscription can establish mobile throughput, background behavior on that manufacturer’s firmware and billing.
+
+## Preview 4 · 2026-12-18
+
+The owner authorized one dedicated permanent signing key in the private repository’s Actions secrets. The public certificate digest is pinned in the build script. A missing or different credential must stop a trusted release. No private key belongs in the source tree, test fixtures or distributed artifacts. [Verification and upgrade procedure](../docs/BUILD.md#signing).
