@@ -137,7 +137,7 @@ public final class MainActivity extends RelayScreen {
         traffic.addView(usage,meter);
         remaining=text(traffic,"",13,FADE,false,5);
         extend=button(traffic,tr("Add 1 GB","1 GB 추가"),SOFT,GREEN,v->confirmExtra());
-        text(traffic,tr("This app measures relayed data. Check your carrier app for your actual allowance.","앱이 중계한 양입니다. SKT 잔여량은 T world에서 확인하세요."),12,FADE,false,9);
+        text(traffic,tr("This app measures relayed data. Check your carrier app for your actual allowance.","앱이 중계한 양입니다. 남은 데이터는 통신사 앱에서 확인하세요."),12,FADE,false,9);
         LinearLayout setup=block(content,WHITE,15);
         guideTitle=text(setup,tr("Setup","연결 방법"),17,INK,true,0);
         guide=text(setup,"",14,FADE,false,12);guide.setLineSpacing(dp(4),1);
@@ -326,7 +326,7 @@ public final class MainActivity extends RelayScreen {
         RelayService r=RelayService.running;
         if(r==null||r.remainingBytes()<0)return;
         new AlertDialog.Builder(this).setTitle(tr("Add 1 GB to this session?","이번 공유에 1 GB를 추가할까요?"))
-                .setMessage(tr("This raises the app limit for this session only. Your carrier allowance stays the same.","앱에서 허용하는 한도만 늘어납니다. SKT의 공유 가능량은 늘어나지 않습니다. 다음 공유에는 저장한 한도가 적용됩니다."))
+                .setMessage(tr("This raises the app limit for this session only. Your carrier allowance stays the same.","앱에서 허용하는 한도만 늘어납니다. 통신사 공유 가능량은 늘어나지 않습니다. 다음 공유에는 저장한 한도가 적용됩니다."))
                 .setNegativeButton(tr("Cancel","취소"),null)
                 .setPositiveButton(tr("Add 1 GB","1 GB 추가"),(dialog,which)->{
                     if(r==RelayService.running&&r.remainingBytes()>=0){r.addGB();render();}
