@@ -10,6 +10,8 @@ Your Android phone hosts a private Wi-Fi network. A small helper recognizes the 
 
 **Updating from previews 1–3?** Save the network name and password before removing the old app. Preview 4 introduces [a stable signing identity](docs/BUILD.md#signing). This switch requires a one-time reinstall and pairing reset.
 
+**Approved but sites fail?** In preview 5, reopen the setup page and check the [web request counters](docs/CONNECT.md#web-traffic). Install over the official preview 4. The preview 4 desktop helper remains compatible.
+
 ## Get connected
 
 1. Before switching networks, sign in to GitHub with access to this private repository. Download the APK and the matching Connect helper for each laptop. Choose macOS arm64 for Apple silicon, macOS amd64 for Intel or Windows amd64 for x64. See [upgrading from an earlier preview](docs/CONNECT.md#upgrading-a-preview) if the APK signature changed.

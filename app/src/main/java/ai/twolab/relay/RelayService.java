@@ -1,6 +1,8 @@
 package ai.twolab.relay;
 
 import android.app.*;
+import ai.twolab.relay.LocalProxy.DialFailure;
+import ai.twolab.relay.LocalProxy.Problem;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.*;
@@ -283,15 +285,23 @@ public final class RelayService extends Service {
             });
         }catch(Exception ignored){ /* The explicit proxy and PAC still work. */ }
     }
-    boolean online(){
-        Network n=cm.getActiveNetwork();if(n==null)return false;NetworkCapabilities cap=cm.getNetworkCapabilities(n);
-        return cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                &&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    String routeLabel(){
+        Network n=cm.getActiveNetwork();
+        NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
+        if(cap==null || !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+            return tr("Check the phone’s internet connection.","휴대전화 인터넷 연결을 확인하세요.");
+        String type=cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)?"VPN":
+                cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi":
+                cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?tr("Mobile data","모바일 데이터"):
+                tr("Other network","기타 네트워크");
+        return tr("Phone route · ","휴대전화 연결망 · ")+type+
+                (cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"":tr(" · Unverified"," · 연결 미확인"));
     }
+    String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
     private Socket dial(String host,int port) throws IOException{
         if(stopped.get()||(port!=80&&port!=443)||host.length()>253||host.indexOf('%')>=0)throw new IOException("blocked");
         Network n=cm.getActiveNetwork();
-        if(n==null)throw new IOException("no connection");
+        if(n==null)throw new DialFailure(Problem.OFFLINE);
         long limit=SystemClock.elapsedRealtime()+10000;
         try{return connect(n,host,port,limit);}
         catch(IOException ex){
@@ -304,21 +314,29 @@ public final class RelayService extends Service {
     }
     private Socket connect(Network n,String host,int port,long limit)throws IOException{
         NetworkCapabilities cap=cm.getNetworkCapabilities(n);
-        if(cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))throw new IOException("offline");
-        InetAddress[] ips=n.getAllByName(host);
-        for(InetAddress ip:ips)if(!NetworkPolicy.publicIP(ip))throw new IOException("not public");
-        for(InetAddress ip:ips){
-            int ms=(int)Math.min(4500,limit-SystemClock.elapsedRealtime());
+        if(cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+            throw new DialFailure(Problem.OFFLINE);
+        InetAddress[] resolved;
+        try { resolved=n.getAllByName(host); }
+        catch (UnknownHostException ex) { throw new DialFailure(Problem.DNS); }
+        if(resolved.length==0)throw new DialFailure(Problem.DNS);
+        LinkProperties link=cm.getLinkProperties(n);
+        IpPrefix prefix=link==null?null:link.getNat64Prefix();
+        InetAddress[] ips=Upstream.candidates(resolved,
+                prefix==null?null:prefix.getAddress().getAddress(),prefix==null?0:prefix.getPrefixLength());
+        if(ips.length==0)throw new DialFailure(Problem.ADDRESS);
+        for(int i=0;i<ips.length;i++){
+            int ms=Upstream.timeout(limit-SystemClock.elapsedRealtime(),ips.length-i);
             if(stopped.get()||ms<1)break;
             Socket s=n.getSocketFactory().createSocket();
             try{
                 s.setTcpNoDelay(true);
-                s.connect(new InetSocketAddress(ip,port),ms);
+                s.connect(new InetSocketAddress(ips[i],port),ms);
                 if(stopped.get())throw new IOException("closed");
                 return s;
             }catch(IOException|RuntimeException ex){try{s.close();}catch(IOException ignored){}}
         }
-        throw new IOException("not reachable");
+        throw new DialFailure(Problem.CONNECT);
     }
     List<NetworkPolicy.Client> clients(){return gate==null?Collections.emptyList():gate.snapshot();}
     boolean authorize(String ip,boolean approve){

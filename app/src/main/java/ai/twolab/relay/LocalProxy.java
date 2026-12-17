@@ -63,6 +63,51 @@ public final class LocalProxy implements Closeable {
     private static final Pattern DISCOVERY_PATH = Pattern.compile("/discover/[0-9a-f]{32}");
     private static final byte[] ESTABLISHED = latin("HTTP/1.1 200 Connection Established\r\n\r\n");
 
+    enum Problem { OFFLINE, DNS, ADDRESS, CONNECT, BUSY, NO_REPLY }
+
+    static final class DialFailure extends IOException {
+        private static final long serialVersionUID = 1L;
+        final Problem problem;
+        DialFailure(Problem problem) { super(problem.name()); this.problem = problem; }
+    }
+
+    // Counts belong to one approved address. No hosts, URLs, headers or payloads.
+    private static final class Progress {
+        private long requests, connected, replies;
+        private final long[] failed = new long[Problem.values().length];
+        synchronized void request() { requests++; }
+        synchronized void connect() { connected++; }
+        synchronized void reply() { replies++; }
+        synchronized void fail(Problem step) { failed[step.ordinal()]++; }
+        synchronized String describe(boolean ko) {
+            String first = (ko ? "요청 " : "Requests ") + requests + " · TCP " + connected
+                    + (ko ? " · 응답 " : " · Reply ") + replies;
+            if (requests == 0) return first + (ko ? "\n아직 웹 요청이 없습니다." : "\nNo web requests yet.");
+            StringBuilder b = new StringBuilder(first);
+            for (Problem item : Problem.values()) {
+                long n = failed[item.ordinal()];
+                if (n == 0) continue;
+                switch (item) {
+                    case OFFLINE: b.append(ko ? "\n인터넷 연결 없음 " : "\nOffline "); break;
+                    case DNS: b.append("\nDNS "); break;
+                    case ADDRESS: b.append(ko ? "\n허용 주소 없음 " : "\nAddress "); break;
+                    case CONNECT: b.append(ko ? "\nTCP 연결 실패 " : "\nTCP fail "); break;
+                    case BUSY: b.append(ko ? "\n동시 연결 한도 " : "\nAt capacity "); break;
+                    case NO_REPLY: b.append(ko ? "\n연결 후 응답 없음 " : "\nNo reply "); break;
+                }
+                b.append(n);
+            }
+            return b.toString();
+        }
+    }
+
+    private final ConcurrentHashMap<String, Progress> counts = new ConcurrentHashMap<>();
+
+    String diagnostics(String ip) {
+        Progress current = counts.get(ip);
+        return (current == null ? new Progress() : current).describe(korean);
+    }
+
     private final Gate gate;
     private final Dialer dialer;
     private final ServerSocket server;
@@ -167,6 +212,7 @@ public final class LocalProxy implements Closeable {
 
     /** The caller revokes permission in Gate first, then closes that peer's active sockets. */
     public void disconnect(String ip) {
+        counts.remove(ip);
         for (Session s : sessions) if (s.ip.equals(ip)) s.close();
     }
 
@@ -183,6 +229,7 @@ public final class LocalProxy implements Closeable {
         workers.shutdownNow();
         uploads.shutdownNow();
         timer.shutdownNow();
+        counts.clear();
     }
 
     private static void quietly(Closeable c) {
@@ -194,7 +241,9 @@ public final class LocalProxy implements Closeable {
         final String ip;
         volatile Socket remote;
         volatile long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(HEADER_SECONDS);
-        boolean committed;
+        boolean committed, replied;
+        volatile boolean sent;
+        Progress progress;
 
         Session(Socket client) {
             this.client = client;
@@ -237,14 +286,25 @@ public final class LocalProxy implements Closeable {
                             + "\nhttp://" + localAuthority + "/");
                     return;
                 }
+                progress = counts.computeIfAbsent(ip, k -> new Progress());
+                if (client.isClosed() || server.isClosed() || state(false) != State.APPROVED) return;
+                progress.request();
                 forwarding = forwards.tryAcquire();
                 if (!forwarding) {
+                    progress.fail(Problem.BUSY);
                     reply("503 Service Unavailable", korean ? "동시 연결이 가득 찼습니다. 잠시 후 다시 시도하세요."
                             : "All connections are in use. Try again shortly.");
                     return;
                 }
                 touch();
-                remote = dialer.connect(req.host, req.tunnel ? 443 : 80);
+                try {
+                    remote = dialer.connect(req.host, req.tunnel ? 443 : 80);
+                    progress.connect();
+                } catch (IOException | RuntimeException ex) {
+                    progress.fail(ex instanceof DialFailure ? ((DialFailure)ex).problem
+                            : ex instanceof java.net.UnknownHostException ? Problem.DNS : Problem.CONNECT);
+                    throw ex;
+                }
                 // Revocation can race DNS and connect. No traffic may survive that race.
                 if (client.isClosed() || gate.exhausted() || !gate.allowed(ip)) return;
                 OutputStream out = remote.getOutputStream();
@@ -267,6 +327,7 @@ public final class LocalProxy implements Closeable {
                         return;
                     }
                     out.write(req.header);
+                    sent = true;
                     gate.bytes(ip, req.header.length, 0);
                     if (gate.exhausted()) return;
                     pump(in, out, true, req.length);
@@ -281,7 +342,10 @@ public final class LocalProxy implements Closeable {
                         : "Connection failed. Check the address and mobile data.");
             } finally {
                 close();
-                if (forwarding) forwards.release();
+                if (forwarding) {
+                    if (sent && !replied && !gate.exhausted()) progress.fail(Problem.NO_REPLY);
+                    forwards.release();
+                }
             }
         }
 
@@ -301,6 +365,10 @@ public final class LocalProxy implements Closeable {
                     n = grant;
                     if (!up) committed = true;
                     out.write(buffer, 0, n);
+                    if (!up && !replied) {
+                        replied = true;
+                        progress.reply();
+                    } else if (up && !sent) sent = true;
                     touch();
                     gate.bytes(ip, up ? n : 0, up ? 0 : n);
                     if (gate.exhausted()) return;
@@ -348,6 +416,13 @@ public final class LocalProxy implements Closeable {
                 case "/proxy.pac":
                     send("200 OK", "application/x-ns-proxy-autoconfig", page.pac(), req.head);
                     break;
+                case "/diagnostics":
+                    if (state(false) != State.APPROVED) {
+                        send("403 Forbidden", "text/plain; charset=utf-8", "Approval required", req.head);
+                    } else {
+                        send("200 OK", "text/plain; charset=utf-8", diagnostics(ip), req.head);
+                    }
+                    break;
                 case "/status":
                     send("200 OK", "text/plain; charset=utf-8",
                             state(false).name().toLowerCase(Locale.ROOT), req.head);
@@ -370,7 +445,7 @@ public final class LocalProxy implements Closeable {
             try {
                 OutputStream out = client.getOutputStream();
                 out.write(latin("HTTP/1.1 " + status + "\r\nConnection: close\r\nCache-Control: no-store\r\n"
-                        + "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
+                        + "X-DNS-Prefetch-Control: off\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
                         + "Referrer-Policy: no-referrer\r\nContent-Security-Policy: " + page.csp() + "\r\n"
                         + "Content-Type: " + type + "\r\nContent-Length: " + content.length + "\r\n\r\n"));
                 if (!head) out.write(content);

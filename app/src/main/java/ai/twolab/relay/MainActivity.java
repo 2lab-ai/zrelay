@@ -261,8 +261,7 @@ public final class MainActivity extends RelayScreen {
                 !on?connectionMode+"  ·  "+protocols(o):
                 !ready?tr("Waiting for the network address…","주소가 나타날 때까지 잠시 기다려 주세요."):
                 r.recovered&&r.clients().isEmpty()?tr("Wi-Fi restored. Approve each laptop again.","Wi-Fi를 복구했어요. 각 노트북을 다시 승인하세요."):
-                r.online()?tr("Your phone is online.","휴대전화 인터넷 연결 확인됨"):
-                tr("Check your phone’s internet connection.","휴대전화의 인터넷 연결을 확인하세요."));
+                r.routeLabel());
         set(start,!on?tr("Start Wi-Fi","Wi-Fi 열기"):ready?tr("Stop sharing","공유 종료"):tr("Cancel","취소"));
         info.setVisibility(ready?View.VISIBLE:View.GONE);summary.setVisibility(ready?View.VISIBLE:View.GONE);
         fingerprintBox.setVisibility(ready&&helper?View.VISIBLE:View.GONE);
@@ -341,7 +340,8 @@ public final class MainActivity extends RelayScreen {
                 if(!ok)button(actions,tr("Allow","승인"),INK,WHITE,v->change(r,c.ip,true));
             }
         }
-        for(NetworkPolicy.Client c:list)set(counters.get(c.ip),tr("Down ","받음 ")+size(c.rx)+tr("    Up ","    보냄 ")+size(c.tx));
+        for(NetworkPolicy.Client c:list)set(counters.get(c.ip),tr("Down ","받음 ")+size(c.rx)+tr("    Up ","    보냄 ")+size(c.tx)
+                +(c.state==NetworkPolicy.ALLOWED?"\n"+r.diagnostics(c.ip):""));
     }
     void confirmExtra(){
         RelayService r=RelayService.running;

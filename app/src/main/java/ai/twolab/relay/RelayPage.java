@@ -20,7 +20,7 @@ final class RelayPage {
     RelayPage(String host, int port, boolean http, boolean https, boolean korean) {
         this.korean = korean;
         String protocols = http && https ? "HTTP · HTTPS" : http ? "HTTP" : "HTTPS";
-        template = content().replace("@host", host).replace("@port", Integer.toString(port))
+        template = content(https).replace("@host", host).replace("@port", Integer.toString(port))
                 .replace("@protocols", protocols).replace("@script", SCRIPT);
         pac = pacScript(host + ":" + port, http, https);
     }
@@ -73,6 +73,35 @@ final class RelayPage {
             + "  } catch (_) {}\n"
             + "  result.textContent = copied ? result.dataset.success : result.dataset.manual;\n"
             + "});\n"
+            + "const counters = document.getElementById('counters');\n"
+            + "const test = document.getElementById('webTest');\n"
+            + "if (test) test.addEventListener('click', () => {\n"
+            + "  if (hero.dataset.state !== 'approved') return;\n"
+            + "  const link = document.createElement('a');\n"
+            + "  link.target = '_blank'; link.rel = 'noopener noreferrer';\n"
+            + "  link.href = test.dataset.url; link.click();\n"
+            + "});\n"
+            + "let pending = null;\n"
+            + "async function diagnostics(approved) {\n"
+            + "  if (pending) pending.abort();\n"
+            + "  pending = null;\n"
+            + "  if (!approved) { counters.textContent = ''; return; }\n"
+            + "  if (document.hidden) return;\n"
+            + "  const controller = pending = new AbortController();\n"
+            + "  const timeout = setTimeout(() => controller.abort(), 1800);\n"
+            + "  try {\n"
+            + "    const response = await fetch('/diagnostics', {cache:'no-store', credentials:'omit', mode:'same-origin', redirect:'error', signal:controller.signal});\n"
+            + "    if (!response.ok) throw Error();\n"
+            + "    const value = (await response.text()).trim();\n"
+            + "    if (!value) throw Error();\n"
+            + "    if (pending === controller && counters.textContent !== value) counters.textContent = value;\n"
+            + "  } catch (_) {\n"
+            + "    if (pending === controller) counters.textContent = counters.dataset.error;\n"
+            + "  } finally {\n"
+            + "    clearTimeout(timeout);\n"
+            + "    if (pending === controller) pending = null;\n"
+            + "  }\n"
+            + "}\n"
             + "let failures = 0;\n"
             + "async function update() {\n"
             + "  const controller = new AbortController();\n"
@@ -83,7 +112,9 @@ final class RelayPage {
             + "    if (!response.ok || !['pending','approved','blocked','expired','exhausted'].includes(state)) throw Error();\n"
             + "    if (hero.dataset.state !== state) hero.dataset.state = state;\n"
             + "    failures = 0;\n"
+            + "    diagnostics(state === 'approved');\n"
             + "  } catch (_) {\n"
+            + "    diagnostics(false);\n"
             + "    if (++failures >= 2) hero.dataset.state = 'offline';\n"
             + "  } finally {\n"
             + "    clearTimeout(timeout);\n"
@@ -98,11 +129,11 @@ final class RelayPage {
 
     private String t(String en, String ko) { return korean ? ko : en; }
 
-    private String content() {
+    private String content(boolean https) {
         return "<!doctype html><html "
             + t("lang=\"en\"",
                 "lang=\"ko\"")
-            + "><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>zRelay · "
+            + "><head><meta charset=\"utf-8\"><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>zRelay · "
             + t("Laptop setup",
                 "노트북 연결")
             + "</title><link rel=\"icon\" href=\"data:,\"><style>*{box-sizing:border-box}"
@@ -119,6 +150,9 @@ final class RelayPage {
             + "color:var(--light);flex-shrink:0}.info{display:flex;gap:12px 40px;flex-wrap:wrap;border-top:1px solid #ffffff29;margin-top:28px;padding-top:19px}"
             + ".info small{display:block;color:#bdd0c7;margin-bottom:2px}.info strong{font-variant-numeric:tabular-nums;font-size:18px}.info .ip{color:var(--light)}"
             + ".card{margin-top:14px;border:1px solid #e1e8e2;border-radius:20px;padding:22px 26px;background:#fff}.card p{margin-top:7px}summary{cursor:pointer}"
+            + "#hero:not([data-state=approved])+#diagnostics{display:none}#diagnostics .split{flex-wrap:wrap;gap:6px 12px}"
+            + "#webTest{padding:7px 12px;font-size:13px}#counters{white-space:pre-line;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;"
+            + "font-weight:600;color:#174932}#diagnostics summary{font-size:14px;margin-top:9px;color:#385849}"
             + ".copy{margin-top:14px;gap:8px}input,button{font:inherit;font-size:14px;border-radius:12px;padding:12px;border:1px solid #dae5dc}"
             + "input{background:#f6f9f7;color:#172b22;min-width:0;flex:1}button{background:#a3f4c5;border-color:#a3f4c5;color:#14241f;font-weight:700;cursor:pointer;"
             + "padding:12px 20px}button:hover{background:#75e9ae}button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #2ca473;"
@@ -144,11 +178,11 @@ final class RelayPage {
             + t("Approved",
                 "승인 완료")
             + "</span><h1>"
-            + t("Your proxy is ready",
-                "웹 프록시를 사용할 수 있어요")
+            + t("Your phone approved this laptop",
+                "휴대전화가 이 노트북을 승인했어요")
             + "</h1><p>"
-            + t("Open a new tab in the zRelay Connect browser window.<br>If you opened this page yourself, set up the proxy below.",
-                "zRelay Connect가 연 창에서 새 탭을 열어 웹에 접속하세요.<br>직접 이 페이지를 열었다면 아래에서 프록시를 설정하세요.")
+            + t("Internet access is still unverified. Open a site in the zRelay Connect window.<br>If you opened this page yourself, set up the proxy below.",
+                "인터넷 접속은 별도로 확인하세요. zRelay Connect가 연 창에서 웹사이트를 열어 보세요.<br>직접 이 페이지를 열었다면 아래에서 프록시를 설정하세요.")
             + "</p></div><div data-show=\"blocked\"><span class=\"lamp\">"
             + t("Blocked",
                 "차단됨")
@@ -199,7 +233,19 @@ final class RelayPage {
             + "</small><strong>@port</strong></div><div><small>"
             + t("Protocols",
                 "허용 방식")
-            + "</small><strong>@protocols</strong></div></div></section><section class=\"card\"><h2>"
+            + "</small><strong>@protocols</strong></div></div></section>"
+            + "<section class=\"card\" id=\"diagnostics\"><div class=\"split\"><h2>"
+            + t("This laptop’s web traffic", "이 노트북의 웹 연결")
+            + "</h2>"
+            + (https ? "<button id=\"webTest\" type=\"button\" data-url=\"https://example.com/\">"
+                + t("Open example.com ↗", "example.com 열기 ↗") + "</button>" : "")
+            + "</div><p id=\"counters\" data-error=\""
+            + t("Couldn’t read the counters. Retrying…", "통계를 불러올 수 없어 다시 시도하고 있어요.")
+            + "\">" + t("Checking requests…", "요청을 확인하고 있어요.") + "</p>"
+            + "<details><summary>" + t("How to read these numbers", "연결이 안 될 때 확인할 항목") + "</summary><p>"
+            + t("Open a new site. If Requests stays flat, check this browser’s proxy. DNS or address errors point to name resolution or a restricted destination. TCP failures mean the phone couldn’t connect. No reply means no data came back after connecting. Reply counts received data, even if the page didn’t load.",
+                "새 사이트를 열어도 요청 수가 그대로라면 브라우저의 프록시 설정을 확인하세요. DNS 오류는 주소 조회 실패, 주소 오류는 목적지 제한을 뜻합니다. TCP 실패는 연결을 맺지 못한 경우이고, 무응답은 연결 후 받은 데이터가 없는 경우예요. 응답이 있어도 페이지가 끝까지 열리지 않을 수 있어요.")
+            + "</p></details></section><section class=\"card\"><h2>"
             + t("Automatic connection",
                 "자동 연결")
             + "</h2><p>"

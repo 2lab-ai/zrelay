@@ -114,6 +114,7 @@ public final class LocalProxyTest {
         String head = status(port, local(port, "/proxy.pac").replace("GET ", "HEAD "), 200);
         check(head.endsWith(EOL + EOL), "HEAD has a body");
         check(status(port, local(port, "/status"), 200).endsWith("pending"), "Expected pending");
+        status(port, local(port, "/diagnostics"), 403);
         status(port, local(port, "/missing"), 404);
         status(port, local(port, "/proxy.pac").replace("GET ", "POST "), 400);
         status(port, local(port, "/").replace(LOCAL_IP, "other.invalid"), 400);
@@ -126,6 +127,7 @@ public final class LocalProxyTest {
         String setup = status(port, local(port, "/"), 200);
         check(setup.contains("<html lang=\"en\"") && setup.contains("data-state=\"pending\"")
                 && setup.contains("http://" + endpoint + "/proxy.pac") && setup.contains("fetch('/status'")
+                && setup.contains("fetch('/diagnostics'") && setup.contains("id=\"webTest\"")
                 && setup.contains("Content-Security-Policy:") && setup.contains("frame-ancestors 'none'")
                 && setup.contains("Cache-Control: no-store"), "Invalid setup HTML or security headers");
         check(registrations.get() == started + 1, "Landing page must register the laptop");
@@ -134,10 +136,12 @@ public final class LocalProxyTest {
         check(status(port, local(port, "http://" + endpoint + "/"), 200).contains("data-state=\"approved\""),
                 "Proxied setup URL did not reach the phone");
         check(status(port, local(port, "/proxy.pac"), 200).equals(pac), "PAC changed on approval");
+        check(status(port, local(port, "/diagnostics"), 200).contains("Requests 0"), "Counted setup");
         check(checks.get() == at, "Portal request reset grant expiration");
         exhausted = true;
         status(port, CONNECT, 403);
         status(port, GET + EOL, 403);
+        status(port, local(port, "/diagnostics"), 403);
         check(status(port, local(port, "/status"), 200).endsWith("exhausted"), "Missing budget signal");
         check(status(port, local(port, "/"), 200).contains("data-state=\"exhausted\""), "Missing budget UI");
         exhausted = approved = false;
@@ -204,7 +208,8 @@ public final class LocalProxyTest {
             exhausted = true;
             closed(c);
             closed(u);
-            check(status(port, local(port, "/status"), 200).endsWith("exhausted"), "Status unavailable at limit");
+            status(port, local(port, "/diagnostics"), 403);
+        check(status(port, local(port, "/status"), 200).endsWith("exhausted"), "Status unavailable at limit");
         } finally {
             exhausted = false;
         }
@@ -354,6 +359,8 @@ public final class LocalProxyTest {
                             + LOCAL_IP + ":" + p + "'; // Disabled.") && !pac.contains("; DIRECT"),
                             "PAC must direct disabled web protocols to local rejection");
                     check(status(p, local(p, "/"), 200).contains("<html lang=\"ko\""), "Language mismatch");
+                    check(status(p, local(p, "/diagnostics"), 200).contains("요청 0"), "Diagnostic language");
+                    check(status(p, local(p, "/"), 200).contains("webTest\"") == !http, "HTTPS link state");
                     check(status(p, http ? CONNECT : GET + EOL, 403).contains("휴대전화"), "Missing translated error");
                 }
             }
@@ -390,6 +397,25 @@ public final class LocalProxyTest {
                     new LocalProxy(local, 0, gate, dialer, true, true, false, invalid).close();
                     throw new AssertionError("Invalid session count accepted");
                 } catch (IllegalArgumentException expected) { }
+            }
+            approved = true;
+            try (LocalProxy probe = new LocalProxy(local, 0, gate, (h, dst) -> {
+                if (h.equals("dns.invalid")) throw new java.net.UnknownHostException();
+                if (h.equals("private.invalid")) throw new LocalProxy.DialFailure(LocalProxy.Problem.ADDRESS);
+                throw new LocalProxy.DialFailure(LocalProxy.Problem.OFFLINE);
+            })) {
+                int p = probe.port();
+                for (String name : new String[]{"dns.invalid", "private.invalid", "offline.invalid"})
+                    status(p, CONNECT.replace("test.invalid",name), 502);
+                String numbers = status(p, local(p, "/diagnostics"), 200);
+                check(numbers.contains("Requests 3") && numbers.contains("DNS 1") && numbers.contains("Address 1")
+                        && numbers.contains("Offline 1") && !numbers.contains(".invalid"), "Diagnostic isolation");
+                check(probe.diagnostics("127.0.0.2").contains("Requests 0"), "Counts leaked to a different IP");
+                approved = false;
+                probe.disconnect(LOCAL_IP);
+                status(p, local(p, "/diagnostics"), 403);
+                approved = true;
+                check(status(p, local(p, "/diagnostics"), 200).contains("Requests 0"), "Stale counts");
             }
             check(LocalProxy.DEFAULT_SESSIONS > 48, "Default session limit regressed");
             capacity(local, gate, dialer, upstream, LocalProxy.MIN_SESSIONS);

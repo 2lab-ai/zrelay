@@ -52,6 +52,17 @@ If Wi-Fi Direct is unavailable, enable **Use temporary Android hotspot**, save a
 
 **Save your work before disconnecting.** In manual mode, press `q` then Enter to quit. On exit or disconnect, Connect closes the dedicated window and removes its temporary profile. Other browser profiles stay intact.
 
+## Web traffic
+
+Preview 5 reports local Wi-Fi approval separately from web traffic. Update the phone over the official preview 4. Keep Connect, launch sharing again, approve the laptop, and reload the phone’s local page. You can also read the totals on the phone under the laptop address.
+
+1. Note the counts, open a new HTTPS website in the affected browser, then return to the setup page. **Open example.com** starts one external visit in a new tab when you choose it. Mobile data charges may apply.
+2. A flat Requests count means no new allowed forwarding request reached the proxy. Try a fresh site to avoid a cached result or a reused tunnel. Compare the same URL in the dedicated Connect window.
+3. DNS means lookup failed. Address means there were no permitted public endpoints. TCP fail means the phone could not open a connection. No reply means bytes went out but none came back before close. A Reply may be only a TLS message, not a completed page.
+4. Other tabs can contribute. The counters are per approved IP and contain no destination names. Revoking approval or ending sharing clears them. An approved client can read the same text at `/diagnostics` on the phone's setup origin. Polling never grants or renews access.
+
+The Android app shows the active route, including a VPN when Android reports it. It follows the default network. A data connection available to the phone browser may differ from the one available to zRelay. DNS results are filtered individually, with IPv4 and IPv6 attempts interleaved. A translated address must pass the active link's NAT64 /96 and embedded IPv4 checks. No traffic is retried after a tunnel starts.
+
 ## Test with the screen locked
 
 Pair once, leave discovery on and join the phone’s Wi-Fi. You can keep Connect running and use a second terminal. Diagnostics open no browser and leave proxy settings untouched.
@@ -104,6 +115,20 @@ Pair once, leave discovery on and join the phone’s Wi-Fi. You can keep Connect
 - **기기와 시간**에서 미사용 시 승인 만료를 0으로 두면 세션을 끝낼 때까지 승인이 유지됩니다. 새 설치의 기본값은 0입니다. 예전 설정이 남았다면 값을 확인하세요. IP는 다른 기기에 재할당될 수 있으니 쓰지 않는 IP는 차단하세요. 공유 자동 종료와 데이터 한도도 확인하세요.
 - **프록시**의 동시 TCP 연결 수는 모든 기기가 함께 씁니다. 기본값은 128개이며 16~192개로 조정할 수 있습니다. 브라우저 하나도 여러 연결을 씁니다. 큰 값을 설정하면 메모리 사용량이 늘어날 수 있습니다. 기기 승인을 유지해도 180초 동안 통신이 없는 TCP 터널은 닫힙니다. 연결이 가득 차서 503 응답이 오면 다른 전송이 끝난 후 다시 시도하세요.
 - Connect는 UDP 응답이 6초간 없으면 휴대폰에 서명된 응답을 HTTP로 요청합니다. 같은 어댑터와 IP가 유지되면 전용 브라우저는 마지막 유효 응답부터 약 90초, 시스템 프록시 모드는 약 12초까지 기다립니다. 어댑터나 IP가 바뀌면 더 일찍 종료될 수 있습니다.
+
+### 승인했는데 사이트가 안 열릴 때
+
+프리뷰 4를 사용 중이면 APK만 덮어 설치하세요. 기존 Connect를 그대로 쓸 수 있습니다. 공유를 시작하고 노트북을 승인한 뒤 휴대폰 주소로 들어가 새로고침하세요. ‘이 노트북의 웹 연결’에서 수치를 확인하고, 같은 브라우저에서 새 사이트를 연 뒤 수치가 어떻게 바뀌는지 확인하세요. ‘example.com 열기’는 직접 누를 때만 외부 사이트를 엽니다.
+
+| 확인한 변화 | 의미와 다음 조치 |
+|---|---|
+| 요청 수 그대로 | 새 프록시 요청이 관측되지 않았습니다. 캐시와 기존 연결의 영향을 줄이기 위해 처음 여는 사이트로 시험하세요. Connect 전용 창에서도 같은 주소를 확인하세요. |
+| DNS 또는 허용 주소 없음 | 폰에서 이름을 조회하지 못했거나 연결 가능한 공개 주소가 없습니다. 앱 상단의 휴대전화 연결망을 확인하세요. |
+| TCP 연결 실패 | 휴대전화에서 목적지에 새 연결을 열지 못했습니다. 휴대전화 브라우저에서 같은 사이트를 비교하세요. |
+| 연결 후 응답 없음 | 연결 후 데이터를 보냈으나 응답을 받기 전에 닫혔습니다. |
+| 응답 증가 | 목적지에서 일부 데이터가 돌아왔습니다. TLS 협상 중 메시지만 도착했을 수도 있습니다. |
+
+다른 탭에서 연 연결도 합산됩니다. 통계는 승인한 IP별로 집계하며 방문 주소를 저장하지 않습니다. 기기 차단 또는 공유 종료 시 초기화됩니다.
 
 ### 화면 잠금 진단
 

@@ -125,11 +125,15 @@ jobs:
           cat > release.md <<'NOTES'
           **Android 11+ · macOS Apple silicon / Intel · Windows x64**
 
+          **Preview 5 · Web connectivity**. Install the APK over preview 4 and keep the existing Connect helper. Start sharing, approve the laptop, reload the local setup page and open a new site. Compare Requests, TCP and Reply. The Android client now filters individual DNS candidates, alternates IPv4 and IPv6 and validates network-provided NAT64 /96 addresses.
+
+          **프리뷰 4 사용자는 APK만 덮어 설치하세요.** 공유를 다시 시작해 승인하고 맥에서 연결 안내 화면을 새로고침하세요. 새 사이트를 열고 요청·TCP·응답 수치를 비교할 수 있습니다. 기존 노트북 도구를 그대로 쓸 수 있습니다.
+
           **Upgrade from previews 1–3**. Save your network name and password privately before removing the old app. A one-time reinstall is required for the new signing identity. Re-enter your saved values in Settings → Private Wi-Fi. Quit Connect and run it with `-forget` before pairing again. Future releases use the same certificate. [Verify the certificate](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing).
 
           **프리뷰 1~3에서 이전할 때** 기존 Wi-Fi 이름과 암호를 먼저 기록하세요. 프리뷰 4부터 고정 서명을 사용하므로 이번에 한 번 재설치해야 합니다. 설정 → 전용 Wi-Fi에서 기존 이름과 암호를 저장하고 노트북은 `-forget` 후 다시 등록하세요.
 
-          Download the new phone and laptop builds before disconnecting. Turn on Wi-Fi and mobile data, stop the system hotspot and tap **Start Wi-Fi**. Join the displayed network and run zRelay Connect on each laptop. Enter the 12-character code once. The helper opens the setup page in a separate Chrome or Edge window with the proxy applied. Approve the displayed IP on your phone.
+          For a first install, get the phone and laptop builds before disconnecting. Turn on Wi-Fi and mobile data, stop the system hotspot and tap **Start Wi-Fi**. Join the displayed network and run zRelay Connect on each laptop. Enter the 12-character code once. The helper opens the setup page in a separate Chrome or Edge window with the proxy applied. Approve the displayed IP on your phone.
 
           - **Screen lock**. Keep sharing when locked is on by default. Closing the app from Recents keeps sharing active. Tap Stop to end it. For sustained use, keep the idle timeout, stop timer and session budget at zero. Check battery settings if the phone suspends traffic.
           - **Same Wi-Fi**. The default Wi-Fi Direct mode keeps the network name and password across sessions on supported phones. Use Settings to rotate them. Android's temporary hotspot changes credentials.
@@ -139,7 +143,7 @@ jobs:
           - English by default. To use Korean, choose **Settings → Language → 한국어 → Save**. Run Connect with `-lang ko`.
           - Save work before disconnecting. The temporary browser window closes after connection loss or when Connect exits.
           - Preview helpers are unsigned. Verify the SHA-256 files. Device support and carrier billing vary.
-          - 휴대전화와 노트북 도구를 모두 업데이트하세요. 기본 Wi-Fi Direct 모드에서 이름과 비밀번호를 유지합니다. 잠금 중 공유 유지 기능을 켜고 승인 만료 시간을 0으로 설정하세요. 연결 후 `-check 2m`으로 잠금 상태의 응답을 확인할 수 있습니다.
+          - 처음 설치할 때는 휴대전화와 노트북 도구를 모두 받으세요. 기본 Wi-Fi Direct 모드에서 이름과 비밀번호를 유지합니다. 잠금 중 공유 유지 기능을 켜고 승인 만료 시간을 0으로 설정하세요. 연결 후 `-check 2m`으로 잠금 상태의 응답을 확인할 수 있습니다.
           - [Setup / 한국어 안내](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md) · [User rights manifesto](https://github.com/2lab-ai/zrelay/blob/main/MANIFESTO.md)
           NOTES
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${args[@]}" \

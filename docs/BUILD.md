@@ -4,7 +4,7 @@ The Android application uses Java and the Android SDK. The desktop helper uses G
 
 ## Requirements
 
-On Linux x86-64 use JDK 21, Android command-line tools, Go 1.22 or newer, Bash, zip, OpenSSL and GNU coreutils. Set JAVA_HOME and ANDROID_HOME. Use a recent SDK manager that understands platform 37.0.
+On Linux x86-64 use JDK 21, Android command-line tools, Go 1.22 or newer, Bash, zip, OpenSSL, curl and GNU coreutils. Set JAVA_HOME and ANDROID_HOME. Use a recent SDK manager that understands platform 37.0.
 
 ```bash
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;35.0.0'
@@ -38,3 +38,7 @@ The repository secret `ZRELAY_ANDROID_SIGNING_IDENTITY` contains Base64 PKCS#8 D
 PR and local builds default to a new disposable signature with the name `zRelay-test.apk`. Local developers can supply their own keystore with `ZRELAY_KEYSTORE_B64`, `ZRELAY_STORE_PASSWORD`, `ZRELAY_KEY_ALIAS` and optionally `ZRELAY_KEY_PASSWORD`. Those signatures are independent of the official build. Preview 1 through 3 used disposable keys. [Migration steps](CONNECT.md#upgrading-a-preview) cover the one-time reinstall and pairing reset. The desktop previews lack Apple notarization and a Windows publisher certificate.
 
 Checksums verify download integrity against a trusted release. To verify a single archive on macOS, use `shasum -a 256 -c <archive>.sha256`. On Windows compare `Get-FileHash <archive> -Algorithm SHA256` with the published checksum.
+
+## HTTPS regression test
+
+Run `bash scripts/test-https.sh` on Linux with JDK 21, OpenSSL 3 and curl. This local test also runs during assembly. It verifies certificate trust with a disposable fixture CA, verifies all 131,073 response bytes, simulates a failed upstream dial and an early TLS reset, and checks recovery and the per-IP counters. All sockets are loopback. No test CA is installed.
