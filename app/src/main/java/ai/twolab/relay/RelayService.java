@@ -1,0 +1,214 @@
+package ai.twolab.relay;
+
+import android.app.*;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.net.*;
+import android.net.wifi.*;
+import android.os.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class RelayService extends Service {
+    static final String START="ai.twolab.relay.START", STOP="ai.twolab.relay.STOP";
+    private static final String CHANNEL="private_link";
+    // Only the main thread accesses the service and presentation state.
+    static RelayService running;
+    static String lastError="";
+    String ssid="",pass="",address="",message="전용 Wi-Fi 준비 중";
+    private WifiManager wifi;
+    private ConnectivityManager cm;
+    private WifiManager.LocalOnlyHotspotReservation reservation;
+    private NetworkPolicy gate;
+    private LocalProxy proxy;
+    private int attempts;
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final AtomicBoolean stopped=new AtomicBoolean();
+    private final Set<String> original=new HashSet<>();
+    private Endpoint local;
+    private long lastCheck;
+    private final Runnable timeout=()->finish("Wi-Fi가 열리지 않았어요. 모바일 핫스팟을 끄고 다시 시도하세요.");
+    private final Runnable monitor=new Runnable(){
+        public void run(){
+            if(stopped.get()||gate==null)return;
+            for(String ip:gate.expire())proxy.disconnect(ip);
+            if(SystemClock.elapsedRealtime()-lastCheck>=4000){
+                lastCheck=SystemClock.elapsedRealtime();
+                worker.execute(()->{
+                    try{
+                        boolean ok=false;
+                        for(Endpoint e:interfaces())if(e.key().equals(local.key()))ok=true;
+                        if(!ok)ui.post(()->finish("전용 Wi-Fi 주소가 바뀌어 연결을 닫았어요."));
+                    }catch(Exception e){ui.post(()->finish("Wi-Fi 주소를 다시 확인할 수 없어 중지했어요."));}
+                });
+            }
+            ui.postDelayed(this,1000);
+        }
+    };
+    static final class Endpoint {
+        String name;
+        Inet4Address ip;
+        int prefix;
+        Endpoint(String name,Inet4Address ip,int prefix){this.name=name;this.ip=ip;this.prefix=prefix;}
+        String key(){return name+" "+ip.getHostAddress()+"/"+prefix;}
+    }
+    private List<Endpoint> interfaces() throws SocketException{
+        Set<String> upstream=new HashSet<>();
+        for(Network n:cm.getAllNetworks()){
+            LinkProperties lp=cm.getLinkProperties(n);
+            NetworkCapabilities caps=cm.getNetworkCapabilities(n);
+            if(lp!=null&&caps!=null&&(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    ||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)))upstream.add(lp.getInterfaceName());
+        }
+        List<Endpoint> out=new ArrayList<>();
+        Enumeration<NetworkInterface> it=NetworkInterface.getNetworkInterfaces();
+        while(it!=null&&it.hasMoreElements()){
+            NetworkInterface ni=it.nextElement();String name=ni.getName();
+            if(upstream.contains(name)||!name.matches("(?i)(wlan|swlan|softap|ap|sap|wifi|bridge|br|virt_wifi|oemwifi)[A-Za-z0-9_.-]*"))continue;
+            if(!ni.isUp()||ni.isLoopback())continue;
+            for(InterfaceAddress link:ni.getInterfaceAddresses()){
+                InetAddress ip=link.getAddress();int prefix=link.getNetworkPrefixLength();
+                if(ip instanceof Inet4Address&&ip.isSiteLocalAddress()&&prefix>=16&&prefix<=30)
+                    out.add(new Endpoint(name,(Inet4Address)ip,prefix));
+            }
+        }
+        return out;
+    }
+    @Override public IBinder onBind(Intent i){return null;}
+    @Override public int onStartCommand(Intent i,int flags,int id){
+        if(i==null||!START.equals(i.getAction())){finish("");return START_NOT_STICKY;}
+        if(running==this||stopped.get())return START_NOT_STICKY;
+        running=this;lastError="";
+        wifi=getApplicationContext().getSystemService(WifiManager.class);cm=getSystemService(ConnectivityManager.class);
+        try{
+            getSystemService(NotificationManager.class).createNotificationChannel(
+                    new NotificationChannel(CHANNEL,"Wi-Fi 공유 상태",NotificationManager.IMPORTANCE_LOW));
+            startForeground(11,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        }catch(RuntimeException e){finish("공유 서비스를 시작할 수 없어요. 권한을 확인하세요.");return START_NOT_STICKY;}
+        if(wifi==null||cm==null){finish("이 기기에서는 Wi-Fi를 사용할 수 없어요.");return START_NOT_STICKY;}
+        ui.postDelayed(timeout,35000);
+        worker.execute(()->{
+            try{
+                for(Endpoint e:interfaces())original.add(e.key());
+                ui.post(this::requestWifi);
+            }catch(Exception ex){ui.post(()->finish("Wi-Fi 주소 확인 권한이 없어요. 주변 기기 권한을 확인하세요."));}
+        });
+        return START_NOT_STICKY;
+    }
+    private Notification notification(){
+        int f=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),f);
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,RelayService.class).setAction(STOP),f);
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.status)
+                .setContentTitle("zRelay  ·  전용 Wi-Fi").setContentText(message)
+                .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+                .addAction(new Notification.Action.Builder(null,"공유 종료",stop).build()).build();
+    }
+    @SuppressWarnings("deprecation")
+    private void requestWifi(){
+        if(stopped.get())return;
+        try{
+            wifi.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback(){
+                @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation r){
+                    if(stopped.get()){r.close();return;}
+                    reservation=r;
+                    SoftApConfiguration config=r.getSoftApConfiguration();
+                    if(config==null||config.getSsid()==null||config.getPassphrase()==null||config.getPassphrase().length()<8){
+                        finish("보호된 Wi-Fi 정보를 받지 못해 중지했어요.");return;
+                    }
+                    ssid=config.getSsid();pass=config.getPassphrase();message="Wi-Fi 주소 확인 중";
+                    locate();
+                }
+                @Override public void onStopped(){finish("Android에서 Wi-Fi를 종료했어요. 필요할 때 다시 열어 주세요.");}
+                @Override public void onFailed(int code){
+                    if(code==ERROR_INCOMPATIBLE_MODE)finish("기본 모바일 핫스팟이나 Wi-Fi 공유가 켜져 있어요. 설정에서 끄고 다시 시도하세요.");
+                    else if(code==ERROR_NO_CHANNEL)finish("사용 가능한 Wi-Fi 채널이 없어요. Wi-Fi 연결을 해제한 뒤 다시 시도하세요.");
+                    else if(code==ERROR_TETHERING_DISALLOWED)finish("이 기기에서 Wi-Fi 공유가 제한되어 있어요.");
+                    else finish("Wi-Fi 생성 실패 ("+code+"). 기본 모바일 핫스팟과 기기 권한을 확인하세요.");
+                }
+            },ui);
+        }catch(SecurityException ex){finish("주변 기기 권한을 허용하세요. Android 11·12에서는 위치 서비스도 켜야 합니다.");}
+        catch(RuntimeException ex){finish("다른 핫스팟을 닫고 다시 시도하세요.");}
+    }
+    private void locate(){
+        if(stopped.get())return;
+        worker.execute(()->{
+            LocalProxy listener=null;
+            try{
+                List<Endpoint> fresh=interfaces();fresh.removeIf(e->original.contains(e.key()));
+                if(fresh.size()!=1){
+                    ui.post(()->{
+                        if(stopped.get())return;
+                        if(++attempts>=18)finish("전용 Wi-Fi의 주소를 특정할 수 없어요. 기존 Wi-Fi를 끄고 모바일 데이터만 켠 뒤 다시 시도하세요.");
+                        else ui.postDelayed(this::locate,550);
+                    });
+                    return;
+                }
+                Endpoint ep=fresh.get(0);
+                NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime);
+                listener=new LocalProxy(ep.ip,8787,policy,this::dial);
+                final LocalProxy server=listener;
+                ui.post(()->{
+                    if(stopped.get()){policy.close();server.close();return;}
+                    ui.removeCallbacks(timeout);
+                    gate=policy;proxy=server;local=ep;address=ep.ip.getHostAddress();
+                    message="기기 승인 대기 및 연결 관리";
+                    getSystemService(NotificationManager.class).notify(11,notification());
+                    ui.post(monitor);
+                });
+            }catch(Exception ex){
+                if(listener!=null)listener.close();
+                ui.post(()->finish("프록시 수신을 시작하지 못했어요. 다른 공유 앱을 종료하고 다시 시도하세요."));
+            }
+        });
+    }
+    boolean online(){
+        Network n=cm.getActiveNetwork();if(n==null)return false;NetworkCapabilities cap=cm.getNetworkCapabilities(n);
+        return cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                &&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    }
+    private Socket dial(String host,int port) throws IOException{
+        if(stopped.get()||(port!=80&&port!=443)||host.length()>253||host.indexOf('%')>=0)throw new IOException("blocked");
+        Network n=cm.getActiveNetwork();
+        if(n==null)throw new IOException("no connection");
+        NetworkCapabilities cap=cm.getNetworkCapabilities(n);
+        if(cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))throw new IOException("offline");
+        InetAddress[] ips=n.getAllByName(host);
+        for(InetAddress ip:ips)if(!NetworkPolicy.publicIP(ip))throw new IOException("not public");
+        long limit=SystemClock.elapsedRealtime()+10000;
+        for(InetAddress ip:ips){
+            int ms=(int)Math.min(4500,limit-SystemClock.elapsedRealtime());
+            if(stopped.get()||ms<1)break;
+            Socket s=n.getSocketFactory().createSocket();
+            try{
+                s.connect(new InetSocketAddress(ip,port),ms);
+                if(stopped.get())throw new IOException("closed");
+                return s;
+            }catch(IOException|RuntimeException ex){try{s.close();}catch(IOException ignored){}}
+        }
+        throw new IOException("not reachable");
+    }
+    List<NetworkPolicy.Client> clients(){return gate==null?Collections.emptyList():gate.snapshot();}
+    boolean authorize(String ip,boolean approve){
+        if(gate==null||!gate.set(ip,approve))return false;
+        if(!approve)proxy.disconnect(ip);
+        return true;
+    }
+    void finish(String reason){
+        if(!stopped.compareAndSet(false,true))return;
+        lastError=reason;
+        if(running==this)running=null;
+        ui.removeCallbacks(timeout);ui.removeCallbacks(monitor);
+        if(gate!=null)gate.close();
+        if(proxy!=null)proxy.close();
+        if(reservation!=null)try{reservation.close();}catch(RuntimeException ignored){}
+        worker.shutdownNow();
+        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+    }
+    @Override public void onDestroy(){finish("");super.onDestroy();}
+    @Override public void onTaskRemoved(Intent rootIntent){finish("");}
+}
