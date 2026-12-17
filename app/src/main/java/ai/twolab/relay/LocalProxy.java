@@ -351,11 +351,22 @@ public final class LocalProxy implements Closeable {
 
         private void pump(InputStream in, OutputStream out, boolean up, long remaining) throws IOException {
             if (remaining == 0) return;
-            byte[] buffer = new byte[remaining < 0 ? SMALL_BUFFER : (int)Math.min(remaining, SMALL_BUFFER)];
+            // After parsing, ClientStream is owned solely by this pump. Drain any
+            // bytes that arrived with the headers before reading the underlying socket.
+            // Reuse that array instead of retaining two per upload. Never write past
+            // the declared body length, even if a peer has pipelined another request.
+            ClientStream incoming = up ? (ClientStream)in : null;
+            byte[] buffer = incoming == null ? new byte[SMALL_BUFFER] : incoming.buffer();
+            int pending = incoming == null ? 0 : incoming.pending();
+            if (incoming != null) in = incoming.socketInput();
             boolean large = false;
             try {
                 while (remaining != 0) {
-                    int n = in.read(buffer, 0, remaining < 0 ? buffer.length : (int)Math.min(remaining, buffer.length));
+                    int offset = pending == 0 ? 0 : incoming.start();
+                    int size = pending == 0 ? buffer.length : pending;
+                    if (remaining >= 0 && remaining < size) size = (int) remaining;
+                    int n = pending > 0 ? size : in.read(buffer, 0, size);
+                    pending = 0;
                     if (n < 0) {
                         if (remaining > 0) throw new EOFException();
                         break;
@@ -364,7 +375,7 @@ public final class LocalProxy implements Closeable {
                     if (grant <= 0 || grant > n) throw new EOFException();
                     n = grant;
                     if (!up) committed = true;
-                    out.write(buffer, 0, n);
+                    out.write(buffer, offset, n);
                     if (!up && !replied) {
                         replied = true;
                         progress.reply();
@@ -373,7 +384,7 @@ public final class LocalProxy implements Closeable {
                     gate.bytes(ip, up ? n : 0, up ? 0 : n);
                     if (gate.exhausted()) return;
                     if (remaining > 0) remaining -= n;
-                    if (!large && n == SMALL_BUFFER && (remaining < 0 || remaining > SMALL_BUFFER)
+                    if (!large && n >= SMALL_BUFFER && (remaining < 0 || remaining > SMALL_BUFFER)
                             && bulk.tryAcquire()) {
                         large = true;
                         buffer = new byte[BULK_BUFFER];
@@ -468,7 +479,11 @@ public final class LocalProxy implements Closeable {
 
     /** Reads chunks until CRLF CRLF, leaving early HTTP body or TLS bytes in the same buffer. */
     private static final class ClientStream extends BufferedInputStream {
-        ClientStream(InputStream in) { super(in, 8192); }
+        ClientStream(InputStream in) { super(in, SMALL_BUFFER); }
+        int pending() { return count - pos; }
+        int start() { return pos; }
+        byte[] buffer() { return buf; }
+        InputStream socketInput() { return in; }
 
         // Only the session thread reads the header before handing off to the upload worker.
         String readHeader() throws IOException, BadRequest {

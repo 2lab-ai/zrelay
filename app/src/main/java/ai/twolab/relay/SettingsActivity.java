@@ -29,13 +29,13 @@ public final class SettingsActivity extends RelayScreen {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        text(head,tr("Settings","설정"),25,INK,true,0);
-        cancelButton=button(head,tr("Cancel","취소"),SOFT,INK,v->finish());
-        saveButton=button(head,tr("Save","저장"),INK,MINT,v->save());
+        text(head,tr("Settings","설정"),25,ink,true,0);
+        cancelButton=button(head,tr("Cancel","취소"),soft,ink,v->finish());
+        saveButton=button(head,tr("Save","저장"),ink,surface,v->save());
         text(content, RelayService.running==null ?
                 tr("Connection settings apply the next time you start Wi-Fi.","저장한 설정은 Wi-Fi를 열 때 적용됩니다.") :
                 tr("This session stays connected. Changes to the connection apply next time.","지금 연결은 유지됩니다. 변경 사항은 다음에 Wi-Fi를 열 때 적용됩니다."),
-                14,GREEN,false,4);
+                14,ink,false,4);
 
         LinearLayout app=card(tr("Language","언어"));
         language=new RadioGroup(this);
@@ -45,12 +45,12 @@ public final class SettingsActivity extends RelayScreen {
             RadioButton choice=new RadioButton(this);
             choice.setId(id);
             choice.setText(id==12?"English":"한국어");
-            choice.setTextColor(INK);
+            choice.setTextColor(ink);
             choice.setTextSize(15);
             choice.setMinHeight(dp(48));
             language.addView(choice,new RadioGroup.LayoutParams(0,-2,1));
         }
-        button(app,tr("Our manifesto","사용자 권리 선언"),SOFT,GREEN,
+        button(app,tr("Our manifesto","사용자 권리 선언"),soft,ink,
                 v->startActivity(new Intent(this,ManifestoActivity.class)));
         LinearLayout auto=card(tr("Automatic setup","자동 연결"));
         discovery=option(auto,tr("Set up the laptop proxy","노트북에서 자동 설정"),1);
@@ -59,25 +59,25 @@ public final class SettingsActivity extends RelayScreen {
             page.setEnabled(enabled);
             page.setAlpha(enabled?1f:0.45f);
         });
-        text(auto,tr("Run zRelay Connect on the laptop. Enter the phone code once to set up a separate browser window.","노트북에서 zRelay Connect를 실행하면 별도 브라우저 창에 프록시를 설정합니다. 첫 연결 때 휴대전화 코드를 입력하세요."),13,FADE,false,5);
+        text(auto,tr("Run zRelay Connect on the laptop. Enter the phone code once to set up a separate browser window.","노트북에서 zRelay Connect를 실행하면 별도 브라우저 창에 프록시를 설정합니다. 첫 연결 때 휴대전화 코드를 입력하세요."),13,muted,false,5);
 
         LinearLayout power=card(tr("Screen lock","화면 잠금"));
         keepAwake=option(power,tr("Keep sharing when locked","잠금 상태에서 공유 유지"),14);
         text(power,tr("Keeps traffic moving with the screen off. Uses extra battery only while sharing. Android may still limit background activity.",
-                "화면이 꺼져도 통신을 계속 처리합니다. 공유 중에만 배터리를 더 사용합니다. 기기의 절전 설정에 따라 연결이 제한될 수 있어요."),13,FADE,false,5);
+                "화면이 꺼져도 통신을 계속 처리합니다. 공유 중에만 배터리를 더 사용합니다. 기기의 절전 설정에 따라 연결이 제한될 수 있어요."),13,muted,false,5);
         text(power,tr("Swiping away the app leaves sharing on. Use Stop sharing in the app or notification. Android can recover saved Wi-Fi while this option is on and no budget or stop timer applies. Recovery requires fresh approvals.",
-                "최근 앱에서 닫아도 공유는 유지됩니다. 앱이나 알림의 ‘공유 종료’로 끄세요. 이 옵션을 켜고 용량 한도와 자동 종료를 설정하지 않은 경우 Android가 고정 Wi-Fi를 복구할 수 있어요. 복구 후 기기를 다시 승인해야 합니다."),13,FADE,false,8);
-        batteryStatus=text(power,"",13,GREEN,true,12);
+                "최근 앱에서 닫아도 공유는 유지됩니다. 앱이나 알림의 ‘공유 종료’로 끄세요. 이 옵션을 켜고 용량 한도와 자동 종료를 설정하지 않은 경우 Android가 고정 Wi-Fi를 복구할 수 있어요. 복구 후 기기를 다시 승인해야 합니다."),13,muted,false,8);
+        batteryStatus=text(power,"",13,ink,true,12);
         text(power,tr("If sharing stops when locked, choose zRelay in battery settings and allow unrestricted use.",
-                "화면 잠금 후 연결이 끊기면 배터리 설정에서 zRelay를 찾아 ‘제한 없음’ 또는 ‘최적화 안 함’을 선택하세요."),13,FADE,false,7);
-        button(power,tr("Battery settings","배터리 설정 열기"),SOFT,GREEN,v->batterySettings());
+                "화면 잠금 후 연결이 끊기면 배터리 설정에서 zRelay를 찾아 ‘제한 없음’ 또는 ‘최적화 안 함’을 선택하세요."),13,muted,false,7);
+        button(power,tr("Battery settings","배터리 설정 열기"),soft,ink,v->batterySettings());
         LinearLayout network=card(tr("Proxy","프록시"));
         port=number(network,tr("Port","포트"),tr("1024–65535 except 48787","1024~65535 · 48787 제외"),3);
         String range=LocalProxy.MIN_SESSIONS+"–"+LocalProxy.MAX_SESSIONS;
         maxSessions=number(network,tr("Concurrent TCP connections","동시 TCP 연결"),
                 tr(range+" across all devices",range+" · 모든 기기 합계"),16);
         text(network,tr("Higher values use more memory under load. Each laptop can open many connections.",
-                "한 노트북에서도 여러 연결을 사용합니다. 값을 높이면 사용량이 많을 때 메모리를 더 씁니다."),13,FADE,false,5);
+                "한 노트북에서도 여러 연결을 사용합니다. 값을 높이면 사용량이 많을 때 메모리를 더 씁니다."),13,muted,false,5);
         http=option(network,"HTTP  ·  80",4);
         https=option(network,"HTTPS  ·  443",5);
         http.setOnCheckedChangeListener((v,on)->allowOne(http,https,on));
@@ -85,16 +85,16 @@ public final class SettingsActivity extends RelayScreen {
 
         LinearLayout traffic=card(tr("Data limit","데이터 한도"));
         budget=number(traffic,tr("Session limit","한 번에 공유할 양"),tr("0–999999 MB · 0 for no limit","0~999999 MB · 0은 제한 없음"),11);
-        text(traffic,tr("Traffic pauses when all uploads and downloads reach this limit. Starting Wi-Fi resets the counter. Your carrier may count data differently.","모든 기기의 송수신량을 더해 한도에 도달하면 중계를 멈춥니다. Wi-Fi를 다시 열면 0부터 셉니다. 통신사 집계와 다를 수 있어요."),13,FADE,false,9);
+        text(traffic,tr("Traffic pauses when all uploads and downloads reach this limit. Starting Wi-Fi resets the counter. Your carrier may count data differently.","모든 기기의 송수신량을 더해 한도에 도달하면 중계를 멈춥니다. Wi-Fi를 다시 열면 0부터 셉니다. 통신사 집계와 다를 수 있어요."),13,muted,false,9);
         LinearLayout access=card(tr("Devices and timers","기기와 시간"));
         idle=number(access,tr("Idle timeout","미사용 시 승인 만료"),tr("0–1440 min · 0 keeps approvals","0~1440분 · 0은 만료 없음"),7);
         stop=number(access,tr("Stop sharing after","공유 자동 종료"),tr("0–1440 min · 0 disables timer","0~1440분 · 0은 계속 공유"),8);
-        text(access,tr("Approvals follow IP addresses for this session. Use a timeout if devices change. A new device could receive an approved address.","승인은 이번 공유의 IP에 적용됩니다. 다른 기기가 승인된 IP를 배정받을 수 있어요. 기기가 자주 바뀌면 만료 시간을 설정하세요."),13,FADE,false,9);
+        text(access,tr("Approvals follow IP addresses for this session. Use a timeout if devices change. A new device could receive an approved address.","승인은 이번 공유의 IP에 적용됩니다. 다른 기기가 승인된 IP를 배정받을 수 있어요. 기기가 자주 바뀌면 만료 시간을 설정하세요."),13,muted,false,9);
 
         LinearLayout wifi=card(tr("Private Wi-Fi","전용 Wi-Fi"));
         randomWifi=option(wifi,tr("Use temporary Android hotspot","Android 임시 핫스팟 사용"),15);
         text(wifi,tr("Use this if Wi-Fi Direct is unavailable. Android chooses a temporary name and password for each session. Saved credentials are kept.",
-                "Wi-Fi Direct를 쓸 수 없을 때만 켜세요. 매번 임시 이름과 암호를 사용하며 저장된 정보는 유지됩니다."),13,FADE,false,7);
+                "Wi-Fi Direct를 쓸 수 없을 때만 켜세요. 매번 임시 이름과 암호를 사용하며 저장된 정보는 유지됩니다."),13,muted,false,7);
         LinearLayout savedWifi=row(wifi,true,4);
         randomWifi.setOnCheckedChangeListener((v,on)->savedWifi.setVisibility(on?View.GONE:View.VISIBLE));
         {
@@ -102,7 +102,7 @@ public final class SettingsActivity extends RelayScreen {
             text(savedWifi,savedName.isEmpty()?tr("Your first session creates a saved name and password. Leave both fields empty to use them, or set your own now.",
                     "처음 Wi-Fi를 열 때 이름과 암호가 생성됩니다. 두 칸을 비워 자동으로 만들거나 직접 지정하세요."):
                     tr("zRelay reuses this Wi-Fi name and password. Leave the password blank to keep it.",
-                    "Wi-Fi를 다시 열어도 이름과 암호가 유지됩니다. 암호를 그대로 쓰려면 암호 칸을 비워 두세요."),13,FADE,false,7);
+                    "Wi-Fi를 다시 열어도 이름과 암호가 유지됩니다. 암호를 그대로 쓰려면 암호 칸을 비워 두세요."),13,muted,false,7);
             name=stringField(savedWifi,tr("Wi-Fi name","Wi-Fi 이름"),tr("1–32 characters","1~32자"),false,9);
             pass=stringField(savedWifi,tr("Password","암호"),savedName.isEmpty()?tr("8–63 characters","8~63자"):
                     tr("Saved · encrypted","저장됨 · 암호화"),true,10);
@@ -110,7 +110,7 @@ public final class SettingsActivity extends RelayScreen {
                 if(focus)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             });
             name.setText(savedName);
-            button(savedWifi,tr("New password","새 암호 만들기"),SOFT,GREEN,v->
+            button(savedWifi,tr("New password","새 암호 만들기"),soft,ink,v->
                 new AlertDialog.Builder(this).setTitle(tr("Generate a new password?","새 암호를 만들까요?"))
                     .setMessage(tr("Tap Save to use it next session. Reconnect your devices with the new password shown on the sharing screen.",
                             "저장하면 다음 공유부터 새 암호가 적용됩니다. 공유 화면에 표시된 새 암호로 기기를 다시 연결하세요."))
@@ -123,11 +123,11 @@ public final class SettingsActivity extends RelayScreen {
                         show(tr("New password generated. Tap Save to use it.","새 암호를 만들었어요. 적용하려면 저장을 누르세요."));
                     }).show());
             text(savedWifi,tr("Passwords are encrypted on this phone. Tap Show while sharing to view the current password.",
-                    "암호는 휴대전화에 암호화해 저장합니다. 현재 암호는 공유 중에 ‘보기’를 누르면 확인할 수 있습니다."),13,FADE,false,8);
+                    "암호는 휴대전화에 암호화해 저장합니다. 현재 암호는 공유 중에 ‘보기’를 누르면 확인할 수 있습니다."),13,muted,false,8);
             text(savedWifi,tr("Wi-Fi Direct adds DIRECT-zR- if the name lacks a DIRECT-XX prefix, and may shorten it to 32 characters.",
-                    "Wi-Fi Direct에서 DIRECT-XX 형식으로 시작하지 않는 이름에는 DIRECT-zR-이 붙고 32자까지 잘릴 수 있습니다."),13,FADE,false,8);
+                    "Wi-Fi Direct에서 DIRECT-XX 형식으로 시작하지 않는 이름에는 DIRECT-zR-이 붙고 32자까지 잘릴 수 있습니다."),13,muted,false,8);
         }
-        button(content,tr("Restore defaults","기본값으로 돌리기"),SOFT,GREEN,v->
+        button(content,tr("Restore defaults","기본값으로 돌리기"),soft,ink,v->
                 new AlertDialog.Builder(this).setTitle(tr("Restore defaults?","기본값을 불러올까요?"))
                         .setMessage(tr("Your Wi-Fi name and password stay the same. Tap Save to apply other defaults.","저장한 Wi-Fi 이름과 암호는 유지됩니다. 나머지 기본값은 저장을 눌러야 적용됩니다."))
                         .setNegativeButton(tr("Cancel","취소"),null)
@@ -166,8 +166,8 @@ public final class SettingsActivity extends RelayScreen {
     }
 
     private LinearLayout card(String title){
-        LinearLayout box=block(content,WHITE,14);
-        text(box,title,17,INK,true,0);
+        LinearLayout box=block(content,surface,14);
+        text(box,title,17,ink,true,0);
         return box;
     }
 
@@ -176,7 +176,7 @@ public final class SettingsActivity extends RelayScreen {
         toggle.setId(id);
         toggle.setText(title);
         toggle.setTextSize(15);
-        toggle.setTextColor(INK);
+        toggle.setTextColor(ink);
         toggle.setSwitchPadding(dp(10));
         toggle.setMinHeight(dp(48));
         toggle.setGravity(Gravity.CENTER_VERTICAL);
@@ -191,9 +191,11 @@ public final class SettingsActivity extends RelayScreen {
         edit.setInputType(type);
         edit.setContentDescription(label);
         edit.setTextSize(16);
-        edit.setTextColor(INK);
-        edit.setHintTextColor(FADE);
-        edit.setBackground(bg(SOFT,12));
+        edit.setTextColor(ink);
+        edit.setHintTextColor(muted);
+        android.graphics.drawable.GradientDrawable background=bg(soft,9);
+        background.setStroke(Math.max(1,dp(.75f)),lineColor);
+        edit.setBackground(background);
         edit.setPadding(dp(12),dp(7),dp(12),dp(7));
         edit.setMinHeight(dp(48));
         edit.setTypeface(Typeface.MONOSPACE);
@@ -208,9 +210,9 @@ public final class SettingsActivity extends RelayScreen {
         LinearLayout left=new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         line.addView(left,new LinearLayout.LayoutParams(0,-2,1));
-        TextView title=text(left,label,15,INK,false,0);
+        TextView title=text(left,label,15,ink,false,0);
         title.setLabelFor(id);
-        text(left,hint,12,FADE,false,4);
+        text(left,hint,12,muted,false,4);
         EditText edit=field(id,InputType.TYPE_CLASS_NUMBER,label);
         edit.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(92),-2);
@@ -220,7 +222,7 @@ public final class SettingsActivity extends RelayScreen {
     }
 
     private EditText stringField(LinearLayout box,String label,String hint,boolean secret,int id){
-        TextView title=text(box,label,14,INK,true,12);
+        TextView title=text(box,label,14,ink,true,12);
         title.setLabelFor(id);
         int type=InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS |
                 (secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_VARIATION_NORMAL);

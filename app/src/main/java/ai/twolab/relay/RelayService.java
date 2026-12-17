@@ -45,6 +45,7 @@ public final class RelayService extends Service {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean stopped=new AtomicBoolean();
+    private final Upstream.Connector connector=new Upstream.Connector(SystemClock::elapsedRealtime);
     private final Set<String> original=new HashSet<>();
     private Endpoint local;
     private long lastCheck;
@@ -325,17 +326,8 @@ public final class RelayService extends Service {
         InetAddress[] ips=Upstream.candidates(resolved,
                 prefix==null?null:prefix.getAddress().getAddress(),prefix==null?0:prefix.getPrefixLength());
         if(ips.length==0)throw new DialFailure(Problem.ADDRESS);
-        for(int i=0;i<ips.length;i++){
-            int ms=Upstream.timeout(limit-SystemClock.elapsedRealtime(),ips.length-i);
-            if(stopped.get()||ms<1)break;
-            Socket s=n.getSocketFactory().createSocket();
-            try{
-                s.setTcpNoDelay(true);
-                s.connect(new InetSocketAddress(ips[i],port),ms);
-                if(stopped.get())throw new IOException("closed");
-                return s;
-            }catch(IOException|RuntimeException ex){try{s.close();}catch(IOException ignored){}}
-        }
+        Socket socket=connector.connect(ips,port,limit,n.getSocketFactory()::createSocket);
+        if(socket!=null)return socket;
         throw new DialFailure(Problem.CONNECT);
     }
     List<NetworkPolicy.Client> clients(){return gate==null?Collections.emptyList():gate.snapshot();}
@@ -355,6 +347,7 @@ public final class RelayService extends Service {
         ui.removeCallbacks(timeout);ui.removeCallbacks(monitor);ui.removeCallbacks(deadline);
         if(discovery!=null)discovery.close();
         if(gate!=null)gate.close();
+        connector.close();
         if(proxy!=null)proxy.close();
         if(direct!=null)direct.close();
         if(reservation!=null)try{reservation.close();}catch(RuntimeException ignored){}

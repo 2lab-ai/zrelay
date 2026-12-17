@@ -6,6 +6,8 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
@@ -14,8 +16,9 @@ import android.widget.*;
 import java.util.*;
 
 abstract class RelayScreen extends Activity {
-    static final int PAPER=0xfff7f8f6,INK=0xff131b18,WHITE=0xffffffff,
-            FADE=0xff53645c, GREEN=0xff126046, MINT=0xff99f5bf, SOFT=0xffedf1ee, WARN=0xff9b3425;
+    // The hero keeps its high-contrast treatment in both system themes.
+    static final int BLACK=0xff101010, WHITE=0xffffffff;
+    int ink,surface,muted,soft,lineColor;
     LinearLayout content,head;
     boolean korean;
     final String tr(String en, String ko){return korean?ko:en;}
@@ -31,12 +34,22 @@ abstract class RelayScreen extends Activity {
         parent.addView(item,p);return item;
     }
     LinearLayout block(LinearLayout parent,int color,int top){
-        LinearLayout v=row(parent,true,top);v.setBackground(bg(color,22));v.setPadding(dp(18),dp(17),dp(18),dp(17));return v;
+        LinearLayout v=row(parent,true,top);
+        GradientDrawable frame=bg(color,14);
+        frame.setStroke(Math.max(1,dp(.75f)),color==BLACK?0xff292929:lineColor);
+        v.setBackground(frame);
+        v.setPadding(dp(18),dp(18),dp(18),dp(18));
+        return v;
     }
     TextView text(LinearLayout parent,String value,int size,int color,boolean heavy,int top){
         TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
         t.setIncludeFontPadding(false);t.setLineSpacing(dp(2),1);
-        t.setTypeface(Typeface.create(heavy?"sans-serif-medium":"sans-serif",heavy?Typeface.BOLD:Typeface.NORMAL));
+        t.setTypeface(Typeface.create("sans-serif",heavy?Typeface.BOLD:Typeface.NORMAL));
+        if(heavy && size>=17) {
+            t.setLetterSpacing(korean?-.02f:-.03f);
+            t.setAccessibilityHeading(true);
+        }
+        if(size<=15)t.setLineSpacing(dp(3),1f);
         boolean hor=parent.getOrientation()==LinearLayout.HORIZONTAL;
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(hor?0:-1,-2,hor?1:0);
         p.topMargin=dp(top);parent.addView(t,p);return t;
@@ -44,7 +57,9 @@ abstract class RelayScreen extends Activity {
     Button button(LinearLayout parent,String name,int fill,int color,View.OnClickListener action){
         Button b=new Button(this);b.setAllCaps(false);b.setText(name);b.setTextSize(15);
         b.setTextColor(color);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        b.setOnClickListener(action);b.setBackground(bg(fill,14));b.setElevation(0);b.setStateListAnimator(null);
+        b.setOnClickListener(action);
+        ColorStateList ripple=ColorStateList.valueOf(Color.luminance(fill)>.45?0x25000000:0x40ffffff);
+        b.setBackground(new RippleDrawable(ripple,bg(fill,9),null));b.setElevation(0);b.setStateListAnimator(null);
         b.setPadding(dp(14),dp(9),dp(14),dp(9));b.setMinWidth(dp(52));b.setMinimumWidth(dp(52));
         boolean full=parent.getOrientation()==LinearLayout.VERTICAL;
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(full?-1:-2,-2);
@@ -54,10 +69,15 @@ abstract class RelayScreen extends Activity {
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
         korean=RelaySettings.isKorean(this);
+        ink=getColor(R.color.ink);
+        surface=getColor(R.color.surface);
+        muted=getColor(R.color.muted);
+        soft=getColor(R.color.soft);
+        lineColor=getColor(R.color.line);
         getWindow().setDecorFitsSystemWindows(false);
         LinearLayout frame=new LinearLayout(this);
         frame.setOrientation(LinearLayout.VERTICAL);
-        frame.setBackgroundColor(PAPER);
+        frame.setBackgroundColor(getColor(R.color.paper));
         frame.setGravity(Gravity.CENTER_HORIZONTAL);
         frame.setOnApplyWindowInsetsListener((v,ins)->{
             Insets pad=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
@@ -83,7 +103,8 @@ abstract class RelayScreen extends Activity {
 
 public final class MainActivity extends RelayScreen {
     final Handler clock=new Handler(Looper.getMainLooper());
-    LinearLayout devices,info,summary,fingerprintBox;
+    LinearLayout devices,pending,info,summary,fingerprintBox;
+    RelayService renderedSession;
     TextView fingerprint,footer,wifiStatus;
     Button connect,extend;
     ProgressBar usage;
@@ -99,68 +120,71 @@ public final class MainActivity extends RelayScreen {
     final Runnable refresh=new Runnable(){public void run(){render();clock.postDelayed(this,800);}};
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
-        text(head,"zRelay",27,INK,true,0);
-        button(head,tr("Settings","설정"),SOFT,GREEN,v->startActivity(new Intent(this,SettingsActivity.class)));
-        LinearLayout hero=block(content,INK,2);
+        text(head,"zRelay",27,ink,true,0).setLetterSpacing(-.045f);
+        button(head,tr("Settings","설정"),soft,ink,v->startActivity(new Intent(this,SettingsActivity.class)));
+        LinearLayout hero=block(content,BLACK,2);
         LinearLayout h=row(hero,false,0);
-        status=text(h,"",14,MINT,true,0);
+        status=text(h,"",14,WHITE,true,0);
         icon=new RadioGlyph();h.addView(icon,new LinearLayout.LayoutParams(dp(54),dp(38)));
         headline=text(hero,"",25,WHITE,true,9);
-        subline=text(hero,"",14,0xffd6e0da,false,8);
-        start=button(hero,tr("Start Wi-Fi","Wi-Fi 열기"),MINT,INK,v->toggle());
-        error=text(content,"",14,WARN,false,13);
+        subline=text(hero,"",14,0xffdedede,false,8);
+        start=button(hero,tr("Start Wi-Fi","Wi-Fi 열기"),WHITE,BLACK,v->toggle());
+        error=text(content,"",14,ink,true,13);
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        settings=button(content,tr("App permissions","앱 권한 설정"),SOFT,INK,v->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
-        info=block(content,WHITE,12);
-        text(info,tr("Wi-Fi name","Wi-Fi 이름"),13,FADE,false,0);ssid=text(info,"",17,INK,true,4);ssid.setTextIsSelectable(true);
+        settings=button(content,tr("App permissions","앱 권한 설정"),soft,ink,v->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
+        // Requests come before the saved Wi-Fi details so Allow is visible on small phones.
+        pending=row(content,true,0);
+        pending.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        info=block(content,surface,12);
+        text(info,tr("Wi-Fi name","Wi-Fi 이름"),13,muted,false,0);ssid=text(info,"",17,ink,true,4);ssid.setTextIsSelectable(true);
         LinearLayout passrow=row(info,false,12);LinearLayout left=new LinearLayout(this);left.setOrientation(LinearLayout.VERTICAL);
         passrow.addView(left,new LinearLayout.LayoutParams(0,-2,1));
-        text(left,tr("Password","암호"),13,FADE,false,0);
-        password=text(left,"",17,INK,false,4);password.setTypeface(Typeface.MONOSPACE);
-        reveal=button(passrow,tr("Show","보기"),SOFT,GREEN,v->{
+        text(left,tr("Password","암호"),13,muted,false,0);
+        password=text(left,"",17,ink,false,4);password.setTypeface(Typeface.MONOSPACE);
+        reveal=button(passrow,tr("Show","보기"),soft,ink,v->{
             showPass=!showPass;clock.removeCallbacks(hidePassword);
             if(showPass)clock.postDelayed(hidePassword,20000);
             render();
         });
-        wifiStatus=text(info,"",12,FADE,false,6);
+        wifiStatus=text(info,"",12,muted,false,6);
         fingerprintBox=row(info,true,10);
-        text(fingerprintBox,tr("Pairing code for the first connection","첫 연결 시 노트북에 입력할 코드"),13,FADE,false,0);
-        fingerprint=text(fingerprintBox,"",20,GREEN,true,4);
+        text(fingerprintBox,tr("Pairing code for the first connection","첫 연결 시 노트북에 입력할 코드"),13,muted,false,0);
+        fingerprint=text(fingerprintBox,"",20,ink,true,4);
         fingerprint.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         fingerprint.setTextIsSelectable(true);
-        text(info,tr("Open on your laptop","노트북 접속 주소"),13,FADE,false,12);
-        endpoint=text(info,"",17,INK,true,4);endpoint.setTextIsSelectable(true);
+        text(info,tr("Open on your laptop","노트북 접속 주소"),13,muted,false,12);
+        endpoint=text(info,"",17,ink,true,4);endpoint.setTextIsSelectable(true);
         summary=row(content,true,18);LinearLayout line=row(summary,false,0);
-        text(line,tr("Devices","기기 승인"),18,INK,true,0);
-        capacity=text(line,"",14,GREEN,true,0);capacity.setGravity(Gravity.END);
+        text(line,tr("Devices","기기 승인"),18,ink,true,0);
+        capacity=text(line,"",14,ink,true,0);capacity.setGravity(Gravity.END);
         devices=row(summary,true,0);
-        LinearLayout traffic=block(summary,WHITE,12);
-        amount=text(traffic,"",15,INK,true,0);
+        LinearLayout traffic=block(summary,surface,12);
+        amount=text(traffic,"",15,ink,true,0);
         usage=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         usage.setMax(1000);
         LinearLayout.LayoutParams meter=new LinearLayout.LayoutParams(-1,dp(18));
         meter.topMargin=dp(6);
         traffic.addView(usage,meter);
-        remaining=text(traffic,"",13,FADE,false,5);
-        extend=button(traffic,tr("Add 1 GB","1 GB 추가"),SOFT,GREEN,v->confirmExtra());
-        text(traffic,tr("This app measures relayed data. Check your carrier app for your actual allowance.","앱이 중계한 양입니다. 남은 데이터는 통신사 앱에서 확인하세요."),12,FADE,false,9);
-        LinearLayout setup=block(content,WHITE,15);
-        guideTitle=text(setup,tr("Setup","연결 방법"),17,INK,true,0);
-        guide=text(setup,"",14,FADE,false,12);guide.setLineSpacing(dp(4),1);
-        connect=button(setup,tr("Get zRelay Connect","zRelay Connect 받기"),INK,WHITE,v->{
+        remaining=text(traffic,"",13,muted,false,5);
+        extend=button(traffic,tr("Add 1 GB","1 GB 추가"),soft,ink,v->confirmExtra());
+        text(traffic,tr("This app measures relayed data. Check your carrier app for your actual allowance.","앱이 중계한 양입니다. 남은 데이터는 통신사 앱에서 확인하세요."),12,muted,false,9);
+        LinearLayout setup=block(content,surface,15);
+        guideTitle=text(setup,tr("Setup","연결 방법"),17,ink,true,0);
+        guide=text(setup,"",14,muted,false,12);guide.setLineSpacing(dp(4),1);
+        connect=button(setup,tr("Get zRelay Connect","zRelay Connect 받기"),ink,surface,v->{
             try{
                 startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/2lab-ai/zrelay/releases")));
             }catch(ActivityNotFoundException e){
                 Toast.makeText(this,tr("Open github.com/2lab-ai/zrelay/releases on your laptop.","노트북에서 github.com/2lab-ai/zrelay/releases 를 여세요."),Toast.LENGTH_LONG).show();
             }
         });
-        button(setup,tr("Manual setup and PAC URL","수동 설정 · PAC 주소"),SOFT,INK,v->instructions());
-        footer=text(content,"",12,FADE,false,16);
+        button(setup,tr("Manual setup and PAC URL","수동 설정 · PAC 주소"),soft,ink,v->instructions());
+        footer=text(content,"",12,muted,false,16);
         footer.setLineSpacing(dp(3),1);
         String version="";
         try{version=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
         catch(PackageManager.NameNotFoundException ignored){}
-        text(content,"2lab.ai  ·  zRelay"+version,12,FADE,true,15);
+        text(content,"2lab.ai  ·  zRelay"+version,12,muted,true,15);
     }
     RelaySettings current(){
         RelayService s=RelayService.running;
@@ -311,7 +335,7 @@ public final class MainActivity extends RelayScreen {
         }
         set(guide,steps);
         if(!ready){
-            rendered="";counters.clear();devices.removeAllViews();ssid.setText("");endpoint.setText("");return;
+            rendered="";renderedSession=null;pending.removeAllViews();counters.clear();devices.removeAllViews();ssid.setText("");endpoint.setText("");return;
         }
         set(ssid,r.ssid);set(password,showPass?r.pass:"••••••••");set(reveal,showPass?tr("Hide","숨기기"):tr("Show","보기"));
         set(endpoint,"http://"+r.address+":"+o.port+"/");
@@ -324,23 +348,27 @@ public final class MainActivity extends RelayScreen {
         usage.setVisibility(left<0?View.GONE:View.VISIBLE);
         extend.setVisibility(left<0?View.GONE:View.VISIBLE);
         if(left>=0)usage.setProgress((int)(1000d*total/Math.max(1L,total+left)));
-        remaining.setTextColor(paused?WARN:FADE);
+        remaining.setTextColor(paused?ink:muted);
         set(remaining,left<0?tr("No app limit","앱 한도 없음"):paused?tr("Paused at your limit","한도 소진으로 일시정지"):tr("Remaining   ","남은 양   ")+size(left)+"  /  "+size(total+left));
-        if(!rendered.equals(key.toString())){
+        if(renderedSession!=r||!rendered.equals(key.toString())){
+            renderedSession=r;
+            pending.removeAllViews();
             rendered=key.toString();devices.removeAllViews();counters.clear();
-            if(list.isEmpty())text(devices,tr("Connection requests will appear here.","노트북에서 연결을 요청하면 여기에 표시됩니다."),14,FADE,false,9);
+            if(list.isEmpty())text(devices,tr("Connection requests will appear here.","노트북에서 연결을 요청하면 여기에 표시됩니다."),14,muted,false,9);
             for(NetworkPolicy.Client c:list){
-                LinearLayout card=block(devices,WHITE,10);
-                text(card,c.ip,17,INK,true,0);
-                counters.put(c.ip,text(card,"",13,FADE,false,4));
+                boolean waiting=c.state==NetworkPolicy.PENDING;
+                LinearLayout card=block(waiting?pending:devices,surface,10);
+                if(waiting)text(card,tr("Match this IP on your laptop","노트북 화면의 IP와 비교하세요"),13,muted,false,0);
+                text(card,c.ip,waiting?21:17,ink,true,waiting?5:0);
+                if(!waiting)counters.put(c.ip,text(card,"",13,muted,false,4));
                 LinearLayout actions=row(card,false,9);
                 boolean ok=c.state==NetworkPolicy.ALLOWED,blocked=c.state==NetworkPolicy.DENIED;
-                text(actions,ok?tr("Allowed","승인됨"):blocked?tr("Blocked","차단됨"):tr("Pending","승인 대기"),14,ok?GREEN:blocked?WARN:INK,true,0);
-                if(!blocked)button(actions,tr("Block","차단"),SOFT,WARN,v->change(r,c.ip,false));
-                if(!ok)button(actions,tr("Allow","승인"),INK,WHITE,v->change(r,c.ip,true));
+                text(actions,ok?tr("Allowed","승인됨"):blocked?tr("Blocked","차단됨"):tr("Pending","승인 대기"),14,blocked?muted:ink,true,0);
+                if(!blocked)button(actions,tr("Block","차단"),soft,ink,v->change(r,c.ip,false));
+                if(!ok)button(actions,tr("Allow","승인"),ink,surface,v->change(r,c.ip,true));
             }
         }
-        for(NetworkPolicy.Client c:list)set(counters.get(c.ip),tr("Down ","받음 ")+size(c.rx)+tr("    Up ","    보냄 ")+size(c.tx)
+        for(NetworkPolicy.Client c:list)if(c.state!=NetworkPolicy.PENDING)set(counters.get(c.ip),tr("Down ","받음 ")+size(c.rx)+tr("    Up ","    보냄 ")+size(c.tx)
                 +(c.state==NetworkPolicy.ALLOWED?"\n"+r.diagnostics(c.ip):""));
     }
     void confirmExtra(){
@@ -359,13 +387,13 @@ public final class MainActivity extends RelayScreen {
         render();
     }
     private final class RadioGlyph extends View{
-        final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint glyph=new Paint(Paint.ANTI_ALIAS_FLAG);
         RadioGlyph(){super(MainActivity.this);}
         @Override protected void onDraw(Canvas canvas){
             float x=getWidth()*.5f,y=getHeight()-dp(5);
-            ink.setColor(MINT);ink.setStyle(Paint.Style.STROKE);ink.setStrokeCap(Paint.Cap.ROUND);ink.setStrokeWidth(dp(3));
-            for(int i=0;i<3;i++){float r=dp(11+10*i);canvas.drawArc(x-r,y-r,x+r,y+r,225,90,false,ink);}
-            ink.setStyle(Paint.Style.FILL);canvas.drawCircle(x,y,dp(3),ink);
+            glyph.setColor(WHITE);glyph.setStyle(Paint.Style.STROKE);glyph.setStrokeCap(Paint.Cap.ROUND);glyph.setStrokeWidth(dp(2.5f));
+            for(int i=0;i<3;i++){float r=dp(11+10*i);canvas.drawArc(x-r,y-r,x+r,y+r,225,90,false,glyph);}
+            glyph.setStyle(Paint.Style.FILL);canvas.drawCircle(x,y,dp(3),glyph);
         }
     }
 }

@@ -42,3 +42,7 @@ Checksums verify download integrity against a trusted release. To verify a singl
 ## HTTPS regression test
 
 Run `bash scripts/test-https.sh` on Linux with JDK 21, OpenSSL 3 and curl. This local test also runs during assembly. It verifies certificate trust with a disposable fixture CA, verifies all 131,073 response bytes, simulates a failed upstream dial and an early TLS reset, and checks recovery and the per-IP counters. All sockets are loopback. No test CA is installed.
+
+## Multiple clients
+
+On Linux the assembly runs [MultiDeviceTest](../tests/MultiDeviceTest.java) with three independent loopback source IPs. It maps those addresses to a test subnet only at the approval boundary. Three real tunnels exchange distinct payloads. Blocking the middle IP closes its sockets while the other two continue. A fresh session requires approval again. This checks proxy isolation independently of the radio.

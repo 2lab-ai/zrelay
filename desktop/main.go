@@ -202,6 +202,7 @@ func run() error {
 	login := flag.String("autostart", "", msg("Login helper: enable, status, stop, reconnect or disable", "로그인 자동 연결: enable 등록, status 상태, stop 중지, reconnect 재연결, disable 해제"))
 	duration := flag.String("check", "", msg("Check signed local replies for 5s–60m, e.g. -check 2m", "서명된 로컬 응답을 5초~60분 동안 확인합니다. 예: -check 2m"))
 	target := flag.String("check-url", "", msg("With -check, download once via the proxy (public HTTPS only, up to 8 MiB body, data charges may apply)", "-check와 함께 프록시로 한 번 다운로드합니다. 공개 HTTPS만 지원, 본문 최대 8 MiB, 데이터 요금 발생 가능"))
+	web := flag.String("check-web", "", msg("With -check, send HTTPS HEAD via the proxy at start, 2m if applicable and end (data charges may apply)", "-check와 함께 시작, 2분(해당 시), 종료 시 프록시를 통해 HTTPS HEAD 전송. 데이터 요금 발생 가능"))
 	flag.Parse()
 	if !validLoginOptions(*login, *system, *restore, *forget, *manual) || (*lang != "ko" && *lang != "en") || flag.NArg() != 0 || (*forget && *restore) || ((*forget || *restore) && (*system || *manual != "")) {
 		flag.Usage()
@@ -221,17 +222,22 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
-	diagnostic := false
+	diagnostic, downloadSet, webSet := false, false, false
 	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "check" || f.Name == "check-url" {
+		switch f.Name {
+		case "check":
 			diagnostic = true
+		case "check-url":
+			diagnostic, downloadSet = true, true
+		case "check-web":
+			diagnostic, webSet = true, true
 		}
 	})
 	if diagnostic {
-		if *system || *forget || *restore || *login != "" {
-			return errors.New(msg("Use -check alone or with -host, -lang or -check-url.", "-check는 -host, -lang, -check-url과만 함께 사용할 수 있습니다."))
+		if *system || *forget || *restore || *login != "" || (downloadSet && *target == "") || (webSet && *web == "") {
+			return errors.New(msg("Use -check with optional -host, -lang and either -check-url URL or -check-web URL.", "-check에는 -host, -lang과 함께 -check-url URL 또는 -check-web URL을 하나만 지정할 수 있습니다."))
 		}
-		return runDiagnostic(ctx, path, *duration, *target, host)
+		return runDiagnostic(ctx, path, *duration, *target, *web, host)
 	}
 	cfg := loginConfig{dir: filepath.Dir(path)}
 	unattended := *login == "run"
@@ -309,6 +315,8 @@ func run() error {
 	m := &monitor{links: networks}
 	if unattended {
 		m.login = &cfg
+	} else if !*system {
+		m.manageLogin = terminalLogin(cfg, *lang, os.Stdin)
 	}
 	go m.discover(ctx, host, replies)
 	check := time.NewTicker(time.Second)
@@ -318,6 +326,13 @@ func run() error {
 
 func (m *monitor) watch(ctx context.Context, system bool, path, pin string, input <-chan string,
 	replies <-chan observation, ticks <-chan time.Time, connect connectFunc) (result error) {
+	loginHint := func() {
+		if !system && m.login == nil && m.manageLogin != nil && pin != "" {
+			fmt.Println(msg("Start Connect at sign-in? Type login on + Enter. Check with login status or remove with login off.",
+				"로그인할 때 자동으로 시작하려면 login on 입력 후 Enter를 누르세요. 확인은 login status, 해제는 login off입니다."))
+		}
+	}
+	loginHint()
 	var active connection
 	stop := func() error { m.current.Store(nil); return active.stop() }
 	defer func() {
@@ -343,7 +358,21 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 				continue
 			}
-			switch strings.ToLower(line) {
+			command := strings.ToLower(line)
+			switch command {
+			case "login on", "login off", "login status":
+				if system || m.login != nil || m.manageLogin == nil {
+					fmt.Println(msg("Login commands require a manual browser session in a terminal.", "터미널에서 일반 브라우저 모드로 직접 실행해야 로그인 설정을 변경할 수 있습니다."))
+					continue
+				}
+				if pin == "" {
+					fmt.Println(needPairing())
+					continue
+				}
+				action := map[string]string{"login on": "enable", "login off": "disable", "login status": "status"}[command]
+				if err := m.manageLogin(action); err != nil {
+					fmt.Println(msg("Could not complete the login command.", "로그인 설정을 처리하지 못했습니다."), err)
+				}
 			case "q":
 				return nil
 			case "r":
@@ -428,6 +457,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				pin = q.pin
 				entered = ""
 				fmt.Println(msg("Phone paired. This computer will recognize it automatically while zRelay Connect is running.", "휴대전화를 등록했습니다. 다음부터 이 휴대전화에 자동으로 연결됩니다."))
+				loginHint()
 			}
 			if pin != q.pin {
 				if !warned {

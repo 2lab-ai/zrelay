@@ -1,5 +1,13 @@
 package ai.twolab.relay;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketAddress;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.util.Arrays;
@@ -54,6 +62,144 @@ public final class UpstreamTest {
         check(Upstream.timeout(10000, 0) == 0 && Upstream.timeout(10000, 1) == 4500);
         check(Upstream.timeout(10000, 2) == 1500 && Upstream.timeout(4, 2) == 2);
         check(Upstream.timeout(10, 1) == 10 && Upstream.timeout(1, 50) == 1);
+        connections(a6, a, b6);
         System.out.println("UpstreamTest PASS: native IP, DNS filtering, NAT64, family fallback and deadlines");
+    }
+
+    private static long now() { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()); }
+
+    // No packets leave this test. Emulate the kernel unblocking connect on close.
+    private static class Fake extends Socket {
+        final CountDownLatch closed = new CountDownLatch(1);
+        final CountDownLatch attempted = new CountDownLatch(1);
+        final boolean stall;
+        volatile InetAddress target;
+
+        Fake(boolean stall) { this.stall = stall; }
+        @Override public void setTcpNoDelay(boolean value) { check(value); }
+        @Override public void close() { closed.countDown(); }
+        @Override public boolean isClosed() { return closed.getCount() == 0; }
+        @Override public void connect(SocketAddress endpoint, int ms) throws IOException {
+            InetSocketAddress dst = (InetSocketAddress)endpoint;
+            check(ms > 0 && dst.getPort() == 443);
+            target = dst.getAddress();
+            attempted.countDown();
+            if (stall) {
+                await(closed, ms);
+                throw new IOException("stall");
+            }
+        }
+    }
+
+    private static boolean await(CountDownLatch latch, int ms) {
+        try { return latch.await(ms, TimeUnit.MILLISECONDS); }
+        catch (InterruptedException ex) { Thread.currentThread().interrupt(); return false; }
+    }
+
+    private static void connections(InetAddress v6, InetAddress v4, InetAddress other) throws Exception {
+        InetAddress[] pair = {v6, v4};
+        AtomicInteger opens = new AtomicInteger();
+        try (Upstream.Connector c = new Upstream.Connector(UpstreamTest::now)) {
+            Fake fast = new Fake(false);
+            check(c.connect(pair, 443, now()+10000, () -> {
+                check(opens.incrementAndGet()==1);
+                return fast;
+            }) == fast);
+            check(!fast.isClosed() && v6.equals(fast.target));
+            fast.close();
+
+            Fake next = new Fake(false);
+            check(c.connect(pair, 443, now()+10000, () -> {
+                if (opens.incrementAndGet() == 2) throw new IOException("immediate");
+                return next;
+            }) == next);
+            check(!next.isClosed() && v4.equals(next.target) && opens.get()==3);
+            next.close();
+
+            Fake old = new Fake(true), oldFallback = new Fake(false);
+            long start = now();
+            try {
+                old.connect(new InetSocketAddress(v6,443),Upstream.timeout(10000,2));
+                throw new AssertionError();
+            } catch(IOException expected) {
+                old.close();
+                oldFallback.connect(new InetSocketAddress(v4,443), Upstream.timeout(8500,1));
+            }
+            long serial = now()-start;
+            oldFallback.close();
+            check(opens.get()==3);
+
+            Fake slow = new Fake(true), winner = new Fake(false);
+            start = now();
+            check(c.connect(pair,443,start+10000, () -> opens.incrementAndGet()==4 ? slow : winner)==winner);
+            long elapsed = now()-start;
+            check(opens.get()==5 && slow.isClosed() && !winner.isClosed());
+            check(v6.equals(slow.target) && v4.equals(winner.target));
+            check(elapsed >= Upstream.Connector.DELAY_MS-1 && elapsed < serial);
+            winner.close();
+            System.out.println("Simulated first-address stall, immediate second TCP: serial " +
+                    serial + " ms, raced " + elapsed + " ms");
+
+            // The original TCP connection can win after the alternate starts.
+            Fake backup = new Fake(true);
+            Fake primary = new Fake(false) {
+                @Override public void connect(SocketAddress e,int ms)throws IOException {
+                    super.connect(e,ms);
+                    check(await(backup.attempted,ms));
+                }
+            };
+            check(c.connect(new InetAddress[]{v4, v6},443,now()+10000,
+                    () -> opens.incrementAndGet()==6 ? primary : backup) == primary);
+            check(!primary.isClosed() && backup.isClosed());
+            primary.close();
+
+            // Two failed attempts must not discard the next vetted address.
+            Fake late = new Fake(false);
+            Fake fail = new Fake(false) {
+                @Override public void connect(SocketAddress e,int ms)throws IOException {
+                    super.connect(e,ms);
+                    throw new IOException("refused");
+                }
+            };
+            Fake first = new Fake(false) {
+                @Override public void connect(SocketAddress e,int ms)throws IOException {
+                    super.connect(e,ms);
+                    check(await(fail.closed,ms));
+                    throw new IOException("refused");
+                }
+            };
+            Fake[] order = {first, fail, late};
+            AtomicInteger ids = new AtomicInteger();
+            check(c.connect(new InetAddress[]{v6,v4,other},443,now()+10000,
+                    () -> order[ids.getAndIncrement()]) == late);
+            check(first.isClosed() && fail.isClosed() && !late.isClosed() && other.equals(late.target));
+            late.close();
+        }
+
+        AtomicInteger clock = new AtomicInteger(0);
+        try (Upstream.Connector c = new Upstream.Connector(clock::get)) {
+            Fake expired = new Fake(false) {
+                @Override public void connect(SocketAddress e,int ms)throws IOException {
+                    super.connect(e,ms);
+                    clock.set(100);
+                }
+            };
+            check(c.connect(pair,443,100,()->expired)==null && expired.isClosed());
+            check(c.connect(pair,443,100,()->{ throw new AssertionError(); })==null);
+        }
+
+        try (Upstream.Connector c = new Upstream.Connector(UpstreamTest::now)) {
+            Fake one = new Fake(true), two = new Fake(true);
+            AtomicReference<Socket> returned = new AtomicReference<>(one);
+            AtomicInteger n = new AtomicInteger();
+            Thread caller = new Thread(() -> returned.set(c.connect(pair,443,now()+10000,
+                        () -> n.incrementAndGet()==1 ? one : two)));
+            caller.start();
+            check(await(two.attempted,3000));
+            c.close();
+            caller.join(2000);
+            check(!caller.isAlive() && returned.get()==null && one.isClosed() && two.isClosed());
+            check(c.connect(pair,443,now()+1000,()->{throw new AssertionError();})==null);
+        }
     }
 }

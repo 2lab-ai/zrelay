@@ -47,9 +47,10 @@ func (links linkTable) contains(p phone) bool {
 // The watcher is the sole writer. Discovery may read an immutable snapshot
 // only after successful pinning and activation, and never across a link change.
 type monitor struct {
-	login   *loginConfig
-	current atomic.Pointer[observation]
-	links   func() linkTable
+	login       *loginConfig
+	manageLogin func(string) error // Only set for a manual browser session on a terminal.
+	current     atomic.Pointer[observation]
+	links       func() linkTable
 }
 
 func (m *monitor) paired(all linkTable, manual net.IP) *observation {

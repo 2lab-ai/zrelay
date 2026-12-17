@@ -198,3 +198,129 @@ watchExit:
 		t.Fatal("not stopped")
 	}
 }
+
+func TestTerminalLoginIgnoresRedirectedInput(t *testing.T) {
+	cfg := loginConfig{dir: t.TempDir()}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if terminalLogin(cfg, "en", r) != nil {
+		t.Fatal("accepted piped input")
+	}
+	file, err := os.CreateTemp(cfg.dir, "redirect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if terminalLogin(cfg, "ko", file) != nil {
+		t.Fatal("accepted redirected input")
+	}
+}
+
+func TestLoginCommandsStayInSession(t *testing.T) {
+	cfg := loginConfig{dir: t.TempDir()}
+	cfg.item = cfg.file("test-start")
+	release, err := cfg.begin(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	path := cfg.file("phone.sha256")
+	p := verifiedTestPeer()
+	m := &monitor{links: func() linkTable { return linkTable{p.link: sampleNetwork()} }}
+	var calls []string
+	m.manageLogin = func(action string) error {
+		calls = append(calls, action)
+		if pin, e := readPin(path); e != nil || pin != p.pin {
+			t.Error("command before pairing")
+		}
+		if action == "enable" {
+			if len(calls) == 1 {
+				return os.ErrPermission
+			} // a failed command must not close the browser
+			return cfg.install(cfg.file("Connect"), "en", func(string, string) ([]byte, error) { return []byte("temp"), nil })
+		}
+		if action == "status" {
+			if receipt, e := cfg.read(); e != nil || receipt == nil {
+				t.Error("registration missing", e)
+			}
+			return nil
+		}
+		if action == "disable" {
+			return cfg.manage("disable", "en")
+		}
+		t.Error("unexpected command", action)
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	lines := make(chan string)
+	replies := make(chan observation)
+	done := make(chan error, 1)
+	var starts, stops atomic.Int32
+	go func() {
+		done <- m.watch(ctx, false, path, "", lines, replies, nil, func(_ context.Context, got phone, system bool) (func() error, error) {
+			if got != p || system {
+				t.Error("unexpected activation")
+			}
+			starts.Add(1)
+			return func() error { stops.Add(1); return nil }, nil
+		})
+	}()
+	send := func(text string) {
+		select {
+		case lines <- text:
+		case <-ctx.Done():
+			t.Fatal("input timeout")
+		}
+	}
+	send("login on")
+	send(p.pin[:12])
+	send("login off") // timing before the pairing proof arrives
+	select {
+	case replies <- observation{p, time.Now()}:
+	case <-ctx.Done():
+		t.Fatal("reply timeout")
+	}
+	for _, cmd := range []string{"login", "login on now", "login on", "LOGIN ON", "login status", "login off", "unknown"} {
+		send(cmd)
+	}
+	if starts.Load() != 1 || stops.Load() != 0 || m.current.Load() == nil {
+		t.Error("browser session changed")
+	}
+	send("q")
+	if e := <-done; e != nil {
+		t.Fatal(e)
+	}
+	if got := strings.Join(calls, " "); got != "enable enable status disable" {
+		t.Fatal("unexpected actions", got)
+	}
+	if _, e := os.Stat(cfg.item); !os.IsNotExist(e) {
+		t.Fatal("temporary login item was not removed")
+	}
+	if pin, e := readPin(path); e != nil || pin != p.pin {
+		t.Error("pairing was lost")
+	}
+	if stops.Load() != 1 {
+		t.Error("browser cleanup")
+	}
+}
+
+func TestNoLoginCommandsInSystemOrUnattended(t *testing.T) {
+	for _, system := range []bool{true, false} {
+		commands := make(chan string, 4)
+		for _, s := range []string{"login on", "login off", "login status", "q"} {
+			commands <- s
+		}
+		m := &monitor{manageLogin: func(string) error { t.Fatal("unexpected login action"); return nil }}
+		if !system {
+			m.login = &loginConfig{dir: t.TempDir()}
+		}
+		if err := m.watch(context.Background(), system, "", verifiedTestPeer().pin, commands, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

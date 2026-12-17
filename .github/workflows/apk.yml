@@ -125,9 +125,15 @@ jobs:
           cat > release.md <<'NOTES'
           **Android 11+ · macOS Apple silicon / Intel · Windows x64**
 
-          **Preview 5 · Web connectivity**. Install the APK over preview 4 and keep the existing Connect helper. Start sharing, approve the laptop, reload the local setup page and open a new site. Compare Requests, TCP and Reply. The Android client now filters individual DNS candidates, alternates IPv4 and IPv6 and validates network-provided NAT64 /96 addresses.
+          **Preview 6 · Faster fallback, quicker approval.** Install over preview 4 or 5. Your network settings and phone identity stay in place. If the first public address stalls, zRelay can start the other address family after 225 ms. This build reuses upload buffers and puts approval requests near the top of the phone screen. Android and laptop setup now use a monochrome theme. Read the new manifesto in Settings.
 
-          **프리뷰 4 사용자는 APK만 덮어 설치하세요.** 공유를 다시 시작해 승인하고 맥에서 연결 안내 화면을 새로고침하세요. 새 사이트를 열고 요청·TCP·응답 수치를 비교할 수 있습니다. 기존 노트북 도구를 그대로 쓸 수 있습니다.
+          **프리뷰 4·5 위에 설치하세요.** 연결이 늦어지면 225ms 뒤 다른 IP 버전의 연결도 시도합니다. 휴대폰 상단에서 IP를 확인하고 승인하세요. 앱과 연결 안내를 흑백으로 통일하고 설정의 사용자 권리 선언을 다시 썼습니다.
+
+          **Connect**. Existing helpers still work. Update Connect for these options. Type `login on` in the paired, interactive browser session to start automatically at the next login. In a second terminal, run `./zRelay-Connect -check 30m -check-web https://example.com/` to check HTTPS at the start, at two minutes and at the end. Mobile data may apply.
+
+          **노트북 도구**. 기존 도구로도 접속할 수 있습니다. 새 버전은 등록 후 실행 중인 터미널에서 `login on`을 입력하면 다음 로그인부터 자동으로 시작합니다. 화면 잠금 중 외부 연결을 확인하려면 맥의 별도 터미널에서 `./zRelay-Connect -check 30m -check-web https://example.com/ -lang ko`를 실행하세요. 시작·2분·30분에 HTTPS 응답을 확인하며 데이터가 소량 소모됩니다.
+
+          [Network path and billing](https://github.com/2lab-ai/zrelay/blob/main/docs/HOW-IT-WORKS.md) · [연결 구조와 통신사 집계](https://github.com/2lab-ai/zrelay/blob/main/docs/HOW-IT-WORKS.ko.md) · [사용자 권리 선언](https://github.com/2lab-ai/zrelay/blob/main/MANIFESTO.ko.md)
 
           **Upgrade from previews 1–3**. Save your network name and password privately before removing the old app. A one-time reinstall is required for the new signing identity. Re-enter your saved values in Settings → Private Wi-Fi. Quit Connect and run it with `-forget` before pairing again. Future releases use the same certificate. [Verify the certificate](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing).
 

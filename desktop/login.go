@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -327,5 +328,22 @@ func validLoginOptions(action string, system, restore, forget bool, manual strin
 		return !system && !restore && !forget && manual == ""
 	default:
 		return false
+	}
+}
+
+// Do not allow redirected input to persist settings. Resolve the login path
+// only on request, so a missing startup directory cannot prevent normal use.
+func terminalLogin(cfg loginConfig, lang string, in *os.File) func(string) error {
+	info, err := in.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 || (runtime.GOOS != "darwin" && runtime.GOOS != "windows") {
+		return nil
+	}
+	return func(action string) error {
+		item, err := osLoginFile()
+		if err != nil {
+			return err
+		}
+		cfg.item = item
+		return cfg.manage(action, lang)
 	}
 }

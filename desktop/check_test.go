@@ -28,11 +28,11 @@ func TestDiagnosticGuardrails(t *testing.T) {
 	}
 	missing := filepath.Join(t.TempDir(), "missing")
 	for _, d := range []string{"garbage", "0", "4s", "61m"} {
-		if err := runDiagnostic(context.Background(), missing, d, "", nil); err == nil || err.Error() == needPairing().Error() {
+		if err := runDiagnostic(context.Background(), missing, d, "", "", nil); err == nil || err.Error() == needPairing().Error() {
 			t.Fatal("duration", d)
 		}
 	}
-	if err := runDiagnostic(context.Background(), missing, "5s", "", nil); err == nil || err.Error() != needPairing().Error() {
+	if err := runDiagnostic(context.Background(), missing, "5s", "", "", nil); err == nil || err.Error() != needPairing().Error() {
 		t.Fatal("unpaired probe")
 	}
 	var stats checkStats

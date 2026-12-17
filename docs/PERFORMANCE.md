@@ -65,3 +65,22 @@ Linux x86-64, OpenJDK 21.0.13.1, default sample. Each row shows the range of two
 A separate sweep on temporary builds varied the copy buffer before the header changes. In two runs per size, 64 KiB led the single-stream tests at 8, 16, 32 and 64 KiB using 64 MiB payloads. A 48 MiB sweep of 32, 64 and 128 KiB showed no consistent benefit from 128 KiB. The previous fixed 64 KiB design allocated 6 MiB of directional copy buffers for 48 simultaneous CONNECT tunnels.
 
 For a real-world comparison, keep the devices, signal, origin and payload fixed. Alternate baseline and preview runs, and report each laptop's completion time, both laptops' combined rate and phone temperature. Mobile transfers may count against a carrier allowance.
+
+## Preview 6 · 2026-12-18
+
+**First connection.** When the preferred TCP address stalls, an available worker can try the other IP family after 225 ms on the same Android network. Only vetted public addresses participate. The losing socket closes before it can carry application data. Four supplemental workers per service limit concurrency. Other addresses remain eligible within the original deadline. Fast first connections use a single socket.
+
+In the [simulated stall test](../tests/UpstreamTest.java), the first socket times out and the second succeeds immediately. Seven runs with a serial control and the new connector measured 1,500–1,504 ms and 228–235 ms respectively. One local assembly measured 1,504 ms and 235 ms. This measures time to pick a TCP socket in that scenario. It excludes DNS, HTTPS, the radio and websites. The effect depends on the address mix and how often a connection stalls.
+
+**Memory and approval.** Uploads use the existing request header buffer and send any bytes already read before switching to the underlying stream. At 128 small active CONNECT uploads this avoids allocating 128 additional 8 KiB arrays, or 1 MiB of allocations. The Android app displays pending requests above credentials. Visible pending pages first poll at 250 ms and then at 350 ms for 24 updates before returning to 2 seconds. The 9-second background interval is unchanged.
+
+**Sustained transfer.** Run `bash scripts/bench.sh 32 11` on Linux x86-64 with JDK 21. Four JVM processes used three warmups and eleven measured rounds per path, in the order below. Rates in MiB/s are medians. Parentheses give median time to first payload byte in milliseconds. All payloads and aggregate counters passed.
+
+| Order | Direct 1 | CONNECT 1 | Direct 2 | CONNECT 2 |
+|---|---|---|---|---|
+| 5 | 1697.8 (0.759) | 1283.7 (1.168) | 2599.7 (0.584) | 1534.1 (2.929) |
+| 6 | 2549.8 (0.529) | 1377.2 (1.080) | 2933.7 (0.449) | 2043.8 (1.848) |
+| 6 | 2177.6 (0.416) | 1323.1 (1.149) | 3755.0 (0.472) | 2791.9 (1.007) |
+| 5 | 1443.9 (0.573) | 1106.8 (1.611) | 2522.1 (0.421) | 1852.7 (2.548) |
+
+This compares the preview 5 and 6 forwarding loops before the local page polling change. An initial 64 MiB control run timed out on the busy host. We restarted the entire series at 32 MiB with identical heap settings (-Xms64m -Xmx96m) for all four runs. Even the direct path varied substantially. These results do not establish a sustained speedup on a phone or leadership over other sharing tools.

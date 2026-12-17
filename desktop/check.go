@@ -16,7 +16,7 @@ const checkLimit = 8 << 20
 
 func checkURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	invalid := errors.New(msg("Use a public HTTPS file URL without a port, credentials, query or fragment.", "포트, 계정 정보, 쿼리, 프래그먼트가 없는 공개 HTTPS 파일 주소를 사용하세요."))
+	invalid := errors.New(msg("Use a public HTTPS URL without a port, credentials, query or fragment.", "포트, 계정 정보, 쿼리, 프래그먼트가 없는 공개 HTTPS 주소를 사용하세요."))
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Host != u.Hostname() || strings.ContainsAny(raw, "?#") || !strings.Contains(u.Host, ".") || strings.HasSuffix(u.Host, ".") || strings.HasSuffix(strings.ToLower(u.Host), ".localhost") || strings.HasSuffix(strings.ToLower(u.Host), ".local") {
 		return nil, invalid
 	}
@@ -146,13 +146,21 @@ func diagnosticTransport(p phone) *http.Transport {
 	return tr
 }
 
-func runDiagnostic(ctx context.Context, path, duration, raw string, host net.IP) error {
+func runDiagnostic(ctx context.Context, path, duration, raw, web string, host net.IP) error {
 	d, err := time.ParseDuration(duration)
 	if err != nil || d < 5*time.Second || d > time.Hour {
 		return errors.New(msg("Choose -check 5s through -check 60m.", "-check 기간은 5s~60m 범위에서 지정하세요."))
 	}
-	var target *url.URL
-	if raw != "" {
+	var target, endpoint *url.URL
+	if web != "" && raw != "" {
+		return errors.New(msg("Choose either -check-web or -check-url.", "-check-web과 -check-url 중 하나만 선택하세요."))
+	}
+	if web != "" {
+		if endpoint, err = checkURL(web); err != nil {
+			return err
+		}
+		fmt.Printf(msg("HTTPS HEAD via proxy at %v. No page download. Carrier data charges may apply.\n", "%v에 프록시로 HTTPS HEAD 요청을 보냅니다. 페이지 본문은 받지 않습니다. 데이터 요금이 발생할 수 있습니다.\n"), webTimes(d))
+	} else if raw != "" {
 		if target, err = checkURL(raw); err != nil {
 			return err
 		}
@@ -172,6 +180,11 @@ func runDiagnostic(ctx context.Context, path, duration, raw string, host net.IP)
 		return err
 	}
 	fmt.Println(msg("Paired phone verified. Lock its screen now. Sampling every 3 seconds.", "등록한 휴대전화를 확인했습니다. 지금 화면을 잠그세요. 3초마다 검사합니다."))
+	// Keep the final web checkpoint alive after local sampling ends.
+	var webDone <-chan bool
+	if endpoint != nil {
+		webDone = startWebChecks(ctx, p, endpoint, d)
+	}
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	var transfer chan transferResult
@@ -209,8 +222,12 @@ func runDiagnostic(ctx context.Context, path, duration, raw string, host net.IP)
 		}
 		fmt.Printf("HTTPS · %d bytes · %v · %.2f Mbit/s\n", r.bytes, r.duration.Round(time.Millisecond), float64(r.bytes)*8e-6/r.duration.Seconds())
 	}
+	webOK := webDone == nil || <-webDone
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return context.Canceled
+	}
+	if !webOK {
+		return errors.New(msg("Some HTTPS checks did not reach an HTTP response. See the stages above.", "일부 HTTPS 검사에서 HTTP 응답을 받지 못했습니다. 위의 단계별 결과를 확인하세요."))
 	}
 	if total == 0 || tcp.passed != total || udp.passed != total {
 		return errors.New(msg("Missing signed checks. Local replies do not prove internet access.", "일부 서명 응답을 받지 못했습니다. 로컬 응답만으로는 인터넷 연결을 확인할 수 없습니다."))

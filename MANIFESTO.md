@@ -1,31 +1,45 @@
-# The right to choose your screen
+# Who am I sharing with?
 
-Imagine your office internet goes down just before a deadline. Your phone can still download the client’s spreadsheet. You need a keyboard and a larger screen to finish the work. If your hotspot allowance has run out, the same mobile plan sold as “unlimited” can leave you unable to send the file from your laptop.
+I’m watching a programming lesson on my phone. The instructor says three words.
 
-We believe subscribers should have the right to use the connection they pay for on their own devices. A larger screen, a keyboard, an accessibility tool or a change of operating system should never, on its own, change the price of a byte.
+“Now you try.”
 
-## Put every limit next to the price
+I open my laptop. My phone tells me I have unlimited data and zero hotspot data left. I can replay the lesson all night. I can’t download a few lines of sample code directly to the machine where I’ll run them.
 
-When personal hotspot use stops after a fixed allowance, print that number wherever the word “unlimited” appears. Say what counts against it, what other services draw from it, when it resets and exactly what happens at zero. A buyer should be able to answer those questions before signing up.
+I’m alone at my desk. There are two devices on it.
 
-## Manage congestion where it happens
+## Follow the file
 
-A laptop can start a very large update. A phone can stream video all night. Networks have real capacity limits, and a busy cell can affect everyone. We support proportionate measures tied to actual load, with an explanation of when they start and when they end. A permanent device category is a poor way to measure congestion.
+I can download the file to my phone and copy it to my laptop with a cable. Or I can turn on my hotspot and download it straight to the laptop.
 
-## Give subscribers the evidence
+Either way, the file crosses the mobile network once. If only the first way qualifies for unlimited data, what exactly did my carrier gain by making me find a cable?
 
-Show a timestamped meter, the accounting delay and an explanation of disputed usage. Give people an alert before cutoff, a way to challenge mistakes and a way to continue essential work at a stated speed. Never make the only alternative an unexpected charge.
+We have the right to use the connection we pay for on the devices we choose. That right should extend beyond the charging port on a phone.
 
-## Protect personal use and privacy
+## We read the fine print. We still object.
 
-Sharing a connection with your own laptop is ordinary personal use. Commercial resale and attacks on a network raise different issues. Investigate those directly. People should be able to understand a billing decision without handing over their browsing history.
+There it is, right below “unlimited data.” A 100 GB hotspot allowance. Make the number as big as you like. The question stands.
 
-## Hold this project to the same standard
+After those 100 GB, I can still stream the whole two-hour lesson again on my phone. Why should my carrier stop me from sending back a one-line fix from my laptop?
 
-You choose which devices to approve and can revoke access at any time. By default, zRelay leaves your everyday browser settings alone. You decide whether to set a shared data budget. The app imposes no device quota. Its meter counts traffic handled by the proxy. Only your carrier can tell you how it counted those bytes.
+A carrier might say that people with laptops will use more data. They probably will. You’ve just made their internet connection more useful. That’s why we bought unlimited plans.
 
-We distribute this preview through a private repository under the MIT license. Everyone who receives the code can inspect, modify and redistribute it under those terms.
+## We share the air
 
-This is a demand for fairer plans and clearer rules. It does not establish a legal entitlement, alter a subscription or guarantee how a carrier will count traffic.
+If my backup on a crowded train is breaking up the video call of the person next to me, my backup can wait. That goes for the backup running on my phone, too.
 
-If a plan promises unlimited personal data, let the person decide which screen to use.
+Manage congestion where and when it happens. Tell us what triggers a slowdown and lift it when the pressure eases. How much data I used last week tells you precious little about the load on my local cell at four this morning.
+
+## The sentence we want in every unlimited plan
+
+“Data you use on your own devices through this line carries the same terms as data used on your phone, with no separate tethering allowance.”
+
+We ask carriers to put that sentence in writing. We’ll ask for it the next time someone sells us an unlimited plan.
+
+We owe you the same freedom in zRelay. You decide which devices can connect, when to cut them off and whether to set a limit. zRelay keeps no browsing history.
+
+We want you to be able to delete this app one day. The hotspot that came with your phone should be enough.
+
+“Now you try.”
+
+And you do.
