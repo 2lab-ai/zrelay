@@ -2,19 +2,14 @@ package ai.twolab.relay;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
-import java.util.Arrays;
-import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
 
 /** The service takes one snapshot per Wi-Fi reservation. Edits affect the next reservation. */
 final class RelaySettings {
@@ -22,14 +17,14 @@ final class RelaySettings {
     private static final String KEY = "zrelay.wifi.v1";
     static final int DISCOVERY_PORT = 48787;
     static final RelaySettings DEFAULT = new RelaySettings(8787, 15, 0, 0,
-            true, true, true, true, false, "", "");
+            true, true, true, true, false, true, false, "", "");
 
     final int port, idleMinutes, stopMinutes, budgetMB;
-    final boolean discovery, openPage, http, https, korean;
+    final boolean discovery, openPage, http, https, korean, keepAwake, randomWifi;
     final String ssid, passphrase;
 
     RelaySettings(int port, int idleMinutes, int stopMinutes, int budgetMB,
-                  boolean discovery, boolean openPage, boolean http, boolean https, boolean korean,
+                  boolean discovery, boolean openPage, boolean http, boolean https, boolean korean, boolean keepAwake, boolean randomWifi,
                   String ssid, String passphrase) {
         if (port < 1024 || port > 65535 || port == DISCOVERY_PORT
                 || idleMinutes < 1 || idleMinutes > 1440
@@ -46,6 +41,8 @@ final class RelaySettings {
         this.http = http;
         this.https = https;
         this.korean = korean;
+        this.keepAwake = keepAwake;
+        this.randomWifi = randomWifi;
         this.ssid = ssid;
         this.passphrase = passphrase;
     }
@@ -56,30 +53,52 @@ final class RelaySettings {
                         password.matches("[ -~]{8,63}");
     }
 
-    static boolean customWifiSupported() { return Build.VERSION.SDK_INT >= 37; }
-
     static boolean isKorean(Context context) {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("korean", false);
     }
 
     static RelaySettings load(Context context) {
         SharedPreferences p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
-        String name = customWifiSupported() ? p.getString("name", "") : "";
-        String pass = "";
-        if (!name.isEmpty()) {
-            try {
-                pass = decrypt(p.getString("sealed", ""), name);
-            } catch (GeneralSecurityException | IOException | RuntimeException ex) {
-                // Lost key or unreadable ciphertext. Let Android generate a protected Wi-Fi.
-                name = "";
-            }
-        }
-        if (!validWifi(name, pass)) { name = ""; pass = ""; }
+        // Do not open the keystore or expose the saved password on the UI thread.
         RelaySettings d = DEFAULT;
         return new RelaySettings(p.getInt("port", d.port),
                 p.getInt("idle", d.idleMinutes), p.getInt("stop", d.stopMinutes),
                 p.getInt("budget", d.budgetMB), p.getBoolean("discovery", d.discovery), p.getBoolean("page", d.openPage),
-                p.getBoolean("http", d.http), p.getBoolean("https", d.https), p.getBoolean("korean", false), name, pass);
+                p.getBoolean("http", d.http), p.getBoolean("https", d.https), p.getBoolean("korean", false),
+                p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "");
+    }
+
+    static String storedName(Context context) {
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("name", "");
+    }
+
+    private static final Object WIFI_LOCK = new Object();
+
+    /** Worker only. Never replace unreadable credentials with a new network. */
+    RelaySettings withStableWifi(Context context) throws GeneralSecurityException, IOException {
+        if (randomWifi) return this;
+        synchronized (WIFI_LOCK) {
+            SharedPreferences p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+            final String name;
+            final String password;
+            if (!p.contains("name") && !p.contains("sealed")) {
+                name = WifiProfile.newName();
+                password = WifiProfile.newPassword();
+                if (!p.edit().putString("name", name).putString("sealed", encrypt(password, name)).commit())
+                    throw new IOException("Cannot persist Wi-Fi credentials");
+            } else {
+                name = p.getString("name", "");
+                if (name.isEmpty() || !p.contains("sealed")) throw new GeneralSecurityException();
+                try {
+                    password = decrypt(p.getString("sealed", ""), name);
+                } catch (RuntimeException e) {
+                    throw new GeneralSecurityException("Cannot open Wi-Fi credentials", e);
+                }
+                if (!validWifi(name, password)) throw new GeneralSecurityException();
+            }
+            return new RelaySettings(port, idleMinutes, stopMinutes, budgetMB,
+                    discovery, openPage, http, https, korean, keepAwake, randomWifi, name, password);
+        }
     }
 
     void save(Context context) throws GeneralSecurityException, IOException {
@@ -88,10 +107,17 @@ final class RelaySettings {
                 .putInt("idle", idleMinutes).putInt("stop", stopMinutes)
                 .putInt("budget", budgetMB)
                 .putBoolean("discovery", discovery).putBoolean("page", openPage)
-                .putBoolean("http", http).putBoolean("https", https).putBoolean("korean", korean);
-        if (ssid.isEmpty()) edit.remove("name").remove("sealed");
-        else edit.putString("name", ssid).putString("sealed", encrypt(passphrase, ssid));
-        edit.apply();
+                .putBoolean("http", http).putBoolean("https", https).putBoolean("korean", korean)
+                .putBoolean("keepAwake", keepAwake).putBoolean("randomWifi", randomWifi);
+        // Blank means keep the saved credentials, including on a general settings reset.
+        if (ssid.isEmpty()) {
+            edit.apply();
+            return;
+        }
+        synchronized (WIFI_LOCK) {
+            edit.putString("name", ssid).putString("sealed", encrypt(passphrase, ssid));
+            if (!edit.commit()) throw new IOException("Cannot persist Wi-Fi credentials");
+        }
     }
 
     private static SecretKey key(boolean create) throws GeneralSecurityException, IOException {
@@ -108,23 +134,10 @@ final class RelaySettings {
     }
 
     private static String encrypt(String pass, String name) throws GeneralSecurityException, IOException {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key(true));
-        cipher.updateAAD(name.getBytes(StandardCharsets.UTF_8));
-        byte[] iv = cipher.getIV();
-        if (iv.length != 12) throw new GeneralSecurityException();
-        byte[] data = cipher.doFinal(pass.getBytes(StandardCharsets.UTF_8));
-        byte[] all = Arrays.copyOf(iv, iv.length + data.length);
-        System.arraycopy(data, 0, all, iv.length, data.length);
-        return Base64.encodeToString(all, Base64.NO_WRAP);
+        return Base64.encodeToString(WifiProfile.seal(pass, name, key(true)), Base64.NO_WRAP);
     }
 
     private static String decrypt(String sealed, String name) throws GeneralSecurityException, IOException {
-        byte[] all = Base64.decode(sealed, Base64.NO_WRAP);
-        if (all.length < 28) throw new GeneralSecurityException();
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128, all, 0, 12));
-        cipher.updateAAD(name.getBytes(StandardCharsets.UTF_8));
-        return new String(cipher.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
+        return WifiProfile.open(Base64.decode(sealed, Base64.NO_WRAP), name, key(false));
     }
 }

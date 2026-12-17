@@ -65,6 +65,45 @@ public final class LocalProxyTest {
         return "GET " + path + " HTTP/1.1\r\nHost: " + LOCAL_IP + ":" + port + "\r\n\r\n";
     }
 
+    private static void testDiscovery(LocalProxy proxy) throws IOException {
+        int port = proxy.port(), before = registrations.get(), allowed = checks.get(), dialed = dials.get();
+        String nonce = "0123456789abcdef0123456789abcdef", path = "/discover/" + nonce;
+        String request = local(port, path), proof = "ZR1 " + nonce + " 127.0.0.1 " + port + " proof==";
+        status(port, request, 404);
+        AtomicInteger calls = new AtomicInteger();
+        proxy.setDiscoveryResponder(bytes -> {
+            calls.incrementAndGet();
+            check(("ZR1 " + nonce).equals(new String(bytes, StandardCharsets.US_ASCII)), "Wrong challenge");
+            return proof.getBytes(StandardCharsets.US_ASCII);
+        });
+        exhausted = true;
+        try {
+            String response = status(port, request, 200);
+            check(response.contains("Cache-Control: no-store\r\n")
+                    && response.contains("Content-Type: text/plain; charset=us-ascii\r\n")
+                    && response.endsWith(EOL + EOL + proof), "Invalid discovery response");
+            status(port, request.replace("GET ", "HEAD "), 404);
+            status(port, request.replace("GET ", "POST "), 400);
+            status(port, request.replace(LOCAL_IP, "wrong.invalid"), 400);
+            status(port, local(port, "http://" + LOCAL_IP + ":" + port + path), 404);
+            for (String malformed : new String[]{path + "?x", path + "/", path + "a", path.substring(0, path.length()-1),
+                    path.replace('f', 'F'), path.replace('f', 'g'), path + "#part"}) {
+                status(port, local(port, malformed), 404);
+            }
+            check(calls.get() == 1, "Malformed or non-local request reached signer");
+            proxy.setDiscoveryResponder(bytes -> null);
+            status(port, request, 503);
+            proxy.setDiscoveryResponder(bytes -> { throw new IOException("Unavailable"); });
+            status(port, request, 503);
+        } finally {
+            proxy.setDiscoveryResponder(null);
+            exhausted = false;
+        }
+        status(port, request, 404);
+        check(before == registrations.get() && allowed == checks.get() && dialed == dials.get(),
+                "Liveness probe changed client state or reached the upstream");
+    }
+
     private static void testSetup(int port) throws IOException {
         int at = checks.get(), started = registrations.get();
         String endpoint = LOCAL_IP + ":" + port;
@@ -271,6 +310,7 @@ public final class LocalProxyTest {
             try (LocalProxy proxy = new LocalProxy(local, 0, gate, dialer)) {
                 port = proxy.port();
                 String setup = "GET / HTTP/1.1\r\nHost: " + LOCAL_IP + ":" + port + "\r\n\r\n";
+                testDiscovery(proxy);
                 testSetup(port);
                 testBoundaries(port);
                 status(port, CONNECT, 403);
@@ -294,6 +334,6 @@ public final class LocalProxyTest {
                 throw new AssertionError("Server remained open after close()");
             } catch (IOException expected) { }
         }
-        System.out.println("LocalProxyTest PASS: portal, PAC, languages, protocols, quota, approvals, HTTP, CONNECT, usage and shutdown");
+        System.out.println("LocalProxyTest PASS: discovery, portal, PAC, languages, protocols, quota, approvals, HTTP, CONNECT, usage and shutdown");
     }
 }

@@ -2,6 +2,11 @@ package ai.twolab.relay;
 
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.ActivityNotFoundException;
+import android.net.Uri;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.WindowManager;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
@@ -15,15 +20,18 @@ import java.security.GeneralSecurityException;
 /** Edits a draft. Only the explicit save action changes the next reservation. */
 public final class SettingsActivity extends RelayScreen {
     private EditText port, idle, stop, budget, name, pass;
-    private Switch discovery, page, http, https;
+    private Switch discovery, page, http, https, keepAwake, randomWifi;
+    private TextView batteryStatus;
+    private Button saveButton, cancelButton;
+    private String savedName="";
     private RadioGroup language;
     private boolean adjusting;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         text(head,tr("Settings","설정"),25,INK,true,0);
-        button(head,tr("Cancel","취소"),SOFT,INK,v->finish());
-        button(head,tr("Save","저장"),INK,MINT,v->save());
+        cancelButton=button(head,tr("Cancel","취소"),SOFT,INK,v->finish());
+        saveButton=button(head,tr("Save","저장"),INK,MINT,v->save());
         text(content, RelayService.running==null ?
                 tr("Connection settings apply the next time you start Wi-Fi.","저장한 설정은 Wi-Fi를 열 때 적용됩니다.") :
                 tr("This session stays connected. Changes to the connection apply next time.","지금 연결은 유지됩니다. 변경 사항은 다음에 Wi-Fi를 열 때 적용됩니다."),
@@ -53,6 +61,14 @@ public final class SettingsActivity extends RelayScreen {
         });
         text(auto,tr("Run zRelay Connect on the laptop. Enter the phone code once to set up a separate browser window.","노트북에서 zRelay Connect를 실행하면 별도 브라우저 창에 프록시를 설정합니다. 첫 연결 때 휴대전화 코드를 입력하세요."),13,FADE,false,5);
 
+        LinearLayout power=card(tr("Screen lock","화면 잠금"));
+        keepAwake=option(power,tr("Keep sharing when locked","잠금 상태에서 공유 유지"),14);
+        text(power,tr("Keeps traffic moving with the screen off. Uses extra battery only while sharing. Android may still limit background activity.",
+                "화면이 꺼져도 통신을 계속 처리합니다. 공유 중에만 배터리를 더 사용합니다. 기기의 절전 설정에 따라 연결이 제한될 수 있어요."),13,FADE,false,5);
+        batteryStatus=text(power,"",13,GREEN,true,12);
+        text(power,tr("If sharing stops when locked, choose zRelay in battery settings and allow unrestricted use.",
+                "화면 잠금 후 연결이 끊기면 배터리 설정에서 zRelay를 찾아 ‘제한 없음’ 또는 ‘최적화 안 함’을 선택하세요."),13,FADE,false,7);
+        button(power,tr("Battery settings","배터리 설정 열기"),SOFT,GREEN,v->batterySettings());
         LinearLayout network=card(tr("Proxy","프록시"));
         port=number(network,tr("Port","포트"),tr("1024–65535 except 48787","1024~65535 · 48787 제외"),3);
         http=option(network,"HTTP  ·  80",4);
@@ -69,25 +85,77 @@ public final class SettingsActivity extends RelayScreen {
         text(access,tr("Approvals apply to IP addresses for this session only.","기기 승인은 이 Wi-Fi 세션의 IP에만 적용됩니다."),13,FADE,false,9);
 
         LinearLayout wifi=card(tr("Private Wi-Fi","전용 Wi-Fi"));
-        if(RelaySettings.customWifiSupported()){
-            text(wifi,tr("Leave both fields blank to let Android generate the name and password. To use your own, enter printable ASCII characters.","두 칸을 비우면 Android가 매번 이름과 암호를 정합니다. 직접 정할 때는 영문, 숫자, 기호를 사용하세요."),13,FADE,false,7);
-            name=stringField(wifi,tr("Wi-Fi name","Wi-Fi 이름"),tr("1–32 characters","1~32자"),false,9);
-            pass=stringField(wifi,tr("Password","암호"),tr("8–63 characters","8~63자"),true,10);
-            text(wifi,tr("Your password is encrypted on this phone.","입력한 암호는 휴대전화에 암호화해 저장합니다."),13,FADE,false,8);
-        }else{
-            text(wifi,tr("Android chooses the name and password on this device. Custom Wi-Fi credentials require Android 17 or later.","이 기기에서는 Android가 Wi-Fi 이름과 암호를 정합니다. 직접 지정하려면 Android 17 이상이 필요합니다."),14,FADE,false,8);
+        randomWifi=option(wifi,tr("Use temporary Android hotspot","Android 임시 핫스팟 사용"),15);
+        text(wifi,tr("Use this if Wi-Fi Direct is unavailable. Android chooses a temporary name and password for each session. Saved credentials are kept.",
+                "Wi-Fi Direct를 쓸 수 없을 때만 켜세요. 매번 임시 이름과 암호를 사용하며 저장된 정보는 유지됩니다."),13,FADE,false,7);
+        LinearLayout savedWifi=row(wifi,true,4);
+        randomWifi.setOnCheckedChangeListener((v,on)->savedWifi.setVisibility(on?View.GONE:View.VISIBLE));
+        {
+            savedName=RelaySettings.storedName(this);
+            text(savedWifi,savedName.isEmpty()?tr("Your first session creates a saved name and password. Leave both fields empty to use them, or set your own now.",
+                    "처음 Wi-Fi를 열 때 이름과 암호가 생성됩니다. 두 칸을 비워 자동으로 만들거나 직접 지정하세요."):
+                    tr("zRelay reuses this Wi-Fi name and password. Leave the password blank to keep it.",
+                    "Wi-Fi를 다시 열어도 이름과 암호가 유지됩니다. 암호를 그대로 쓰려면 암호 칸을 비워 두세요."),13,FADE,false,7);
+            name=stringField(savedWifi,tr("Wi-Fi name","Wi-Fi 이름"),tr("1–32 characters","1~32자"),false,9);
+            pass=stringField(savedWifi,tr("Password","암호"),savedName.isEmpty()?tr("8–63 characters","8~63자"):
+                    tr("Saved · encrypted","저장됨 · 암호화"),true,10);
+            pass.setOnFocusChangeListener((v,focus)->{
+                if(focus)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            });
+            name.setText(savedName);
+            button(savedWifi,tr("New password","새 암호 만들기"),SOFT,GREEN,v->
+                new AlertDialog.Builder(this).setTitle(tr("Generate a new password?","새 암호를 만들까요?"))
+                    .setMessage(tr("Tap Save to use it next session. Reconnect your devices with the new password shown on the sharing screen.",
+                            "저장하면 다음 공유부터 새 암호가 적용됩니다. 공유 화면에 표시된 새 암호로 기기를 다시 연결하세요."))
+                    .setNegativeButton(tr("Cancel","취소"),null)
+                    .setPositiveButton(tr("Generate","만들기"),(dialog,which)->{
+                        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                        if(name.getText().toString().trim().isEmpty())
+                            name.setText(savedName.isEmpty()?WifiProfile.newName():savedName);
+                        pass.setText(WifiProfile.newPassword());
+                        show(tr("New password generated. Tap Save to use it.","새 암호를 만들었어요. 적용하려면 저장을 누르세요."));
+                    }).show());
+            text(savedWifi,tr("Passwords are encrypted on this phone. Tap Show while sharing to view the current password.",
+                    "암호는 휴대전화에 암호화해 저장합니다. 현재 암호는 공유 중에 ‘보기’를 누르면 확인할 수 있습니다."),13,FADE,false,8);
+            text(savedWifi,tr("Wi-Fi Direct adds DIRECT-zR- if the name lacks a DIRECT-XX prefix, and may shorten it to 32 characters.",
+                    "Wi-Fi Direct에서 DIRECT-XX 형식으로 시작하지 않는 이름에는 DIRECT-zR-이 붙고 32자까지 잘릴 수 있습니다."),13,FADE,false,8);
         }
         button(content,tr("Restore defaults","기본값으로 돌리기"),SOFT,GREEN,v->
                 new AlertDialog.Builder(this).setTitle(tr("Restore defaults?","기본값을 불러올까요?"))
-                        .setMessage(tr("This also clears the Wi-Fi name and password. Tap Save to apply the defaults.","입력한 Wi-Fi 이름과 암호도 지워집니다. 저장을 눌러야 적용됩니다."))
+                        .setMessage(tr("Your Wi-Fi name and password stay the same. Tap Save to apply other defaults.","저장한 Wi-Fi 이름과 암호는 유지됩니다. 나머지 기본값은 저장을 눌러야 적용됩니다."))
                         .setNegativeButton(tr("Cancel","취소"),null)
                         .setPositiveButton(tr("Restore","기본값 불러오기"),(dialog,which)->{
                             populate(RelaySettings.DEFAULT);
+                            if(name!=null){name.setText(savedName);pass.setText("");}
                             show(tr("Defaults loaded. Tap Save to apply.","기본값을 불러왔어요. 적용하려면 저장을 누르세요."));
                         }).show());
         content.setFocusableInTouchMode(true);
         content.requestFocus();
         populate(RelaySettings.load(this));
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        String status=tr("Check battery settings","배터리 설정에서 확인하세요");
+        try{
+            PowerManager power=getSystemService(PowerManager.class);
+            if(power!=null)status=power.isIgnoringBatteryOptimizations(getPackageName())?
+                    tr("Battery optimization exemption active","배터리 최적화 제외됨"):
+                    tr("Battery optimization may apply","배터리 최적화 적용 가능");
+        }catch(SecurityException ignored){}
+        batteryStatus.setText(status);
+    }
+
+    private void batterySettings(){
+        try{
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }catch(ActivityNotFoundException | SecurityException missing){
+            try{
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+getPackageName())));
+            }catch(ActivityNotFoundException | SecurityException unavailable){
+                show(tr("Open Settings → Apps → zRelay → Battery.","설정 → 애플리케이션 → zRelay → 배터리를 여세요."));
+            }
+        }
     }
 
     private LinearLayout card(String title){
@@ -172,10 +240,8 @@ public final class SettingsActivity extends RelayScreen {
         budget.setText(String.valueOf(s.budgetMB));
         idle.setText(String.valueOf(s.idleMinutes));
         stop.setText(String.valueOf(s.stopMinutes));
-        if(name!=null){
-            name.setText(s.ssid);
-            pass.setText(s.passphrase);
-        }
+        keepAwake.setChecked(s.keepAwake);
+        randomWifi.setChecked(s.randomWifi);
         adjusting=false;
     }
 
@@ -217,23 +283,37 @@ public final class SettingsActivity extends RelayScreen {
         if(duration<0)return;
         String ssid=name==null?"":name.getText().toString();
         String password=pass==null?"":pass.getText().toString();
+        if(randomWifi.isChecked()){ssid="";password="";}
+        if(password.isEmpty()&&ssid.equals(savedName))ssid="";
         if(!RelaySettings.validWifi(ssid,password)){
             if(ssid.trim().isEmpty()||!ssid.matches("[ -~]{1,32}"))
-                fail(name,tr("Use 1–32 printable ASCII characters for the name or clear both fields.","이름은 영문·숫자·기호 1~32자로 입력하거나 이름과 암호를 모두 비우세요."));
-            else fail(pass,tr("Use 8–63 printable ASCII characters for the password or clear both fields.","암호는 영문·숫자·기호 8~63자로 입력하거나 이름과 암호를 모두 비우세요."));
+                fail(name,tr("Use 1–32 printable ASCII characters for the Wi-Fi name.","이름은 영문·숫자·기호 1~32자로 입력하세요."));
+            else fail(pass,tr("Enter 8–63 printable ASCII characters when setting a new name or password.","이름이나 암호를 변경하면 암호를 영문·숫자·기호 8~63자로 지정하세요."));
             return;
         }
         if(!http.isChecked()&&!https.isChecked()){show(tr("Keep HTTP or HTTPS enabled.","HTTP와 HTTPS 중 하나 이상을 켜세요."));return;}
         RelaySettings draft=new RelaySettings(p,timeout,duration,cap,discovery.isChecked(),
-                page.isChecked(),http.isChecked(),https.isChecked(),language.getCheckedRadioButtonId()==13,ssid,password);
-        try{
-            draft.save(this);
-            korean=draft.korean;
-            show(RelayService.running==null?tr("Settings saved.","설정을 저장했어요."):
-                    tr("Connection changes apply next session.","연결 설정은 다음에 Wi-Fi를 열 때 적용됩니다."));
-            finish();
-        }catch(GeneralSecurityException | IOException | RuntimeException e){
-            show(tr("Could not save. Try clearing both Wi-Fi fields and save again.","설정을 저장하지 못했어요. Wi-Fi 이름과 암호를 비워서 다시 시도하세요."));
-        }
+                page.isChecked(),http.isChecked(),https.isChecked(),language.getCheckedRadioButtonId()==13,keepAwake.isChecked(),randomWifi.isChecked(),ssid,password);
+        saveButton.setEnabled(false);
+        cancelButton.setEnabled(false);
+        new Thread(()->{
+            try{
+                draft.save(getApplicationContext());
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    korean=draft.korean;
+                    show(RelayService.running==null?tr("Settings saved.","설정을 저장했어요."):
+                            tr("Connection changes apply next session.","연결 설정은 다음에 Wi-Fi를 열 때 적용됩니다."));
+                    finish();
+                });
+            }catch(GeneralSecurityException | IOException | RuntimeException e){
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    saveButton.setEnabled(true);
+                    cancelButton.setEnabled(true);
+                    show(tr("Could not save settings. Unlock the phone and retry.","설정을 저장하지 못했어요. 휴대전화 잠금을 풀고 다시 시도하세요."));
+                });
+            }
+        },"zRelay-settings").start();
     }
 }

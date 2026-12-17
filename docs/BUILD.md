@@ -13,7 +13,7 @@ bash scripts/desktop.sh
 (cd out && sha256sum -c zRelay*.sha256)
 ```
 
-The APK targets Android 11 and up. Android 17 APIs are compiled with 37.0 and guarded at runtime. The target SDK remains 35. Tests run before packaging. The APK contains both manifesto files as local assets. The desktop script verifies Java-to-Go discovery, tests and vets the helper and zips three native builds with the license and setup guide.
+The APK targets Android 11 and up. Compile with SDK 37.0. Wi-Fi Direct is optional on the device. The temporary hotspot uses Android’s local-only hotspot API. The target SDK remains 35. Tests run before packaging. The APK contains both manifesto files as local assets. The desktop script verifies Java-to-Go discovery, tests and vets the helper and zips three native builds with the license and setup guide.
 
 ## Automation
 

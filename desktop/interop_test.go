@@ -3,7 +3,9 @@
 package main
 
 import (
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -28,6 +30,13 @@ func TestJavaDiscoveryProof(t *testing.T) {
 	}
 	if len(code) != 12 || parseCode(code) != a.pin[:12] || code != a.pin[:12] {
 		t.Fatal("desktop pin does not match the phone's displayed code")
+	}
+	checkHTTP := func(body string) bool {
+		res := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain; charset=utf-8"}}, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}
+		return verifyHTTPReply(a, sampleNetwork(), sessionID, res)
+	}
+	if !checkHTTP(second) || checkHTTP(first) || checkHTTP(restarted) {
+		t.Fatal("JVM HTTP proof failed or accepted a stale session")
 	}
 	if _, ok = parse(first, sessionID); ok {
 		t.Fatal("replayed proof accepted for a different nonce")

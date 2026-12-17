@@ -143,7 +143,7 @@ func TestSessionLifecycle(t *testing.T) {
 	cleaned := 0
 	now := time.Now()
 	c := connection{p, now, func() error { cleaned++; return nil }}
-	if !c.refresh(observation{p, now.Add(time.Second)}) || c.expired(now.Add(missingTimeout)) || !c.expired(now.Add(missingTimeout+time.Second)) {
+	if !c.refresh(observation{p, now.Add(time.Second)}) || c.expired(now.Add(missingTimeout), false) || !c.expired(now.Add(missingTimeout+time.Second), false) {
 		t.Fatal("duplicate or loss grace")
 	}
 	q := p
@@ -161,7 +161,7 @@ func TestSessionLifecycle(t *testing.T) {
 	if c.refresh(observation{q, now}) {
 		t.Fatal("trusted short prefix only")
 	}
-	if c.stop() != nil || c.stop() != nil || cleaned != 1 || c.expired(now.Add(time.Hour)) {
+	if c.stop() != nil || c.stop() != nil || cleaned != 1 || c.expired(now.Add(time.Hour), false) {
 		t.Fatal("cleanup exactly once")
 	}
 }
@@ -221,7 +221,8 @@ func TestWatchPairAndExit(t *testing.T) {
 		return func() error { stops++; return nil }, nil
 	}
 	done := make(chan error, 1)
-	go func() { done <- watch(ctx, false, path, "", in, replies, ticks, connect) }()
+	m := &monitor{links: func() linkTable { return linkTable{p.link: sampleNetwork()} }}
+	go func() { done <- m.watch(ctx, false, path, "", in, replies, ticks, connect) }()
 	input := func(line string) {
 		select {
 		case in <- line:

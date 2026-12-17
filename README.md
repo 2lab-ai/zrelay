@@ -4,24 +4,34 @@
 
 Your Android phone hosts a private Wi-Fi network. A small helper recognizes the phone and opens an approval page in a separate Chrome or Edge window. Only that window uses the proxy by default. Your everyday browser and its network settings stay as you left them.
 
-[**Download the preview**](https://github.com/2lab-ai/zrelay/releases) · [Setup / 한국어 안내](docs/CONNECT.md) · [Manifesto](MANIFESTO.md) · [사용자 권리 선언](MANIFESTO.ko.md) · [MIT](LICENSE)
+[**Download the private preview**](https://github.com/2lab-ai/zrelay/releases) · [Setup / 한국어 안내](docs/CONNECT.md) · [Manifesto](MANIFESTO.md) · [사용자 권리 선언](MANIFESTO.ko.md) · [MIT](LICENSE)
 
 [![Build Android and desktop](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml/badge.svg?branch=main)](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml)
 
 ## Get connected
 
-1. Install the Android APK and extract zRelay Connect on each laptop. Choose macOS arm64 for Apple silicon, macOS amd64 for Intel or Windows amd64 for x64. Save open work before switching away from the built-in hotspot. Preview signatures and update limits are explained in [Build](docs/BUILD.md).
-2. Turn on mobile data, turn off the system hotspot and tap **Start Wi-Fi**. On Android 11 or 12 grant precise location access and enable location services. On newer devices allow Nearby devices.
-3. Run Connect and join the Wi-Fi shown by zRelay. Stay connected even if the network says “No internet”. Type the phone’s 12-character code in Connect once. No URL to type or proxy menu to navigate.
-4. Match the IP on the automatically opened page and tap **Approve** on the phone. The page updates on its own. Use that window for web traffic.
-5. Save your work before stopping. The helper closes its temporary browser window and deletes the temporary profile when it exits or loses phone replies for about 12 seconds.
+1. Before switching networks, sign in to GitHub with access to this private repository. Download the APK and the matching Connect helper for each laptop. Choose macOS arm64 for Apple silicon, macOS amd64 for Intel or Windows amd64 for x64. See [upgrading from an earlier preview](docs/CONNECT.md#upgrading-a-preview) if the APK signature changed.
+2. On Android 11 or later, turn on mobile data, Wi-Fi and Location. Turn off the built-in hotspot and tap **Start Wi-Fi** in zRelay. Grant precise location on Android 11–12 or Nearby devices on Android 13+.
+3. Run Connect. Join the displayed network from the laptop’s regular Wi-Fi menu. Tap **Show** on the phone for the password. Keep the connection even if it says “No internet”. Enter the phone’s separate 12-character pairing code in Connect once.
+4. Match the IP on the page that opens automatically and tap **Allow** on the phone. Browse in that window. Approve each laptop again when you start a new sharing session.
+5. **Save your work before disconnecting.** Connect closes its temporary window and removes the temporary profile on exit, loss of the local link or sustained loss of phone replies. See [connection recovery](docs/CONNECT.md#screen-lock-and-recovery).
 
-For Korean choose **Settings → Language → 한국어 → Save** on the phone. On the laptop, run Connect with `-lang ko`. Without Connect, use the displayed local URL and PAC file or manual proxy settings. The phone cannot launch software on an unmanaged laptop by itself.
+For Korean choose **Settings → Language → 한국어 → Save** on the phone and run Connect with `-lang ko`. Without Connect, use the displayed local URL and PAC file or manual proxy settings. The phone cannot launch software on an unmanaged laptop by itself.
+
+<p>
+  <img src="docs/start.png" alt="Start Wi-Fi on the phone" width="28%">
+  <img src="docs/active.png" alt="Temporary hotspot example with its password hidden" width="28%">
+  <img src="docs/settings.png" alt="Language and automatic setup options" width="28%">
+</p>
+
+*Preview screens. The middle example uses the optional temporary hotspot. The default saved network starts with `DIRECT-`.*
 
 ## What you control
 
 - Approve or revoke each IP independently. **No app-imposed device quota.** Android, Wi-Fi hardware and connection resources determine capacity. An IP can be reassigned. Only share the password with people you trust.
-- Change the proxy port, HTTP and HTTPS availability, discovery, page opening, idle expiry, stop timer and optional session budget. Android 17 or later can request a custom network name and password. Older systems generate them. Changes to connection settings apply to the next Wi-Fi session.
+- **Keep the same Wi-Fi password.** On phones with Wi-Fi Direct, zRelay generates a network name and a password once per installation. The password is encrypted on the phone. Change it in **Settings → Private Wi-Fi**. Only the optional temporary Android hotspot requests fresh credentials each session.
+- **Share with the screen off.** The default **Keep sharing when locked** setting uses extra battery during sharing. Android can still restrict background traffic. The app links to battery settings so you can choose whether to allow unrestricted use.
+- Set the proxy port, HTTP and HTTPS availability, discovery, page opening, idle expiry, stop timer and session budget. Connection changes apply the next time you start sharing.
 - With no budget specified there is no byte cap. Set a session allowance to pause web traffic across all clients while keeping the approval page available. Add 1 GB on the phone to resume. Allowance is reserved before writes, so failed writes can consume part of it. These are local estimates. Carrier billing and conditions still apply.
 - No cloud account, root, custom certificate or permanent background installation. Pairing authenticates discovery replies with a pinned public key. Browsing still relies on Wi-Fi security and HTTPS. The phone grants access by session IP. It does not keep a browsing history.
 

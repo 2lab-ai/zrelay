@@ -42,6 +42,11 @@ public final class LocalProxy implements Closeable {
         Socket connect(String host, int port) throws IOException;
     }
 
+    /** Optional local liveness proof, shared with the UDP discovery responder. */
+    public interface DiscoveryResponder {
+        byte[] reply(byte[] request) throws Exception;
+    }
+
     private static final int MAX_SESSIONS = 48;
     private static final int MAX_HEADER = 32768;
     private static final int HEADER_SECONDS = 15;
@@ -51,6 +56,7 @@ public final class LocalProxy implements Closeable {
     private static final Pattern TARGET = Pattern.compile("[!-~]+");
     private static final Pattern LENGTH = Pattern.compile("[0-9]{1,19}");
     private static final Pattern METHODS = Pattern.compile("GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS");
+    private static final Pattern DISCOVERY_PATH = Pattern.compile("/discover/[0-9a-f]{32}");
     private static final byte[] ESTABLISHED = latin("HTTP/1.1 200 Connection Established\r\n\r\n");
 
     private final Gate gate;
@@ -58,6 +64,7 @@ public final class LocalProxy implements Closeable {
     private final ServerSocket server;
     private final String localAuthority;
     private final RelayPage page;
+    private volatile DiscoveryResponder discovery;
     private final boolean http, https, korean;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor workers = pool("zRelay-client");
@@ -118,6 +125,8 @@ public final class LocalProxy implements Closeable {
 
     public int port() { return server.getLocalPort(); }
 
+    public void setDiscoveryResponder(DiscoveryResponder responder) { discovery = responder; }
+
     private void accept() {
         try {
             while (!server.isClosed()) {
@@ -141,6 +150,7 @@ public final class LocalProxy implements Closeable {
     }
 
     @Override public void close() {
+        discovery = null;
         quietly(server);
         for (Session s : sessions) s.close();
         workers.shutdownNow();
@@ -269,6 +279,24 @@ public final class LocalProxy implements Closeable {
         }
 
         private void serveLocal(Request req) {
+            // Only direct origin-form GETs with an exact Host may reach the signer.
+            // Liveness probes do not register, approve or refresh a client.
+            DiscoveryResponder responder = discovery;
+            if (responder != null && req.originGet && DISCOVERY_PATH.matcher(req.localPath).matches()) {
+                byte[] proof;
+                try {
+                    String nonce = req.localPath.substring("/discover/".length());
+                    proof = responder.reply(("ZR1 " + nonce).getBytes(StandardCharsets.US_ASCII));
+                } catch (Exception unavailable) {
+                    proof = null;
+                }
+                if (proof == null || responder != discovery) {
+                    send("503 Service Unavailable", "text/plain; charset=us-ascii", "zRelay", false);
+                } else {
+                    sendBytes("200 OK", "text/plain; charset=us-ascii", proof, false);
+                }
+                return;
+            }
             switch (req.localPath) {
                 case "/proxy.pac":
                     send("200 OK", "application/x-ns-proxy-autoconfig", page.pac(), req.head);
@@ -286,9 +314,12 @@ public final class LocalProxy implements Closeable {
         }
 
         private void send(String status, String type, String body, boolean head) {
+            sendBytes(status, type, body.getBytes(StandardCharsets.UTF_8), head);
+        }
+
+        private void sendBytes(String status, String type, byte[] content, boolean head) {
             if (committed || client.isClosed()) return;
             committed = true;
-            byte[] content = body.getBytes(StandardCharsets.UTF_8);
             try {
                 OutputStream out = client.getOutputStream();
                 out.write(latin("HTTP/1.1 " + status + "\r\nConnection: close\r\nCache-Control: no-store\r\n"
@@ -307,7 +338,7 @@ public final class LocalProxy implements Closeable {
     }
 
     private static final class Request {
-        boolean head, tunnel;
+        boolean head, tunnel, originGet;
         String host, localPath;
         byte[] header;
         long length;
@@ -395,6 +426,7 @@ public final class LocalProxy implements Closeable {
             req.head = "HEAD".equals(line[0]);
             if ((!req.head && !"GET".equals(line[0])) || req.length != 0) throw new BadRequest();
             String target = line[1], base = "http://" + localAuthority;
+            req.originGet = !req.head && target.startsWith("/");
             if (target.startsWith(base + "/")) target = target.substring(base.length());
             if (!target.startsWith("/") || target.startsWith("//")) throw new BadRequest();
             req.localPath = target;

@@ -53,6 +53,10 @@ final class Discovery implements Closeable {
         if(now!=second){second=now;replies=0;}
         return ++replies<=48;
     }
+    byte[] respond(byte[] request) throws GeneralSecurityException {
+        if(closed.get()||!DiscoveryProof.valid(request,request.length)||!permit())return null;
+        return identity.reply(request,request.length);
+    }
     private void listen(DatagramSocket socket){
         Thread thread=new Thread(()->{
             byte[] buf=new byte[64];

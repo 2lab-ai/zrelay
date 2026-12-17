@@ -1,0 +1,150 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	proofDelay     = 6 * time.Second
+	missingTimeout = 90 * time.Second
+	systemTimeout  = 12 * time.Second
+)
+
+// The link is observed locally, never read from the signed packet, persisted or sent.
+// The adapter's address can change when moving between Wi-Fi networks, even
+// where both use the same private IPv4 range.
+type linkID struct {
+	index   int
+	device  string
+	address string
+	prefix  int
+}
+
+type linkTable map[linkID]*net.IPNet
+
+func (links linkTable) contains(p phone) bool {
+	ip := net.ParseIP(p.host)
+	n, ok := links[p.link]
+	if !ok || !peerOn(n, ip) {
+		return false
+	}
+	for _, local := range links {
+		if local.IP.Equal(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+// The watcher is the sole writer. Discovery may read an immutable snapshot
+// only after successful pinning and activation, and never across a link change.
+type monitor struct {
+	current atomic.Pointer[observation]
+	links   func() linkTable
+}
+
+func (m *monitor) paired(all linkTable, manual net.IP) *observation {
+	peer := m.current.Load()
+	if peer == nil || !all.contains(peer.phone) || (manual != nil && !manual.Equal(net.ParseIP(peer.host))) {
+		return nil
+	}
+	return peer
+}
+
+// Some monotonic clocks stop while the laptop sleeps. A proof queued
+// before sleep must not be treated as a new challenge after resume.
+func elapsed(now, since time.Time, duration time.Duration) bool {
+	return now.Sub(since) >= duration || now.Round(0).Sub(since.Round(0)) >= duration
+}
+
+func (o observation) needsProof(now time.Time) bool { return elapsed(now, o.at, proofDelay) }
+
+func (m *monitor) update(c *connection) {
+	if c.close == nil {
+		m.current.Store(nil)
+		return
+	}
+	m.current.Store(&observation{c.phone, c.last})
+}
+
+func challengeNonce() (string, error) {
+	var r [16]byte
+	if _, err := rand.Read(r[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(r[:]), nil
+}
+
+func localTransport(ip net.IP) *http.Transport {
+	tr := &http.Transport{DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 8192}
+	if ip != nil {
+		d := &net.Dialer{LocalAddr: &net.TCPAddr{IP: ip}}
+		tr.DialContext = func(ctx context.Context, _, addr string) (net.Conn, error) { return d.DialContext(ctx, "tcp4", addr) }
+	}
+	return tr
+}
+
+func verifyHTTPReply(p phone, local *net.IPNet, nonce string, res *http.Response) bool {
+	if res.StatusCode != http.StatusOK || res.ContentLength > 512 {
+		return false
+	}
+	media, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if err != nil || media != "text/plain" {
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, 513))
+	if err != nil || len(body) > 512 {
+		return false
+	}
+	verified, ok := verifyStatement(string(body), net.ParseIP(p.host), local, nonce)
+	return ok && p.sameSession(verified)
+}
+
+// No redirects, cookies, environment proxy or third-party endpoint. An HTTP
+// proof can refresh an active session, never pair, register, or start one.
+func (m *monitor) prove(ctx context.Context, active observation, replies chan<- observation) {
+	p := active.phone
+	links := m.links()
+	if !active.needsProof(time.Now()) || !links.contains(p) || !m.matches(p) {
+		return
+	}
+	nonce, err := challengeNonce()
+	if err != nil {
+		return
+	}
+	local := links[p.link]
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"discover/"+nonce, nil)
+	if err != nil {
+		return
+	}
+	const timeout = 1500 * time.Millisecond
+	client := http.Client{Timeout: timeout, Transport: localTransport(local.IP),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	started := time.Now()
+	res, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	defer res.Body.Close()
+	if !verifyHTTPReply(p, local, nonce, res) || !m.matches(p) || !m.links().contains(p) || elapsed(time.Now(), started, timeout) {
+		return
+	}
+	p.liveness = true
+	select {
+	case replies <- observation{p, time.Now()}:
+	case <-ctx.Done():
+	}
+}
+
+func (m *monitor) matches(p phone) bool {
+	active := m.current.Load()
+	return active != nil && active.link == p.link && active.sameSession(p)
+}

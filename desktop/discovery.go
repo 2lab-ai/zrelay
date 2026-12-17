@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -28,6 +27,8 @@ type phone struct {
 	host, session, pin string
 	port               int
 	open               bool
+	link               linkID
+	liveness           bool
 }
 
 func (p phone) origin() string { return fmt.Sprintf("http://%s:%d/", p.host, p.port) }
@@ -49,11 +50,17 @@ func hex32(s string) bool {
 // Every dynamic parameter used by the companion is covered by a fresh signature.
 // No remote URLs, host names, browser flags or shell commands are accepted.
 func parseReply(packet string, src *net.UDPAddr, local *net.IPNet, nonce string) (phone, bool) {
-	if len(packet) > 512 || src == nil || src.Port != discoveryPort || !peerOn(local, src.IP) {
+	if src == nil || src.Port != discoveryPort {
+		return phone{}, false
+	}
+	return verifyStatement(packet, src.IP, local, nonce)
+}
+func verifyStatement(packet string, source net.IP, local *net.IPNet, nonce string) (phone, bool) {
+	if len(packet) > 512 || !peerOn(local, source) {
 		return phone{}, false
 	}
 	f := strings.Split(packet, " ")
-	if len(f) != 8 || f[0] != "ZR1" || f[1] != nonce || !hex32(nonce) || f[2] != src.IP.String() ||
+	if len(f) != 8 || f[0] != "ZR1" || f[1] != nonce || !hex32(nonce) || f[2] != source.String() ||
 		!hex32(f[4]) || (f[5] != "0" && f[5] != "1") {
 		return phone{}, false
 	}
@@ -102,8 +109,8 @@ func peerOn(local *net.IPNet, ip net.IP) bool {
 	return bc != nil && !ip.Equal(bc) && !ip.Equal(local.IP.Mask(local.Mask))
 }
 
-func networks() []*net.IPNet {
-	var all []*net.IPNet
+func networks() linkTable {
+	all := make(linkTable)
 	ifs, _ := net.Interfaces()
 	for _, i := range ifs {
 		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagBroadcast == 0 || i.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
@@ -112,7 +119,8 @@ func networks() []*net.IPNet {
 		addrs, _ := i.Addrs()
 		for _, addr := range addrs {
 			if n, ok := addr.(*net.IPNet); ok && broadcast(n) != nil {
-				all = append(all, n)
+				prefix, _ := n.Mask.Size()
+				all[linkID{i.Index, i.HardwareAddr.String(), n.IP.String(), prefix}] = n
 			}
 		}
 	}
@@ -145,25 +153,27 @@ func destinations(n *net.IPNet, gateways []net.IP, host net.IP) []net.IP {
 	return out
 }
 
-func probe(ctx context.Context, local *net.IPNet, targets []net.IP, own []*net.IPNet, replies chan<- observation) {
+func probe(ctx context.Context, link linkID, targets []net.IP, own linkTable, replies chan<- observation) {
 	if len(targets) == 0 {
 		return
 	}
+	local := own[link]
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: local.IP})
 	if err != nil {
 		return
 	}
 	defer conn.Close()
-	if err = conn.SetDeadline(time.Now().Add(1250 * time.Millisecond)); err != nil {
+	const timeout = 1250 * time.Millisecond
+	started := time.Now()
+	if err = conn.SetDeadline(started.Add(timeout)); err != nil {
 		return
 	}
 	outstanding := map[string]net.IP{}
 	for _, dest := range targets {
-		var r [16]byte
-		if _, err = rand.Read(r[:]); err != nil {
+		nonce, err := challengeNonce()
+		if err != nil {
 			return
 		}
-		nonce := hex.EncodeToString(r[:])
 		if _, err = conn.WriteToUDP([]byte("ZR1 "+nonce), &net.UDPAddr{IP: dest, Port: discoveryPort}); err == nil {
 			outstanding[nonce] = dest
 		}
@@ -171,7 +181,7 @@ func probe(ctx context.Context, local *net.IPNet, targets []net.IP, own []*net.I
 	var buffer [513]byte
 	for i := 0; i < 16 && len(outstanding) > 0 && ctx.Err() == nil; i++ {
 		count, src, err := conn.ReadFromUDP(buffer[:])
-		if err != nil {
+		if err != nil || elapsed(time.Now(), started, timeout) {
 			return
 		}
 		if count < 37 || count == len(buffer) {
@@ -193,6 +203,7 @@ func probe(ctx context.Context, local *net.IPNet, targets []net.IP, own []*net.I
 			continue
 		}
 		if p, valid := parseReply(string(buffer[:count]), src, local, nonce); valid {
+			p.link = link
 			select {
 			case replies <- observation{p, time.Now()}:
 			case <-ctx.Done():
@@ -203,34 +214,48 @@ func probe(ctx context.Context, local *net.IPNet, targets []net.IP, own []*net.I
 	}
 }
 
-// Send broadcast immediately, while OS-specific DHCP lookup runs in parallel.
-// Each unicast probe receives its own challenge and bound UDP socket.
-func discover(ctx context.Context, host net.IP, replies chan<- observation) {
+// When paired, prefer direct probes on the original local link. Otherwise
+// broadcast immediately while OS-specific DHCP lookup runs in parallel.
+func (m *monitor) discover(ctx context.Context, host net.IP, replies chan<- observation) {
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		all := networks()
+		all := m.links()
 		var group sync.WaitGroup
-		start := func(n *net.IPNet, targets []net.IP) {
+		start := func(link linkID, targets []net.IP) {
 			if len(targets) == 0 {
 				return
 			}
 			group.Add(1)
 			go func() {
 				defer group.Done()
-				probe(ctx, n, targets, all, replies)
+				probe(ctx, link, targets, all, replies)
 			}()
 		}
-		for _, n := range all {
-			start(n, destinations(n, nil, host))
+		paired := m.paired(all, host)
+		if paired != nil {
+			// Direct challenges continue even if broadcast or DHCP discovery
+			// stops working when the phone screen is locked.
+			start(paired.link, []net.IP{net.ParseIP(paired.host)})
+			if host == nil && paired.needsProof(time.Now()) {
+				start(paired.link, []net.IP{broadcast(all[paired.link])})
+			}
+			if paired.needsProof(time.Now()) {
+				group.Add(1)
+				go func() { defer group.Done(); m.prove(ctx, *paired, replies) }()
+			}
+		} else {
+			for link, n := range all {
+				start(link, destinations(n, nil, host))
+			}
 		}
-		if host == nil && len(all) > 0 {
+		if paired == nil && host == nil && len(all) > 0 {
 			gateways := gatewayCandidates()
 			if ctx.Err() != nil {
 				return
 			}
-			for _, n := range all {
-				start(n, destinations(n, gateways, nil)[1:])
+			for link, n := range all {
+				start(link, destinations(n, gateways, nil)[1:])
 			}
 		}
 		group.Wait()

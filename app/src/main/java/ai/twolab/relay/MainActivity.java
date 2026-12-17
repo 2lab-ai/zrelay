@@ -84,7 +84,7 @@ abstract class RelayScreen extends Activity {
 public final class MainActivity extends RelayScreen {
     final Handler clock=new Handler(Looper.getMainLooper());
     LinearLayout devices,info,summary,fingerprintBox;
-    TextView fingerprint,footer;
+    TextView fingerprint,footer,wifiStatus;
     Button connect,extend;
     ProgressBar usage;
     TextView remaining;
@@ -94,6 +94,7 @@ public final class MainActivity extends RelayScreen {
     RadioGlyph icon;
     String rendered="",lastWifi="";
     boolean showPass=false,requesting=false;
+    final Runnable hidePassword=()->{showPass=false;render();};
     final Map<String,TextView> counters=new LinkedHashMap<>();
     final Runnable refresh=new Runnable(){public void run(){render();clock.postDelayed(this,800);}};
     @Override protected void onCreate(Bundle saved){
@@ -116,7 +117,12 @@ public final class MainActivity extends RelayScreen {
         passrow.addView(left,new LinearLayout.LayoutParams(0,-2,1));
         text(left,tr("Password","암호"),13,FADE,false,0);
         password=text(left,"",17,INK,false,4);password.setTypeface(Typeface.MONOSPACE);
-        reveal=button(passrow,tr("Show","보기"),SOFT,GREEN,v->{showPass=!showPass;render();});
+        reveal=button(passrow,tr("Show","보기"),SOFT,GREEN,v->{
+            showPass=!showPass;clock.removeCallbacks(hidePassword);
+            if(showPass)clock.postDelayed(hidePassword,20000);
+            render();
+        });
+        wifiStatus=text(info,"",12,FADE,false,6);
         fingerprintBox=row(info,true,10);
         text(fingerprintBox,tr("Pairing code for the first connection","첫 연결 시 노트북에 입력할 코드"),13,FADE,false,0);
         fingerprint=text(fingerprintBox,"",20,GREEN,true,4);
@@ -221,7 +227,7 @@ public final class MainActivity extends RelayScreen {
         }
         clock.removeCallbacks(refresh);refresh.run();
     }
-    @Override protected void onPause(){clock.removeCallbacks(refresh);showPass=false;password.setText("••••••••");super.onPause();}
+    @Override protected void onPause(){clock.removeCallbacks(refresh);clock.removeCallbacks(hidePassword);showPass=false;password.setText("••••••••");super.onPause();}
     static String size(long x){
         if(x<1000)return x+" B";
         String[] units={"kB","MB","GB","TB"};int i=0;double v=x/1000d;
@@ -234,6 +240,7 @@ public final class MainActivity extends RelayScreen {
         boolean on=r!=null, ready=on&&!r.address.isEmpty(), failed=!on&&!RelayService.lastError.isEmpty();
         if(!ready||!lastWifi.equals(r.ssid))showPass=false;
         lastWifi=ready?r.ssid:"";
+        if(!showPass)set(password,"••••••••");
         if (showPass&&(getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)==0) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else if (!showPass&&(getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         error.setVisibility(failed?View.VISIBLE:View.GONE);set(error,RelayService.lastError);
@@ -243,6 +250,8 @@ public final class MainActivity extends RelayScreen {
         set(status,paused?tr("●  Paused","●  중계 일시정지"):on?(ready?tr("●  Sharing","●  공유 중"):tr("◌  Starting","◌  준비 중")):tr("○  Off","○  꺼짐"));
         set(headline,paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):tr("Connect your laptop","내 노트북에 연결하기"));
         RelaySettings o=current();
+        set(wifiStatus,o.randomWifi?tr("Temporary credentials for this session","이번 공유에만 쓰는 임시 이름과 암호"):
+                tr("Saved name and password · reused next time","저장된 이름과 암호 · 다음 공유에도 유지"));
         boolean helper=ready?r.discoveryReady&&o.discovery:o.discovery;
         String connectionMode=helper?tr("Auto setup","자동 설정"):tr("Manual setup","수동 설정");
         set(subline,paused?tr("Add 1 GB below to resume sharing.","아래에서 1 GB를 추가하면 다시 연결할 수 있어요."):
@@ -254,19 +263,22 @@ public final class MainActivity extends RelayScreen {
         info.setVisibility(ready?View.VISIBLE:View.GONE);summary.setVisibility(ready?View.VISIBLE:View.GONE);
         fingerprintBox.setVisibility(ready&&helper?View.VISIBLE:View.GONE);
         set(fingerprint,ready&&helper&&r.fingerprint!=null?r.fingerprint:"");
-        set(footer,!korean?
+        String mode=o.randomWifi?tr("Temporary Wi-Fi","임시 Wi-Fi"):tr("Saved Wi-Fi","고정 Wi-Fi");
+        if(o.keepAwake)mode+=tr(" · Keep sharing when locked"," · 잠금 중 공유 유지");
+        set(footer,mode+"\n"+(!korean?
                 "Only approved IPs can connect. Approval expires after "+o.idleMinutes+" min of inactivity. "+
                 (o.stopMinutes==0?"":"Sharing stops after "+o.stopMinutes+" min. ")+
                 "Carrier limits may apply.":
                 "이 Wi-Fi의 IP별로 승인하며 "+o.idleMinutes+"분간 통신이 없으면 승인이 만료됩니다. "+
                 (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
-                "통신사 공유 한도가 적용될 수 있어요.");
+                "통신사 공유 한도가 적용될 수 있어요."));
         connect.setVisibility(o.discovery?View.VISIBLE:View.GONE);
         set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Auto setup unavailable","자동 연결을 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
         String steps;
         if(!korean){
             steps=ready?"1   Join the Wi-Fi shown above. Stay connected even if it says “No internet.”":
-                    "1   Turn on mobile data and turn off your regular hotspot. Other devices will disconnect.";
+                    (o.randomWifi?"1   Turn on mobile data and turn off your regular hotspot. Other devices will disconnect.":
+                    "1   Turn on Wi-Fi and mobile data. Turn off the regular hotspot first. Other devices will disconnect.");
             if(helper){
                 steps+=ready?"\n\n2   Run zRelay Connect on the laptop. Enter the code above the first time.":
                         "\n\n2   Run zRelay Connect from GitHub Releases on your laptop, then join this Wi-Fi.";
@@ -278,7 +290,8 @@ public final class MainActivity extends RelayScreen {
             }
         }else{
             steps=ready?"1   표시된 Wi-Fi에 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요.":
-                    "1   모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.";
+                    (o.randomWifi?"1   모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.":
+                    "1   Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.");
             if(helper){
                 steps+=ready?"\n\n2   노트북에서 zRelay Connect를 실행하고 첫 연결 때 위 코드를 입력하세요.":
                         "\n\n2   노트북에서 GitHub Releases의 zRelay Connect를 먼저 실행한 뒤 이 Wi-Fi에 연결하세요.";
@@ -291,7 +304,7 @@ public final class MainActivity extends RelayScreen {
         }
         set(guide,steps);
         if(!ready){
-            rendered="";counters.clear();devices.removeAllViews();ssid.setText("");password.setText("");endpoint.setText("");return;
+            rendered="";counters.clear();devices.removeAllViews();ssid.setText("");endpoint.setText("");return;
         }
         set(ssid,r.ssid);set(password,showPass?r.pass:"••••••••");set(reveal,showPass?tr("Hide","숨기기"):tr("Show","보기"));
         set(endpoint,"http://"+r.address+":"+o.port+"/");

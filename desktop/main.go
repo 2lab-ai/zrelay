@@ -46,8 +46,6 @@ func msg(en, ko string) string {
 	return en
 }
 
-const missingTimeout = 12 * time.Second
-
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "zRelay ·", err)
@@ -103,7 +101,7 @@ func register(ctx context.Context, p phone) error {
 	}
 	client := http.Client{
 		Timeout:       2 * time.Second,
-		Transport:     &http.Transport{DisableKeepAlives: true, DisableCompression: true},
+		Transport:     localTransport(net.ParseIP(p.link.address)),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	res, err := client.Do(req)
@@ -158,12 +156,19 @@ func (c *connection) stop() error {
 	return closeFn()
 }
 
-func (c *connection) expired(now time.Time) bool {
-	return c.close != nil && now.Sub(c.last) >= missingTimeout
+func (c *connection) expired(now time.Time, system bool) bool {
+	if c.close == nil {
+		return false
+	}
+	timeout := missingTimeout
+	if system {
+		timeout = systemTimeout
+	}
+	return elapsed(now, c.last, timeout)
 }
 
 func (c *connection) refresh(q observation) bool {
-	if c.close == nil || !c.sameSession(q.phone) {
+	if c.close == nil || !c.sameSession(q.phone) || c.link != q.link {
 		return false
 	}
 	if q.at.After(c.last) {
@@ -252,17 +257,19 @@ func run() error {
 		fmt.Println(msg("To pair once, enter the 12-character code shown on the phone and press Enter.", "최초 연결을 위해 휴대전화에 표시된 12자리 연결 코드를 입력한 후 Enter를 누르세요."))
 	}
 	replies := make(chan observation, 16)
-	go discover(ctx, host, replies)
+	m := &monitor{links: networks}
+	go m.discover(ctx, host, replies)
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
-	return watch(ctx, *system, path, pin, input, replies, check.C, activate)
+	return m.watch(ctx, *system, path, pin, input, replies, check.C, activate)
 }
 
-func watch(ctx context.Context, system bool, path, pin string, input <-chan string,
+func (m *monitor) watch(ctx context.Context, system bool, path, pin string, input <-chan string,
 	replies <-chan observation, ticks <-chan time.Time, connect connectFunc) (result error) {
 	var active connection
+	stop := func() error { m.current.Store(nil); return active.stop() }
 	defer func() {
-		if err := active.stop(); err != nil {
+		if err := stop(); err != nil {
 			result = err
 		}
 	}()
@@ -288,7 +295,7 @@ func watch(ctx context.Context, system bool, path, pin string, input <-chan stri
 			case "q":
 				return nil
 			case "r":
-				if err := active.stop(); err != nil {
+				if err := stop(); err != nil {
 					return err
 				}
 				lastTry = time.Time{}
@@ -312,8 +319,8 @@ func watch(ctx context.Context, system bool, path, pin string, input <-chan stri
 				fmt.Println(msg("Check Wi-Fi and automatic connection on the phone. You can also restart with -host and the phone's IP.", "연결이 안 되면 휴대전화의 자동 연결 설정과 노트북 Wi-Fi를 확인하세요. -host 옵션에 휴대전화 IP를 지정해 다시 실행할 수도 있습니다."))
 				hint = true
 			}
-			if active.expired(now) {
-				if err := active.stop(); err != nil {
+			if active.close != nil && (active.expired(now, system) || !m.links().contains(active.phone)) {
+				if err := stop(); err != nil {
 					return err
 				}
 				fmt.Println(msg("Disconnected. Proxy stopped. Reconnecting when the phone returns.", "연결이 끊겨 프록시 사용을 종료했습니다. 다시 연결되면 자동으로 시작합니다."))
@@ -322,7 +329,21 @@ func watch(ctx context.Context, system bool, path, pin string, input <-chan stri
 			if ctx.Err() != nil {
 				return nil
 			}
-			if time.Since(q.at) > 3*time.Second {
+			// A reply can win select against the first tick after resume.
+			// Expire before refresh so an old session cannot be extended.
+			if active.expired(time.Now(), system) {
+				if err := stop(); err != nil {
+					return err
+				}
+			}
+			if elapsed(time.Now(), q.at, 3*time.Second) || !m.links().contains(q.phone) {
+				continue
+			}
+			if q.liveness {
+				// Delayed HTTP proofs can never activate or re-pair a session.
+				if pin != "" && pin == q.pin && active.refresh(q) {
+					m.update(&active)
+				}
 				continue
 			}
 			if pin == "" {
@@ -350,11 +371,21 @@ func watch(ctx context.Context, system bool, path, pin string, input <-chan stri
 				}
 				continue
 			}
-			if active.refresh(q) || failed.sameSession(q.phone) || time.Since(lastTry) < 5*time.Second {
+			if active.refresh(q) {
+				m.update(&active)
 				continue
 			}
-			if err := active.stop(); err != nil {
-				return err
+			if active.close != nil {
+				if err := stop(); err != nil {
+					return err
+				}
+				lastTry = time.Time{}
+			}
+			if failed.sameSession(q.phone) || time.Since(lastTry) < 5*time.Second {
+				continue
+			}
+			if !m.links().contains(q.phone) {
+				continue
 			}
 			lastTry = time.Now()
 			cleanup, err := connect(ctx, q.phone, system)
@@ -374,7 +405,14 @@ func watch(ctx context.Context, system bool, path, pin string, input <-chan stri
 			}
 			hint = true
 			failed = phone{}
-			active = connection{q.phone, time.Now(), cleanup}
+			active = connection{q.phone, q.at, cleanup}
+			if active.expired(time.Now(), system) || !m.links().contains(q.phone) {
+				if err := stop(); err != nil {
+					return err
+				}
+				continue
+			}
+			m.update(&active)
 			fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요."))
 			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())
 			fmt.Println(msg("Press r + Enter to reconnect or q + Enter to quit.", "다시 연결하려면 r + Enter, 종료하려면 q + Enter."))

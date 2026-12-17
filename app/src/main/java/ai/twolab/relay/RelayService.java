@@ -32,6 +32,9 @@ public final class RelayService extends Service {
     private WifiManager wifi;
     private ConnectivityManager cm;
     private WifiManager.LocalOnlyHotspotReservation reservation;
+    private DirectGroup direct;
+    // Only set by the framework callback for our own group. Never guess a Direct subnet.
+    private volatile String groupInterface;
     private NetworkPolicy gate;
     private LocalProxy proxy;
     private int attempts;
@@ -41,6 +44,34 @@ public final class RelayService extends Service {
     private final Set<String> original=new HashSet<>();
     private Endpoint local;
     private long lastCheck;
+    private PowerManager.WakeLock cpu;
+    private static final long LEASE_MILLIS=15*60_000L;
+    // User-started sharing only. The screen stays off. A timeout protects against failed cleanup.
+    private final Runnable keepCpu=new Runnable(){
+        @Override public void run(){
+            if(stopped.get()||!options.keepAwake)return;
+            try{
+                if(cpu==null){
+                    cpu=getSystemService(PowerManager.class).newWakeLock(
+                            PowerManager.PARTIAL_WAKE_LOCK,"zRelay:sharing");
+                    cpu.setReferenceCounted(false);
+                }
+                cpu.acquire(LEASE_MILLIS);
+                ui.postDelayed(this,LEASE_MILLIS*2/3);
+            }catch(RuntimeException ex){
+                finish(tr("Android denied background sharing. Check battery settings or disable Keep sharing when locked.",
+                        "백그라운드 공유를 시작할 수 없어요. 배터리 설정을 확인하거나 잠금 중 공유를 꺼 주세요."));
+            }
+        }
+    };
+    private void releaseCpu(){
+        ui.removeCallbacks(keepCpu);
+        if(cpu!=null){
+            try{if(cpu.isHeld())cpu.release();}catch(RuntimeException ignored){}
+            cpu=null;
+        }
+    }
+
     private final Runnable timeout=()->finish(tr("Wi-Fi timed out. Turn off the system hotspot and try again.","Wi-Fi가 열리지 않았어요. 모바일 핫스팟을 끄고 다시 시도하세요."));
     private final Runnable monitor=new Runnable(){
         public void run(){
@@ -78,7 +109,10 @@ public final class RelayService extends Service {
         Enumeration<NetworkInterface> it=NetworkInterface.getNetworkInterfaces();
         while(it!=null&&it.hasMoreElements()){
             NetworkInterface ni=it.nextElement();String name=ni.getName();
-            if(upstream.contains(name)||!name.matches("(?i)(wlan|swlan|softap|ap|sap|wifi|bridge|br|virt_wifi|oemwifi)[A-Za-z0-9_.-]*"))continue;
+            if(upstream.contains(name))continue;
+            String group=groupInterface;
+            if(group!=null ? !group.equals(name) :
+                    !name.matches("(?i)(wlan|swlan|softap|ap|sap|wifi|bridge|br|virt_wifi|oemwifi)[A-Za-z0-9_.-]*"))continue;
             if(!ni.isUp()||ni.isLoopback())continue;
             for(InterfaceAddress link:ni.getInterfaceAddresses()){
                 InetAddress ip=link.getAddress();int prefix=link.getNetworkPrefixLength();
@@ -102,11 +136,24 @@ public final class RelayService extends Service {
             startForeground(11,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         }catch(RuntimeException e){finish(tr("Could not start sharing. Check app permissions.","공유 서비스를 시작할 수 없어요. 권한을 확인하세요."));return START_NOT_STICKY;}
         if(wifi==null||cm==null){finish(tr("No Wi-Fi service available on this phone.","이 기기에서는 Wi-Fi를 사용할 수 없어요."));return START_NOT_STICKY;}
+        keepCpu.run();
+        if(stopped.get())return START_NOT_STICKY;
         ui.postDelayed(timeout,35000);
         worker.execute(()->{
+            final RelaySettings session;
+            try{session=options.withStableWifi(this);}
+            catch(Exception ex){
+                ui.post(()->finish(tr("Unlock the phone and try again. If the saved password is unreadable, choose Settings → New password → Save.",
+                        "잠금을 풀고 다시 시도하세요. 저장된 암호를 읽을 수 없으면 설정 → 새 암호 → 저장을 선택하세요.")));
+                return;
+            }
             try{
-                for(Endpoint e:interfaces())original.add(e.key());
-                ui.post(this::requestWifi);
+                if(session.randomWifi)for(Endpoint e:interfaces())original.add(e.key());
+                ui.post(()->{
+                    if(stopped.get())return;
+                    options=session;
+                    requestWifi();
+                });
             }catch(Exception ex){ui.post(()->finish(tr("Check the Nearby devices permission and try again.","Wi-Fi 주소 확인 권한이 없어요. 주변 기기 권한을 확인하세요.")));}
         });
         return START_NOT_STICKY;
@@ -124,6 +171,21 @@ public final class RelayService extends Service {
     private void requestWifi(){
         if(stopped.get())return;
         try{
+            if(!options.randomWifi){
+                direct=new DirectGroup(this,new DirectGroup.Listener(){
+                    @Override public void ready(String name,String iface){
+                        if(stopped.get())return;
+                        groupInterface=iface;
+                        ssid=name;
+                        pass=options.passphrase;
+                        message=tr("Checking Wi-Fi address","Wi-Fi 주소 확인 중");
+                        locate();
+                    }
+                    @Override public void failed(String en,String ko){finish(tr(en,ko));}
+                });
+                direct.start(WifiProfile.directName(options.ssid),options.passphrase);
+                return;
+            }
             WifiManager.LocalOnlyHotspotCallback callback=new WifiManager.LocalOnlyHotspotCallback(){
                 @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation r){
                     if(stopped.get()){r.close();return;}
@@ -143,21 +205,9 @@ public final class RelayService extends Service {
                     else finish(tr("Wi-Fi failed ("+code+"). Check app permissions and turn off the system hotspot.","Wi-Fi 생성 실패 ("+code+"). 기본 모바일 핫스팟과 기기 권한을 확인하세요."));
                 }
             };
-            if(Build.VERSION.SDK_INT>=37&&!options.ssid.isEmpty()){
-                CustomNetwork.start(wifi,options,callback,getMainExecutor());
-            }else wifi.startLocalOnlyHotspot(callback,ui);
+            wifi.startLocalOnlyHotspot(callback,ui);
         }catch(SecurityException ex){finish(tr("Grant Nearby devices permission. On Android 11 or 12, enable precise location and location services.","주변 기기 권한을 허용하세요. Android 11·12에서는 위치 서비스도 켜야 합니다."));}
         catch(RuntimeException ex){finish(tr("Stop other hotspots or reset your custom Wi-Fi settings, then retry.","다른 핫스팟을 닫고 다시 시도하세요."));}
-    }
-    private static final class CustomNetwork {
-        static void start(WifiManager manager,RelaySettings settings,
-                WifiManager.LocalOnlyHotspotCallback callback,Executor executor) {
-            SoftApConfiguration config=new SoftApConfiguration.Builder()
-                    .setWifiSsid(WifiSsid.fromBytes(settings.ssid.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
-                    .setPassphrase(settings.passphrase,SoftApConfiguration.SECURITY_TYPE_WPA2_PSK)
-                    .build();
-            manager.startLocalOnlyHotspotWithConfiguration(config,executor,callback);
-        }
     }
     private void locate(){
         if(stopped.get())return;
@@ -168,7 +218,7 @@ public final class RelayService extends Service {
                 if(fresh.size()!=1){
                     ui.post(()->{
                         if(stopped.get())return;
-                        if(++attempts>=18)finish(tr("Cannot identify the private IP. Disconnect Wi-Fi and use mobile data, then retry.","전용 Wi-Fi의 주소를 특정할 수 없어요. 기존 Wi-Fi를 끄고 모바일 데이터만 켠 뒤 다시 시도하세요."));
+                        if(++attempts>=18)finish(tr("Cannot identify the private IP. Disconnect from other networks, leave Wi-Fi on and retry.","전용 Wi-Fi의 주소를 특정할 수 없어요. Wi-Fi는 켜 두고 다른 네트워크 연결을 해제한 뒤 다시 시도하세요."));
                         else ui.postDelayed(this::locate,550);
                     });
                     return;
@@ -199,7 +249,9 @@ public final class RelayService extends Service {
             Discovery live=new Discovery(ep.ip,ep.prefix,policy,options);
             ui.post(()->{
                 if(stopped.get()){live.close();return;}
-                discovery=live;fingerprint=live.code;discoveryReady=true;
+                discovery=live;fingerprint=live.code;
+                proxy.setDiscoveryResponder(live::respond);
+                discoveryReady=true;
             });
         }catch(Exception ignored){ /* The explicit proxy and PAC still work. */ }
     }
@@ -238,12 +290,14 @@ public final class RelayService extends Service {
     }
     void finish(String reason){
         if(!stopped.compareAndSet(false,true))return;
+        releaseCpu();
         lastError=reason;
         if(running==this)running=null;
         ui.removeCallbacks(timeout);ui.removeCallbacks(monitor);ui.removeCallbacks(deadline);
         if(discovery!=null)discovery.close();
         if(gate!=null)gate.close();
         if(proxy!=null)proxy.close();
+        if(direct!=null)direct.close();
         if(reservation!=null)try{reservation.close();}catch(RuntimeException ignored){}
         worker.shutdownNow();
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
