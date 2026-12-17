@@ -42,7 +42,10 @@ public final class RelayBench {
     }
 
     private void serve(ServerSocket origin) throws IOException {
-        try (Socket s = origin.accept()) {
+        // Match the app listener: one timed accept at a time. Payloads still run concurrently.
+        Socket accepted;
+        synchronized (origin) { accepted = origin.accept(); }
+        try (Socket s = accepted) {
             s.setSoTimeout(10000);
             if (s.getInputStream().read() != 42) throw new IOException("Bad trigger");
             OutputStream out = s.getOutputStream();
@@ -114,9 +117,10 @@ public final class RelayBench {
         return (x[x.length / 2] + x[(x.length - 1) / 2]) / 2;
     }
 
-    private void run(int rounds) throws Exception {
+    private void run(int rounds, LocalProxy.Kernel kernel) throws Exception {
         AtomicLong up = new AtomicLong(), down = new AtomicLong();
         LocalProxy.Gate gate = new LocalProxy.Gate() {
+            public boolean unmetered() { return true; }
             public boolean local(String ip) { return "127.0.0.1".equals(ip); }
             public LocalProxy.State status(String ip, boolean register) { return LocalProxy.State.APPROVED; }
             public boolean allowed(String ip) { return local(ip); }
@@ -129,7 +133,7 @@ public final class RelayBench {
              LocalProxy proxy = new LocalProxy(loop, 0, gate, (host, port) -> {
                  if (!"bench.invalid".equals(host) || port != 443) throw new IOException("Unknown target");
                  return new Socket(loop, origin.getLocalPort());
-             })) {
+             }, true, true, false, LocalProxy.DEFAULT_SESSIONS, kernel)) {
             origin.setSoTimeout(10000);
             System.out.printf("Loopback only, approved test gate, %d MiB/stream, %d warmups, %d rounds.%n",
                     mib, WARMUP, rounds);
@@ -139,6 +143,11 @@ public final class RelayBench {
             long transfers = (long) (WARMUP + rounds) * 3;
             if (up.get() != transfers || down.get() != transfers * mib * MIB)
                 throw new AssertionError("Tunnel byte accounting failed");
+            if (kernel != null) {
+                System.out.printf(Locale.ROOT, "Kernel bytes %d, fallbacks %d%n", proxy.kernelBytes(), proxy.fallbacks());
+                if (proxy.kernelBytes() == 0 || proxy.fallbacks() != 0)
+                    throw new AssertionError("Expected native transfer, not Java fallback");
+            }
             System.out.println("PASS: every payload length and CRC32, total tunnel byte counts.");
         } finally {
             workers.shutdownNow();
@@ -148,8 +157,15 @@ public final class RelayBench {
     public static void main(String[] args) throws Exception {
         int size = args.length > 0 ? Integer.parseInt(args[0]) : 64;
         int rounds = args.length > 1 ? Integer.parseInt(args[1]) : 9;
-        if (size < 1 || size > 1024 || rounds < 1 || rounds > 1000 || args.length > 2)
+        boolean splice = args.length == 3 && args[2].equals("splice");
+        if (size < 1 || size > 1024 || rounds < 1 || rounds > 1000 || (args.length > 2 && !splice))
             throw new IllegalArgumentException("Usage: scripts/bench.sh [MiB 1..1024] [rounds 1..1000]");
-        new RelayBench(size).run(rounds);
+        LocalProxy.Kernel kernel = null;
+        if (splice) {
+            kernel = (LocalProxy.Kernel)Class.forName("ai.twolab.relay.KernelRelay")
+                    .getDeclaredMethod("available").invoke(null);
+            if (kernel == null) throw new AssertionError("Kernel relay unavailable");
+        }
+        new RelayBench(size).run(rounds, kernel);
     }
 }

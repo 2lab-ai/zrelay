@@ -6,7 +6,7 @@
   <a href="#다운로드">다운로드</a> · <a href="docs/CONNECT.md#한국어">연결 가이드</a> · <a href="MANIFESTO.ko.md">선언문</a> · <a href="docs/BUILD.md">빌드</a>
 </p>
 <p align="center">
-  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.6"><img alt="프리뷰 6" src="docs/preview.svg"></a>
+  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.7"><img alt="프리뷰 7" src="docs/preview.svg"></a>
   <a href="LICENSE"><img alt="MIT 라이선스" src="docs/mit.svg"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 ## 다운로드
 
-Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프리뷰 6](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.6)을 받으려면 비공개 저장소 접근 권한이 필요합니다. 앱은 회원가입 없이 쓸 수 있습니다.
+Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프리뷰 7](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.7)을 받으려면 비공개 저장소 접근 권한이 필요합니다. 앱은 회원가입 없이 쓸 수 있습니다.
 
 | 기기 | 다운로드 |
 |---|---|
@@ -34,7 +34,7 @@ Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프�
 | Intel Mac | [Connect · macOS amd64][intel] |
 | Windows x64 | [Connect · Windows amd64][win] |
 
-프리뷰 4·5는 기존 앱 위에 설치하면 설정과 페어링이 유지됩니다. 프리뷰 1~3은 [한 번 재설치](docs/CONNECT.md#이전-버전에서-업데이트)해야 합니다. APK는 서명돼 있습니다. 노트북용 프리뷰에는 Apple 공증과 Windows 게시자 서명이 없습니다. [다운로드 검증 방법](docs/BUILD.md#signing)
+프리뷰 4~6은 기존 앱 위에 설치하면 설정과 페어링이 유지됩니다. 프리뷰 1~3은 [한 번 재설치](docs/CONNECT.md#이전-버전에서-업데이트)해야 합니다. APK는 서명돼 있습니다. 노트북용 프리뷰에는 Apple 공증과 Windows 게시자 서명이 없습니다. [다운로드 검증 방법](docs/BUILD.md#signing)
 
 ## 첫 연결
 
@@ -61,6 +61,10 @@ Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프�
 - **노트북 여러 대**를 IP별로 승인하고 사용량을 보거나 한 대만 차단할 수 있습니다. 앱에 기기 수 제한은 없으며 실제 연결 대수는 Android와 Wi-Fi 하드웨어에 따라 달라집니다. IP가 재할당될 수 있으니 신뢰하는 사람에게만 암호를 알려 주세요.
 - **화면 잠금 중 공유**는 기본으로 켜져 있고 배터리를 더 씁니다. 자동 종료 시간과 데이터 한도를 설정할 수 있습니다. 앱은 프록시가 주고받은 데이터를 합산하므로 통신사 집계와 다를 수 있습니다.
 
+## 대용량 전송
+
+각 방향에서 32 KiB를 넘기면 지원되는 연결은 커널 파이프로 전송합니다. 공유 화면의 **커널 중계**에 이 방식으로 보낸 양이 표시됩니다. **설정 → 프록시 → 이 휴대폰에서 속도 비교**로 [두 방식을 비교](docs/PERFORMANCE.md#preview-7)할 수 있습니다. 모바일 데이터는 쓰지 않습니다. 일반 방식이 빠르면 커널 중계를 끄고 저장하세요. 세션 데이터 한도를 설정한 경우에는 일반 방식을 사용합니다.
+
 ## 연결이 안 될 때
 
 | 증상 | 확인할 내용 |
@@ -72,7 +76,7 @@ Wi-Fi를 바꾸기 전에 APK와 노트북용 ZIP 하나를 받으세요. [프�
 
 ## 개발
 
-[안드로이드 앱](app/src/main/java/ai/twolab/relay)은 Java로, [Connect](desktop)는 Go 표준 라이브러리로 만들었습니다. [Linux 빌드 환경](docs/BUILD.md)을 준비한 뒤 두 스크립트로 테스트와 패키징을 실행하세요.
+[안드로이드 앱](app/src/main/java/ai/twolab/relay)은 Java와 [C·ARM64 어셈블리](app/src/main/cpp)로, [Connect](desktop)는 Go 표준 라이브러리로 만들었습니다. [Linux 빌드 환경](docs/BUILD.md)을 준비한 뒤 두 스크립트로 테스트와 패키징을 실행하세요.
 
 ```sh
 bash scripts/build.sh
@@ -85,7 +89,7 @@ bash scripts/desktop.sh
 
 [버그를 제보할 때](https://github.com/2lab-ai/zrelay/issues/new)는 버전, 기기, 운영체제와 처음 실패한 단계를 알려 주세요. 페어링 코드, IP, 암호, 방문 기록은 제외하세요.
 
-[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.6/zRelay.apk
-[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.6/zRelay-Connect-macos-arm64.zip
-[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.6/zRelay-Connect-macos-amd64.zip
-[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.6/zRelay-Connect-windows-amd64.zip
+[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay.apk
+[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-macos-arm64.zip
+[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-macos-amd64.zip
+[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-windows-amd64.zip

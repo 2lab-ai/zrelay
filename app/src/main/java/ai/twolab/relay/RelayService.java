@@ -253,7 +253,8 @@ public final class RelayService extends Service {
                 Endpoint ep=fresh.get(0);
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
-                listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions);
+                listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
+                        options.splice && budget.unmetered() ? KernelRelay.available() : null);
                 final LocalProxy server=listener;
                 ui.post(()->{
                     if(stopped.get()){policy.close();server.close();return;}
@@ -297,6 +298,15 @@ public final class RelayService extends Service {
                 tr("Other network","기타 네트워크");
         return tr("Phone route · ","휴대전화 연결망 · ")+type+
                 (cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"":tr(" · Unverified"," · 연결 미확인"));
+    }
+    String kernelSummary(){
+        LocalProxy current=proxy;
+        if(current==null||!options.splice)return tr("Standard relay","일반 중계");
+        if(options.budgetMB>0)return tr("Standard relay · data limit enabled","일반 중계 · 데이터 한도 적용 중");
+        if(!current.kernelEnabled())return tr("Standard relay · splice unavailable","일반 중계 · splice 미지원");
+        long n=current.kernelBytes(),retries=current.fallbacks();
+        String label=tr("Kernel relay","커널 중계")+"  ·  "+MainActivity.size(n);
+        return retries==0?label:label+tr("  ·  Fallbacks ","  ·  일반 중계 전환 ")+retries;
     }
     String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
     private Socket dial(String host,int port) throws IOException{

@@ -29,8 +29,8 @@ if [[ "$mode" != sign ]]; then
     src="$app/java/ai/twolab/relay"
     mkdir -p "$work"/{tests,classes,generated,dex}
     javac -encoding UTF-8 --release 8 -d "$work/tests" \
-      "$src"/{LocalProxy,NetworkPolicy,RelayPage,SessionMeter,WifiProfile,SessionRecovery,Upstream}.java tests/{LocalProxyTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,UpstreamTest}.java
-    for test in LocalProxyTest MultiDeviceTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest UpstreamTest; do
+      "$src"/{LocalProxy,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,Upstream}.java tests/{LocalProxyTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,UpstreamTest}.java
+    for test in LocalProxyTest KernelPathTest RelayComparisonTest MultiDeviceTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest UpstreamTest; do
       java -ea -cp "$work/tests" "ai.twolab.relay.$test"
     done
 
@@ -60,8 +60,10 @@ if [[ "$mode" != sign ]]; then
     javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$android:$tools/core-lambda-stubs.jar" -d "$work/classes" "${sources[@]}"
     jar --create --file "$work/app.jar" -C "$work/classes" .
     "$tools/d8" --release --min-api 30 --lib "$android" --output "$work/dex" "$work/app.jar"
+    bash scripts/native.sh "$work"
     zip -q -j "$work/package.apk" "$work"/dex/*.dex
-    "$tools/zipalign" -f 4 "$work/package.apk" out/unsigned.apk
+    (cd "$work" && zip -0 -q package.apk lib/*/libzrelay.so)
+    "$tools/zipalign" -f -P 16 4 "$work/package.apk" out/unsigned.apk
   )
 fi
 if [[ "$mode" == assemble ]]; then exit 0; fi
@@ -111,7 +113,7 @@ fi
 "$tools/apksigner" sign "${flags[@]}" --v4-signing-enabled false --out "$work/$apk" out/unsigned.apk
 rm -f -- "$work/key.pk8" "$work/signing.ks"
 unset ZRELAY_STORE_PASSWORD ZRELAY_KEY_PASSWORD ZRELAY_KEY_ALIAS
-"$tools/zipalign" -c 4 "$work/$apk"
+"$tools/zipalign" -c -P 16 4 "$work/$apk"
 "$tools/apksigner" verify --verbose --print-certs "$work/$apk" | tee "$work/verification.txt"
 if [[ "$private_signing" == true ]]; then
   grep -Fxq "Signer #1 certificate SHA-256 digest: $pinned" "$work/verification.txt" || exit 1

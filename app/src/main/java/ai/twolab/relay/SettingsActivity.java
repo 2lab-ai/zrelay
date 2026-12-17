@@ -20,12 +20,13 @@ import java.security.GeneralSecurityException;
 /** Edits a draft. Only the explicit save action changes the next reservation. */
 public final class SettingsActivity extends RelayScreen {
     private EditText port, idle, stop, budget, name, pass, maxSessions;
-    private Switch discovery, page, http, https, keepAwake, randomWifi;
+    private Switch discovery, page, http, https, keepAwake, randomWifi, splice;
     private TextView batteryStatus;
     private Button saveButton, cancelButton;
     private String savedName="";
     private RadioGroup language;
     private boolean adjusting;
+    private Thread comparison;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -82,6 +83,15 @@ public final class SettingsActivity extends RelayScreen {
         https=option(network,"HTTPS  ·  443",5);
         http.setOnCheckedChangeListener((v,on)->allowOne(http,https,on));
         https.setOnCheckedChangeListener((v,on)->allowOne(https,http,on));
+        splice=option(network,tr("Kernel relay (splice)","커널 중계(splice)"),17);
+        text(network,tr("Reduces copying during large transfers. zRelay uses the standard relay if you turn this off, set a session limit or use an unsupported device.",
+                "대용량 전송 시 데이터 복사를 줄입니다. 이 옵션을 끄거나 공유 한도를 설정하면 기본 방식으로 중계합니다. 미지원 기기에서도 기본 방식을 사용합니다."),13,muted,false,5);
+
+        Button compare=button(network,tr("Compare on this phone","이 휴대폰에서 속도 비교"),soft,ink,v->{});
+        TextView result=text(network,tr("Local test only. No mobile data used.",
+                "휴대폰 내부에서만 측정합니다. 모바일 데이터를 쓰지 않아요."),13,muted,false,6);
+        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        compare.setOnClickListener(v->comparePaths(compare,result));
 
         LinearLayout traffic=card(tr("Data limit","데이터 한도"));
         budget=number(traffic,tr("Session limit","한 번에 공유할 양"),tr("0–999999 MB · 0 for no limit","0~999999 MB · 0은 제한 없음"),11);
@@ -139,6 +149,40 @@ public final class SettingsActivity extends RelayScreen {
         content.setFocusableInTouchMode(true);
         content.requestFocus();
         populate(RelaySettings.load(this));
+    }
+
+    private void comparePaths(Button button, TextView result) {
+        if (comparison != null) return;
+        button.setEnabled(false);
+        result.setText(tr("Comparing local transfers…","내부 전송 속도 비교 중…"));
+        comparison = new Thread(() -> {
+            String summary;
+            try {
+                LocalProxy.Kernel kernel = KernelRelay.available();
+                if (kernel == null) throw new IOException("Unavailable");
+                RelayComparison.Result rates = RelayComparison.run(kernel);
+                summary = String.format(java.util.Locale.ROOT, tr(
+                        "Local only · MiB/s\nStandard %.1f   /   Kernel %.1f\nChoose a mode above and save. Internet speeds can differ.",
+                        "휴대폰 내부 전송 · MiB/s\n일반 %.1f   /   커널 %.1f\n위에서 방식을 고른 뒤 저장하세요. 인터넷 속도는 다를 수 있어요."),
+                        rates.standard, rates.splice);
+            } catch (Exception | LinkageError failed) {
+                summary = tr("Comparison unavailable. The standard relay still works.",
+                        "비교를 완료하지 못했어요. 일반 중계는 사용할 수 있습니다.");
+            }
+            String message = summary;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                comparison = null;
+                result.setText(message);
+                button.setEnabled(true);
+            });
+        }, "zRelay-compare");
+        comparison.start();
+    }
+
+    @Override protected void onDestroy() {
+        if (comparison != null) comparison.interrupt();
+        super.onDestroy();
     }
 
     @Override protected void onResume(){
@@ -247,6 +291,7 @@ public final class SettingsActivity extends RelayScreen {
         maxSessions.setText(String.valueOf(s.maxSessions));
         http.setChecked(s.http);
         https.setChecked(s.https);
+        splice.setChecked(s.splice);
         budget.setText(String.valueOf(s.budgetMB));
         idle.setText(String.valueOf(s.idleMinutes));
         stop.setText(String.valueOf(s.stopMinutes));
@@ -306,7 +351,8 @@ public final class SettingsActivity extends RelayScreen {
         }
         if(!http.isChecked()&&!https.isChecked()){show(tr("Keep HTTP or HTTPS enabled.","HTTP와 HTTPS 중 하나 이상을 켜세요."));return;}
         RelaySettings draft=new RelaySettings(p,timeout,duration,cap,discovery.isChecked(),
-                page.isChecked(),http.isChecked(),https.isChecked(),language.getCheckedRadioButtonId()==13,keepAwake.isChecked(),randomWifi.isChecked(),ssid,password,sessions);
+                page.isChecked(),http.isChecked(),https.isChecked(),language.getCheckedRadioButtonId()==13,
+                keepAwake.isChecked(),randomWifi.isChecked(),ssid,password,sessions,splice.isChecked());
         saveButton.setEnabled(false);
         cancelButton.setEnabled(false);
         new Thread(()->{

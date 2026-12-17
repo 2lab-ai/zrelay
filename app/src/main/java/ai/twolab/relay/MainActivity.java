@@ -108,7 +108,7 @@ public final class MainActivity extends RelayScreen {
     TextView fingerprint,footer,wifiStatus;
     Button connect,extend;
     ProgressBar usage;
-    TextView remaining;
+    TextView remaining,kernelUsage;
     RelaySettings savedSettings=RelaySettings.DEFAULT;
     TextView status,headline,subline,ssid,password,endpoint,amount,guideTitle,guide,capacity,error;
     Button start,reveal,settings;
@@ -165,6 +165,7 @@ public final class MainActivity extends RelayScreen {
         LinearLayout.LayoutParams meter=new LinearLayout.LayoutParams(-1,dp(18));
         meter.topMargin=dp(6);
         traffic.addView(usage,meter);
+        kernelUsage=text(traffic,"",13,muted,false,6);
         remaining=text(traffic,"",13,muted,false,5);
         extend=button(traffic,tr("Add 1 GB","1 GB 추가"),soft,ink,v->confirmExtra());
         text(traffic,tr("This app measures relayed data. Check your carrier app for your actual allowance.","앱이 중계한 양입니다. 남은 데이터는 통신사 앱에서 확인하세요."),12,muted,false,9);
@@ -345,6 +346,7 @@ public final class MainActivity extends RelayScreen {
         set(capacity,tr("Approved  ·  ","승인됨  ·  ")+count);
         long total=r.totalBytes();
         set(amount,tr("Session usage   ","이번 공유에서 사용   ")+size(total));
+        set(kernelUsage,r.kernelSummary());
         usage.setVisibility(left<0?View.GONE:View.VISIBLE);
         extend.setVisibility(left<0?View.GONE:View.VISIBLE);
         if(left>=0)usage.setProgress((int)(1000d*total/Math.max(1L,total+left)));

@@ -6,7 +6,7 @@ Get the Android APK and one laptop ZIP from [the private release](https://github
 
 ## Upgrading a preview
 
-**From preview 5 or 4**, save your work and stop sharing. Install the signed preview 6 APK over the existing app to keep your settings, saved Wi-Fi and pairing. Start sharing and approve the laptop again. The old Connect still works for browsing. Update Connect for the new `login` shortcuts and `-check-web`.
+**From previews 4–6**, save your work and stop sharing. Install the signed preview 7 APK over the existing app to keep your settings, saved Wi-Fi and pairing. Start sharing and approve the laptop again. The old Connect still works for browsing. Connect from preview 6 already supports `login` shortcuts and `-check-web`. Kernel relay only requires updating the phone.
 
 To replace Connect, save your tabs. Quit a manual session with `q` and Enter. If you enabled startup, run the old helper with [`-autostart disable`](#start-at-login) first. Extract the new ZIP to a permanent folder, run Connect and use `login on` if you want startup again. Keep the existing pairing.
 
@@ -107,7 +107,7 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 ### 이전 버전에서 업데이트
 
-**프리뷰 5·4**에서 작업을 저장하고 공유를 종료한 뒤 기존 앱 위에 서명된 프리뷰 6 APK를 설치하세요. 설정과 저장된 Wi-Fi, 페어링 정보가 유지됩니다. 공유를 다시 열고 노트북을 승인하세요. 기존 Connect로도 웹을 쓸 수 있습니다. 새 `login` 명령과 `-check-web`을 쓰려면 노트북용 Connect도 교체하세요.
+**프리뷰 4~6**에서 작업을 저장하고 공유를 종료한 뒤 기존 앱 위에 서명된 프리뷰 7 APK를 설치하세요. 설정과 저장된 Wi-Fi, 페어링 정보가 유지됩니다. 공유를 다시 열고 노트북을 승인하세요. 기존 Connect로도 웹을 쓸 수 있습니다. 프리뷰 6의 Connect는 이미 `login`과 `-check-web`을 지원합니다. 커널 중계는 폰만 업데이트하면 됩니다.
 
 교체 전 작업을 저장하세요. 수동으로 실행했다면 `q`와 Enter로 종료하고, 자동 시작을 등록했다면 기존 폴더에서 [`-autostart disable`](#start-at-login)을 실행하세요. 새 ZIP을 계속 쓸 폴더에 풀고 Connect를 실행하세요. 다시 자동 시작하려면 `login on`을 입력하세요. 기존 페어링은 그대로 두세요.
 

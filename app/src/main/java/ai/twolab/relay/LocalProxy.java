@@ -24,6 +24,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 /** A single Wi-Fi session. Each client connection carries one HTTP request or one TLS tunnel. */
@@ -31,11 +32,27 @@ public final class LocalProxy implements Closeable {
     public enum State { PENDING, APPROVED, BLOCKED, EXPIRED, EXHAUSTED }
     public interface Gate {
         boolean local(String ip);
+        default boolean local(String ip, int port) { return local(ip); }
         State status(String ip, boolean register);
         boolean allowed(String ip);
         void bytes(String ip, long up, long down);
         default boolean exhausted() { return false; }
         default int reserve(int n) { return n; }
+        // Kernel forwarding cannot pre-reserve a chunk of unknown length.
+        // Only an explicitly unmetered gate may opt in, for its entire lifetime.
+        default boolean unmetered() { return false; }
+    }
+
+    interface Pipe extends Closeable {
+        // Positive = spliced. Zero = EOF. -1 = resume from this position.
+        // -(100+n) = n bytes fully drained by the rescue path, then resume.
+        // -2 = broken stream, never replay possibly transmitted data.
+        int move() throws IOException;
+        void cancel();
+    }
+
+    interface Kernel {
+        Pipe open(Socket source, Socket destination) throws IOException;
     }
 
     /** Resolve on the selected upstream network. Reject all nonpublic destinations before dialing. */
@@ -108,6 +125,17 @@ public final class LocalProxy implements Closeable {
         return (current == null ? new Progress() : current).describe(korean);
     }
 
+    static final int SWITCH_AT = 32768;
+    private final Kernel kernel;
+    private final AtomicLong kernelBytes = new AtomicLong();
+    private final AtomicLong fallbacks = new AtomicLong();
+    // At most 128 extra FDs (one pipe and two socket duplicates per direction).
+    private final Semaphore pipes = new Semaphore(32);
+
+    long kernelBytes() { return kernelBytes.get(); }
+    long fallbacks() { return fallbacks.get(); }
+    boolean kernelEnabled() { return kernel != null; }
+
     private final Gate gate;
     private final Dialer dialer;
     private final ServerSocket server;
@@ -140,6 +168,11 @@ public final class LocalProxy implements Closeable {
 
     public LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions) throws IOException {
+        this(bind, port, gate, dialer, http, https, korean, maxSessions, null);
+    }
+
+    LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
+            boolean korean, int maxSessions, Kernel kernel) throws IOException {
         if (maxSessions < MIN_SESSIONS || maxSessions > MAX_SESSIONS)
             throw new IllegalArgumentException("Invalid forwarding capacity");
         if (!http && !https) throw new IllegalArgumentException("Enable at least one protocol");
@@ -148,6 +181,7 @@ public final class LocalProxy implements Closeable {
             throw new IllegalArgumentException("A unicast bind address and both callbacks are required");
         }
         this.gate = gate;
+        this.kernel = gate.unmetered() ? kernel : null;
         this.dialer = dialer;
         this.http = http;
         this.https = https;
@@ -244,6 +278,10 @@ public final class LocalProxy implements Closeable {
         boolean committed, replied;
         volatile boolean sent;
         Progress progress;
+        // The worker owns the duplicate descriptors until it leaves move(). Close
+        // wakes blocked syscalls with shutdown, without recycling an in-use FD.
+        private Pipe upPipe, downPipe;
+        private volatile boolean stopping;
 
         Session(Socket client) {
             this.client = client;
@@ -252,7 +290,12 @@ public final class LocalProxy implements Closeable {
 
         void touch() { deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(IDLE_SECONDS); }
 
-        @Override public void close() {
+        @Override public synchronized void close() {
+            if (!stopping) {
+                stopping = true;
+                if (upPipe != null) upPipe.cancel();
+                if (downPipe != null) downPipe.cancel();
+            }
             quietly(client);
             quietly(remote);
             sessions.remove(this);
@@ -261,7 +304,7 @@ public final class LocalProxy implements Closeable {
         @Override public void run() {
             boolean forwarding = false;
             try {
-                if (!gate.local(ip)) return;
+                if (!gate.local(ip, client.getPort())) return;
                 client.setTcpNoDelay(true);
                 ClientStream in = new ClientStream(client.getInputStream());
                 Request req = parse(in.readHeader(), localAuthority);
@@ -349,6 +392,58 @@ public final class LocalProxy implements Closeable {
             }
         }
 
+        private synchronized Pipe startPipe(boolean up) throws IOException {
+            if (stopping || client.isClosed() || remote.isClosed()) return null;
+            Pipe p = up ? kernel.open(client, remote) : kernel.open(remote, client);
+            if (up) upPipe = p; else downPipe = p;
+            return p;
+        }
+
+        // Returns true only after EOF. Before this runs the Java pump has already
+        // forwarded the header tail and first 32 KiB, including any TLS handshake.
+        private boolean transferBulk(boolean up) throws IOException {
+            if (!pipes.tryAcquire()) return false;
+            Pipe p = null;
+            try {
+                try {
+                    p = startPipe(up);
+                } catch (IOException | RuntimeException | LinkageError unavailable) {
+                    fallbacks.incrementAndGet();
+                    return false; // no input consumed
+                }
+                if (p == null) {
+                    if (stopping) throw new EOFException();
+                    fallbacks.incrementAndGet();
+                    return false;
+                }
+                while (!stopping) {
+                    int moved = p.move();
+                    if (moved == 0) return true;
+                    if (moved == -1) {
+                        fallbacks.incrementAndGet();
+                        return false;
+                    }
+                    boolean rescued = moved < -100 && moved >= -(100 + BULK_BUFFER);
+                    if (!rescued && (moved < 0 || moved > BULK_BUFFER)) throw new IOException("Relay closed");
+                    int n = rescued ? -moved - 100 : moved;
+                    touch();
+                    gate.bytes(ip, up ? n : 0, up ? 0 : n);
+                    if (rescued) {
+                        fallbacks.incrementAndGet();
+                        return false;
+                    }
+                    kernelBytes.addAndGet(n);
+                }
+                throw new EOFException();
+            } finally {
+                synchronized (this) {
+                    if (up) upPipe = null; else downPipe = null;
+                    if (p != null) quietly(p);
+                }
+                pipes.release();
+            }
+        }
+
         private void pump(InputStream in, OutputStream out, boolean up, long remaining) throws IOException {
             if (remaining == 0) return;
             // After parsing, ClientStream is owned solely by this pump. Drain any
@@ -360,6 +455,8 @@ public final class LocalProxy implements Closeable {
             int pending = incoming == null ? 0 : incoming.pending();
             if (incoming != null) in = incoming.socketInput();
             boolean large = false;
+            // Never splice a bounded HTTP request body or bytes beyond Content-Length.
+            int beforeKernel = kernel != null && remaining < 0 ? SWITCH_AT : 0;
             try {
                 while (remaining != 0) {
                     int offset = pending == 0 ? 0 : incoming.start();
@@ -384,6 +481,12 @@ public final class LocalProxy implements Closeable {
                     gate.bytes(ip, up ? n : 0, up ? 0 : n);
                     if (gate.exhausted()) return;
                     if (remaining > 0) remaining -= n;
+                    if (beforeKernel > 0) {
+                        beforeKernel -= n;
+                        if (beforeKernel > 0) continue;
+                        if (transferBulk(up)) return;
+                        if (stopping) throw new EOFException();
+                    }
                     if (!large && n >= SMALL_BUFFER && (remaining < 0 || remaining > SMALL_BUFFER)
                             && bulk.tryAcquire()) {
                         large = true;

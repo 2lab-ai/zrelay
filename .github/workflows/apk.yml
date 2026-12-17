@@ -44,6 +44,18 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;35.0.0'
           fi
+      - name: Prepare NDK and check native forwarding on Linux and emulated ARM64
+        run: |
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          if [[ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          fi
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          if ! command -v qemu-aarch64 >/dev/null || ! command -v aarch64-linux-gnu-gcc >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+          fi
+          ZRELAY_REQUIRE_ARM_TEST=true bash scripts/test-native.sh
       - name: Test and assemble
         run: |
           export VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
@@ -125,13 +137,11 @@ jobs:
           cat > release.md <<'NOTES'
           **Android 11+ · macOS Apple silicon / Intel · Windows x64**
 
-          **Preview 6 · Faster fallback, quicker approval.** Install over preview 4 or 5. Your network settings and phone identity stay in place. If the first public address stalls, zRelay can start the other address family after 225 ms. This build reuses upload buffers and puts approval requests near the top of the phone screen. Android and laptop setup now use a monochrome theme. Read the new manifesto in Settings.
+          **Preview 7 · Kernel relay**. Install over previews 4–6. The existing desktop helper still works. After the first 32 KiB in each eligible direction, data can move through a kernel pipe without copying the payload into a Java array. ARM64 uses an assembly loop. Bounded HTTP uploads, limited sessions and unsupported transfers keep the standard path.
 
-          **프리뷰 4·5 위에 설치하세요.** 연결이 늦어지면 225ms 뒤 다른 IP 버전의 연결도 시도합니다. 휴대폰 상단에서 IP를 확인하고 승인하세요. 앱과 연결 안내를 흑백으로 통일하고 설정의 사용자 권리 선언을 다시 썼습니다.
+          **프리뷰 7 · 커널 중계**. 프리뷰 4~6 위에 설치하세요. 노트북 도구는 그대로 사용해도 됩니다. 설정 → 프록시 → 이 휴대폰에서 속도 비교에서 모바일 데이터 없이 두 방식을 비교하세요. 커널 중계는 기본으로 켜져 있으며 다음 공유부터 적용됩니다. 한 번에 공유할 양을 설정하면 일반 중계를 사용합니다.
 
-          **Connect**. Existing helpers still work. Update Connect for these options. Type `login on` in the paired, interactive browser session to start automatically at the next login. In a second terminal, run `./zRelay-Connect -check 30m -check-web https://example.com/` to check HTTPS at the start, at two minutes and at the end. Mobile data may apply.
-
-          **노트북 도구**. 기존 도구로도 접속할 수 있습니다. 새 버전은 등록 후 실행 중인 터미널에서 `login on`을 입력하면 다음 로그인부터 자동으로 시작합니다. 화면 잠금 중 외부 연결을 확인하려면 맥의 별도 터미널에서 `./zRelay-Connect -check 30m -check-web https://example.com/ -lang ko`를 실행하세요. 시작·2분·30분에 HTTPS 응답을 확인하며 데이터가 소량 소모됩니다.
+          **Check the path**. The phone shows the number of bytes actually spliced. Local measurements exclude the radio, mobile network, DNS and website. A carrier can still apply its own accounting. [Performance results](https://github.com/2lab-ai/zrelay/blob/main/docs/PERFORMANCE.md#preview-7).
 
           [Network path and billing](https://github.com/2lab-ai/zrelay/blob/main/docs/HOW-IT-WORKS.md) · [연결 구조와 통신사 집계](https://github.com/2lab-ai/zrelay/blob/main/docs/HOW-IT-WORKS.ko.md) · [사용자 권리 선언](https://github.com/2lab-ai/zrelay/blob/main/MANIFESTO.ko.md)
 

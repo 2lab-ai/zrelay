@@ -20,6 +20,7 @@ final class SessionMeter implements LocalProxy.Gate {
         }while(!left.compareAndSet(value,Math.max(0L,value-n)));
         return (int)Math.min(value,n);
     }
+    @Override public boolean unmetered(){return left.get()<0;}
     @Override public boolean exhausted(){return left.get()==0;}
     long remaining(){return left.get();}
     long total(){return total.get();}

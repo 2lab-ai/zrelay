@@ -1,19 +1,32 @@
 # Build and release
 
-The Android application uses Java and the Android SDK. The desktop helper uses Go’s standard library. No external application libraries are needed.
+The Android application uses Java and the Android SDK with an NDK library for bulk transfers. The desktop helper uses Go’s standard library. No external application libraries are needed.
 
 ## Requirements
 
 On Linux x86-64 use JDK 21, Android command-line tools, Go 1.22 or newer, Bash, zip, OpenSSL, curl and GNU coreutils. Set JAVA_HOME and ANDROID_HOME. Use a recent SDK manager that understands platform 37.0.
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;35.0.0'
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;35.0.0' 'ndk;28.2.13676358'
 bash scripts/build.sh
 bash scripts/desktop.sh
 (cd out && sha256sum -c zRelay*.sha256)
 ```
 
 The APK targets Android 11 and up. Compile with SDK 37.0. Wi-Fi Direct is optional on the device. The temporary hotspot uses Android’s local-only hotspot API. The target SDK remains 35. Tests run before packaging. The APK contains both manifesto files as local assets. The desktop script verifies Java-to-Go discovery, tests and vets the helper and zips three native builds with the license and setup guide.
+
+## Kernel transfer tests
+
+The APK build requires NDK r28c. Set ANDROID_NDK_HOME if it is outside the standard SDK directory. The library is linked for API 30 on arm64-v8a, armeabi-v7a, x86_64 and x86. The ARM64 build calls bionic splice from [assembly](../app/src/main/cpp/pump_arm64.S). The other builds use [C](../app/src/main/cpp/pump.c). Both the ELF load segments and uncompressed libraries in the APK use 16 KiB alignment.
+
+On Linux, install a C compiler, gcc-aarch64-linux-gnu, libc6-dev-arm64-cross and qemu-user for the second command. It tests the actual ARM64 code on an emulated Linux processor. The host benchmark runs only on the current CPU.
+
+```bash
+bash scripts/test-native.sh --bench
+ZRELAY_REQUIRE_ARM_TEST=true bash scripts/test-native.sh
+```
+
+The kernel path is enabled by default for eligible transfers. Compare both modes on a phone from **Settings → Proxy → Compare on this phone**. This loopback check requires no laptop. See [performance and limitations](PERFORMANCE.md#preview-7).
 
 ## Automation
 

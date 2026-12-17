@@ -53,3 +53,7 @@ To check during ordinary use, keep your current setup and stay within your allow
 3. Refresh T world after the task and again later. Check for other devices, delayed updates and rounding before interpreting a difference.
 
 **Example only.** A display of 60 GB shared and 40 GB available describes a 100 GB pool. If available data later reads 39.98 GB, the displayed change is about 20 MB. That change alone cannot identify the app responsible. An unchanged balance also leaves room for rounding or reporting delays. zRelay measures bytes at the proxy. Its totals can differ from carrier totals. There is no need to run a large download or exhaust the plan to check.
+
+## Large transfers
+
+After the first 32 KiB or more in each direction, eligible transfers can use a kernel pipe between sockets. The ARM64 assembly loop moves batches without reading their contents into Java arrays. Android and its network drivers can still copy data internally. A session byte limit keeps the standard path so zRelay can check the remaining allowance before each write. This optimization has no control over carrier accounting. See [measurements and limitations](PERFORMANCE.md#preview-7).

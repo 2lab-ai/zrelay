@@ -6,7 +6,7 @@
   <a href="#download">Download</a> · <a href="docs/CONNECT.md">Setup</a> · <a href="MANIFESTO.md">Manifesto</a> · <a href="docs/BUILD.md">Build</a>
 </p>
 <p align="center">
-  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.6"><img alt="Preview 6" src="docs/preview.svg"></a>
+  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.7"><img alt="Preview 7" src="docs/preview.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="docs/mit.svg"></a>
 </p>
 
@@ -25,7 +25,7 @@ Your normal hotspot is simpler when you want every app online. Use zRelay for a 
 
 ## Download
 
-Get the APK and one Connect archive before switching networks. These [preview files](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.6) require access to this private repository. No account is needed to run zRelay.
+Get the APK and one Connect archive before switching networks. These [preview files](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.7) require access to this private repository. No account is needed to run zRelay.
 
 | Device | Download |
 |---|---|
@@ -34,7 +34,7 @@ Get the APK and one Connect archive before switching networks. These [preview fi
 | Mac with Intel | [Connect for macOS · amd64][intel] |
 | Windows x64 | [Connect for Windows · amd64][win] |
 
-Install over preview 4 or 5 to keep your settings. [Migrating from previews 1–3](docs/CONNECT.md#upgrading-a-preview) takes one reinstall. The APK is signed. Desktop builds are unsigned. [Verify your download](docs/BUILD.md#signing).
+Install over previews 4–6 to keep your settings. [Migrating from previews 1–3](docs/CONNECT.md#upgrading-a-preview) takes one reinstall. The APK is signed. Desktop builds are unsigned. [Verify your download](docs/BUILD.md#signing).
 
 ## Quick start
 
@@ -61,6 +61,10 @@ Install over preview 4 or 5 to keep your settings. [Migrating from previews 1–
 - **More than one laptop.** See usage by IP and revoke one laptop while the others keep working. No device quota in the app. Android and Wi-Fi hardware set practical limits. Share the password only with people you trust. IPs can be reassigned.
 - **Screen off.** Background sharing is enabled by default and uses extra battery. Set a timer or data budget if you want one. The proxy’s local byte count is independent of the carrier’s meter.
 
+## Large transfers
+
+zRelay can pass bulk data through a kernel pipe after 32 KiB per eligible direction. Check **Kernel relay** under session usage to see how many bytes took this path. **Settings → Proxy → Compare on this phone** runs a [local comparison](docs/PERFORMANCE.md#preview-7) without using mobile data. Turn the switch off and save if the standard path works better. A session data limit always uses the standard path.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -72,7 +76,7 @@ Install over preview 4 or 5 to keep your settings. [Migrating from previews 1–
 
 ## Development
 
-The [Android app](app/src/main/java/ai/twolab/relay) is written in Java. [Connect](desktop) uses the Go standard library. With the [Linux build prerequisites](docs/BUILD.md) installed, run both test and packaging scripts.
+The [Android app](app/src/main/java/ai/twolab/relay) uses Java with a [native relay](app/src/main/cpp) in C and ARM64 assembly. [Connect](desktop) uses the Go standard library. With the [Linux build prerequisites](docs/BUILD.md) installed, run both test and packaging scripts.
 
 ```sh
 bash scripts/build.sh
@@ -85,7 +89,7 @@ If a site’s first IP address stalls, zRelay can try the [other IP family after
 
 [Report a bug](https://github.com/2lab-ai/zrelay/issues/new) with the version, device, OS and first failing step. Omit pairing codes, IPs, passwords and browsing history.
 
-[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.6/zRelay.apk
-[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.6/zRelay-Connect-macos-arm64.zip
-[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.6/zRelay-Connect-macos-amd64.zip
-[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.6/zRelay-Connect-windows-amd64.zip
+[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay.apk
+[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-macos-arm64.zip
+[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-macos-amd64.zip
+[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.7/zRelay-Connect-windows-amd64.zip
