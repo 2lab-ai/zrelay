@@ -323,6 +323,10 @@ public final class RelayService extends Service {
         if(running==this)return restartMode();
         revision=RelaySettings.revision(this);
         options=RelaySettings.load(this);
+        if(!options.noticeAccepted(this)){
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         try{boot=android.provider.Settings.Global.getInt(getContentResolver(),
                 android.provider.Settings.Global.BOOT_COUNT,-1);}
         catch(SecurityException unavailable){boot=-1;}

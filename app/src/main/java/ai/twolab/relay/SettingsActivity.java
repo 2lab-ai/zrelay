@@ -55,6 +55,7 @@ public final class SettingsActivity extends RelayScreen {
             choice.setMinHeight(dp(48));
             language.addView(choice,new RadioGroup.LayoutParams(0,-2,1));
         }
+        button(app,tr("Privacy policy","개인정보 처리방침"),soft,ink,v->openPrivacy());
         button(app,tr("Our manifesto","사용자 권리 선언"),soft,ink,
                 v->startActivity(new Intent(this,ManifestoActivity.class)));
         LinearLayout auto=card(tr("Automatic setup","자동 연결"));
@@ -64,7 +65,7 @@ public final class SettingsActivity extends RelayScreen {
             page.setEnabled(enabled);
             page.setAlpha(enabled?1f:0.45f);
         });
-        text(auto,tr("Run zRelay Connect on the laptop. Enter the phone code once to set up a separate browser window.","노트북에서 zRelay Connect를 실행하면 별도 브라우저 창에 프록시를 설정합니다. 첫 연결 때 휴대전화 코드를 입력하세요."),13,muted,false,5);
+        text(auto,tr("Use zRelay Connect to open a separate browser window. This shares a signed installation identifier with devices on your private Wi-Fi. For manual setup or PAC, leave this off.","zRelay Connect로 별도 브라우저 창을 엽니다. 전용 Wi-Fi의 기기에 앱 설치별로 서명된 식별 정보를 보냅니다. 수동 설정이나 PAC를 쓸 때는 꺼 두세요."),13,muted,false,5);
 
         LinearLayout power=card(tr("Screen lock","화면 잠금"));
         keepAwake=option(power,tr("Keep sharing when locked","잠금 상태에서 공유 유지"),14);
@@ -91,6 +92,8 @@ public final class SettingsActivity extends RelayScreen {
                 "한 노트북에서도 여러 연결을 사용합니다. 값을 높이면 사용량이 많을 때 메모리를 더 씁니다."),13,muted,false,5);
         http=option(network,"HTTP  ·  80",4);
         https=option(network,"HTTPS  ·  443",5);
+        text(network,tr("Plain HTTP can expose addresses, passwords and page contents in transit. Keep it off unless required.",
+                "일반 HTTP는 전송 중 주소와 비밀번호, 페이지 내용이 노출될 수 있습니다. 필요한 경우에만 켜세요."),13,muted,false,6);
         http.setOnCheckedChangeListener((v,on)->allowOne(http,https,on));
         https.setOnCheckedChangeListener((v,on)->allowOne(https,http,on));
         splice=option(network,tr("Kernel relay (splice)","커널 중계(splice)"),17);

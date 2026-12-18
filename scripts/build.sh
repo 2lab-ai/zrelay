@@ -29,8 +29,8 @@ if [[ "$mode" != sign ]]; then
     src="$app/java/ai/twolab/relay"
     mkdir -p "$work"/{tests,classes,generated,dex}
     javac -encoding UTF-8 --release 8 -d "$work/tests" \
-      "$src"/{LocalProxy,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,LinkGuard,Upstream}.java tests/{LocalProxyTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
-    for test in LocalProxyTest KernelPathTest RelayComparisonTest MultiDeviceTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
+      "$src"/{SharingNotice,LocalProxy,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,LocalProxyTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
+    for test in SharingNoticeTest PlayPortalTest LocalProxyTest KernelPathTest RelayComparisonTest MultiDeviceTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
       java -ea -cp "$work/tests" "ai.twolab.relay.$test"
     done
 
@@ -57,7 +57,7 @@ if [[ "$mode" != sign ]]; then
     fi
 
     mkdir -p "$work/assets"
-    cp MANIFESTO*.md "$work/assets/"
+    cp MANIFESTO*.md "$app"/assets/privacy-{en,ko}.txt "$work/assets/"
     "$tools/aapt2" compile --dir "$app/res" -o "$work/res.zip"
     "$tools/aapt2" link -I "$android" -A "$work/assets" --manifest "$app/AndroidManifest.xml" \
       --java "$work/generated" "${version[@]}" -o "$work/package.apk" "$work/res.zip"
@@ -103,7 +103,7 @@ elif [[ -n "${ZRELAY_KEYSTORE_B64:-}${ZRELAY_STORE_PASSWORD:-}${ZRELAY_KEY_ALIAS
   apk=zRelay.apk
 else
   apk=zRelay-test.apk
-  echo 'Temporary test signature. To update in place, configure a persistent signing key.'
+  echo 'Test build only. Signed with a temporary key.'
   export ZRELAY_STORE_PASSWORD="$(openssl rand -hex 24)"
   export ZRELAY_KEY_ALIAS=zrelay-test ZRELAY_KEY_PASSWORD="$ZRELAY_STORE_PASSWORD"
   keytool -genkeypair -noprompt -alias "$ZRELAY_KEY_ALIAS" -keystore "$work/signing.ks" \

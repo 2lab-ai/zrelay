@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Compile the real RelaySettings against in-memory storage. No Android device, key or network used.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+src=${1:-app/src/main/java/ai/twolab/relay}
+mkdir -p "$work"/{src,out}
+cd "$work/src"
+cat > Build.java <<'JAVA'
+package android.os;
+public final class Build {
+    public static final class VERSION {public static int SDK_INT=32;}
+}
+JAVA
+cat > Context.java <<'JAVA'
+package android.content;
+public final class Context {
+    public static final int MODE_PRIVATE=0;
+    private final SharedPreferences prefs=new SharedPreferences();
+    public SharedPreferences getSharedPreferences(String file,int mode) {
+        if (!"relay-preferences".equals(file)||mode!=MODE_PRIVATE) throw new AssertionError();
+        return prefs;
+    }
+}
+JAVA
+cat > SharedPreferences.java <<'JAVA'
+package android.content;
+import java.util.*;
+public final class SharedPreferences {
+    private final Map<String,Object> values=new HashMap<>();
+    public boolean contains(String key){return values.containsKey(key);}
+    public int getInt(String k,int d){return (Integer)values.getOrDefault(k,d);}
+    public long getLong(String k,long d){return (Long)values.getOrDefault(k,d);}
+    public String getString(String k,String d){return (String)values.getOrDefault(k,d);}
+    public boolean getBoolean(String k,boolean d){return (Boolean)values.getOrDefault(k,d);}
+    public Editor edit(){return new Editor();}
+    public final class Editor {
+        private final Map<String,Object> change=new HashMap<>();
+        public Editor putInt(String k,int v){change.put(k,v);return this;}
+        public Editor putLong(String k,long v){change.put(k,v);return this;}
+        public Editor putString(String k,String v){change.put(k,v);return this;}
+        public Editor putBoolean(String k,boolean v){change.put(k,v);return this;}
+        public Editor remove(String k){change.put(k,null);return this;}
+        public void apply(){change.forEach((k,v)->{if(v==null)values.remove(k);else values.put(k,v);});}
+        public boolean commit(){apply();return true;}
+    }
+}
+JAVA
+cat > KeyGenParameterSpec.java <<'JAVA'
+package android.security.keystore;
+public final class KeyGenParameterSpec implements java.security.spec.AlgorithmParameterSpec {
+    public static final class Builder {
+        public Builder(String name,int purposes){throw new AssertionError("Unexpected key request");}
+        public Builder setBlockModes(String mode){throw new AssertionError();}
+        public Builder setEncryptionPaddings(String p){throw new AssertionError();}
+        public KeyGenParameterSpec build(){throw new AssertionError();}
+    }
+}
+JAVA
+cat > KeyProperties.java <<'JAVA'
+package android.security.keystore;
+public final class KeyProperties {
+    public static final String KEY_ALGORITHM_AES="",BLOCK_MODE_GCM="",ENCRYPTION_PADDING_NONE="";
+    public static final int PURPOSE_ENCRYPT=1,PURPOSE_DECRYPT=2;
+}
+JAVA
+cat > Base64.java <<'JAVA'
+package android.util;
+public final class Base64 {
+    public static final int NO_WRAP=2;
+    public static String encodeToString(byte[] b,int f){throw new AssertionError();}
+    public static byte[] decode(String s,int f){throw new AssertionError();}
+}
+JAVA
+cat > SettingsConsentTest.java <<'JAVA'
+package ai.twolab.relay;
+import android.content.Context;
+public final class SettingsConsentTest {
+    private static RelaySettings settings(int mask,boolean korean) {
+        return new RelaySettings(8787,0,0,0,(mask&1)!=0,true,(mask&2)!=0,true,korean,true,false,"","");
+    }
+    public static void main(String[] args) throws Exception {
+        int pairs=0;
+        for(int old=0;old<4;old++) for(int next=0;next<4;next++) {
+            android.os.Build.VERSION.SDK_INT=32;
+            Context app=new Context();
+            assert !RelaySettings.load(app).noticeAccepted(app);
+            RelaySettings prior=settings(old,false);
+            prior.save(app);
+            prior.acceptNotice(app);
+            assert RelaySettings.load(app).noticeAccepted(app);
+            long generation=RelaySettings.revision(app);
+            RelaySettings.markReady(app,generation,3,5L);
+            assert app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
+            settings(next,true).save(app);
+            assert !app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
+            assert !app.getSharedPreferences("relay-preferences",0).contains("sessionBoot");
+            assert RelaySettings.load(app).noticeAccepted(app)==(old==next);
+            prior.save(app);
+            assert RelaySettings.load(app).noticeAccepted(app)==(old==next):
+                "stale acceptance survived "+old+" -> "+next+" -> "+old;
+            prior.acceptNotice(app);
+            assert RelaySettings.load(app).noticeAccepted(app);
+            android.os.Build.VERSION.SDK_INT=33;
+            assert !RelaySettings.load(app).noticeAccepted(app);
+            prior.acceptNotice(app);
+            android.os.Build.VERSION.SDK_INT=36;
+            assert RelaySettings.load(app).noticeAccepted(app);
+            pairs++;
+        }
+        System.out.println("Settings consent PASS: "+pairs+" combinations, optional mode reversals, locale changes, OS 32/33/36, saved session invalidation");
+    }
+}
+JAVA
+cd - >/dev/null
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 8 -Xlint:-options -proc:none -d "$work/out" \
+    "$work/src/"*.java "$src"/{RelaySettings,SharingNotice,SessionRecovery,WifiProfile,LocalProxy,RelayPage}.java
+java -ea -cp "$work/out" ai.twolab.relay.SettingsConsentTest

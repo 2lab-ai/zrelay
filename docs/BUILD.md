@@ -1,6 +1,6 @@
 # Build and release
 
-The Android application uses Java and the Android SDK with an NDK library for bulk transfers. The desktop helper uses Go’s standard library. No external application libraries are needed.
+For an Android App Bundle, follow the [Google Play build guide](PLAY-BUILD.md). For a standalone APK or the optional zRelay Connect desktop helper, use the instructions below. The Android app uses Java and an NDK library for bulk transfers. Connect uses the Go standard library.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ bash scripts/desktop.sh
 (cd out && sha256sum -c zRelay*.sha256)
 ```
 
-The APK targets Android 11 and up. Compile with SDK 37.0. Wi-Fi Direct is optional on the device. The temporary hotspot uses Android’s local-only hotspot API. The target SDK remains 35. Tests run before packaging. The APK contains both manifesto files as local assets. The desktop script verifies Java-to-Go discovery, tests and vets the helper and zips three native builds with the license and setup guide.
+The app runs on Android 11 and up (min SDK 30), targets SDK 36 and compiles with SDK 37.0. To share on devices without Wi-Fi Direct, select the temporary hotspot. This mode uses Android’s local-only hotspot API. Tests run before packaging. The APK includes the manifesto and privacy policy in English and Korean. The desktop script verifies Java-to-Go discovery, tests and vets the helper and zips three native builds with the license and setup guide.
 
 ## Kernel transfer tests
 
@@ -26,15 +26,15 @@ bash scripts/test-native.sh --bench
 ZRELAY_REQUIRE_ARM_TEST=true bash scripts/test-native.sh
 ```
 
-The kernel path is enabled by default for eligible transfers. Compare both modes on a phone from **Settings → Proxy → Compare on this phone**. This loopback check requires no laptop. See [performance and limitations](PERFORMANCE.md#preview-7).
+The kernel path is enabled by default for eligible transfers. Compare both modes on a phone from **Settings → Proxy → Compare on this phone**. This loopback check requires no laptop. See [performance and limitations](PERFORMANCE.md#data-path).
 
 ## Automation
 
-GitHub Actions builds on pushes, pull requests and manual runs. Download zRelay-APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. A version tag like v0.2.1 publishes a release. A main-branch commit whose entire subject is `Preview v0.2.0-preview.1` (or a new number matching that pattern) creates a prerelease at that exact commit. The Linux job also runs the Go race detector. The release waits for native Go tests on macOS and Windows. The Windows shortcut test uses a temporary folder. The release job validates checksums. Releases require the pinned signing identity. After publishing, the job compares all eight asset digests against the uploaded files.
+GitHub Actions builds on pushes, pull requests and manual runs. Download zRelay-APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request such as a version tag. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. The release job compares asset digests with the local files.
 
 ## Signing
 
-Starting with **0.2.0-preview.4**, zRelay uses one RSA-3072 signing identity for private builds from main and version tags. The signing step checks the certificate fingerprint, expiration and key match before signing. It then verifies the APK, one signer and the certificate fingerprint again. If the identity disappears or changes, release signing stops.
+The Android APK signing step checks the pinned RSA-3072 certificate fingerprint, expiration and key match. It then verifies the signed APK, the signer count and the certificate fingerprint. If the signing identity is missing or does not match, release signing stops.
 
 **Expected signer certificate SHA-256**
 
@@ -46,9 +46,9 @@ Starting with **0.2.0-preview.4**, zRelay uses one RSA-3072 signing identity for
 "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs zRelay.apk
 ```
 
-The repository secret `ZRELAY_ANDROID_SIGNING_IDENTITY` contains Base64 PKCS#8 DER and Base64 X.509 DER separated by one period. Only the signing step receives this input. Decoded files are temporary, and only the certificate fingerprint is pinned in source. Protect workflows, signing scripts, tags and write access. This deployment stores the private key only as a repository secret. The public fingerprint cannot recover it. Do not delete or replace the secret. Losing the key prevents updates under the same identity.
+The repository secret `ZRELAY_ANDROID_SIGNING_IDENTITY` contains Base64 PKCS#8 DER and Base64 X.509 DER separated by one period. Only the signing step receives this input. Decoded files are temporary, and only the certificate fingerprint is pinned in source. Protect workflows, signing scripts, tags and write access. Keep private signing material in approved secret storage. The public certificate fingerprint cannot recover a lost key.
 
-PR and local builds default to a new disposable signature with the name `zRelay-test.apk`. Local developers can supply their own keystore with `ZRELAY_KEYSTORE_B64`, `ZRELAY_STORE_PASSWORD`, `ZRELAY_KEY_ALIAS` and optionally `ZRELAY_KEY_PASSWORD`. Those signatures are independent of the official build. Preview 1 through 3 used disposable keys. [Migration steps](CONNECT.md#upgrading-a-preview) cover the one-time reinstall and pairing reset. The desktop previews lack Apple notarization and a Windows publisher certificate.
+Pull requests and local builds without an identity use a disposable signature and produce `zRelay-test.apk`. Local developers can provide a keystore through `ZRELAY_KEYSTORE_B64`, `ZRELAY_STORE_PASSWORD`, `ZRELAY_KEY_ALIAS` and optionally `ZRELAY_KEY_PASSWORD`. Desktop builds lack Apple notarization and a Windows publisher signature.
 
 Checksums verify download integrity against a trusted release. To verify a single archive on macOS, use `shasum -a 256 -c <archive>.sha256`. On Windows compare `Get-FileHash <archive> -Algorithm SHA256` with the published checksum.
 

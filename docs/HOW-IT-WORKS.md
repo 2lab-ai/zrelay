@@ -1,6 +1,6 @@
 # Why a laptop can still reach the web through zRelay
 
-[한국어](HOW-IT-WORKS.ko.md) · [Set up Connect](CONNECT.md) · [Troubleshooting](CONNECT.md#web-traffic)
+[한국어](HOW-IT-WORKS.ko.md) · [Set up a laptop](CONNECT.md#first-connection) · [Troubleshooting](CONNECT.md#web-traffic)
 
 Suppose a site opens on your phone while your laptop has lost internet access through the usual hotspot. **zRelay lets an Android app open the connection to the site on your browser’s behalf.** This can help if Android apps still have internet access and the ordinary hotspot path is unavailable. A successful page load tells you the connection worked. Only the carrier can confirm which allowance it charged.
 
@@ -10,9 +10,9 @@ Suppose a site opens on your phone while your laptop has lost internet access th
 |---|---|---|
 | Laptop | Opens a TCP connection to the website | Opens a TCP connection to the phone’s proxy |
 | Phone | Forwards the laptop’s IP packets, using address translation for IPv4 | Accepts the local connection and opens a separate TCP connection to the website |
-| Reach | Applications using the hotspot as their network | Connect’s separate browser window, with HTTP on port 80 and HTTPS on 443 |
+| Reach | Applications using the hotspot as their network | Proxy-aware apps reaching public HTTPS sites on port 443 |
 
-Android documents [tethering and IPv4 address translation](https://source.android.com/docs/core/ota/modular-system/tethering). zRelay uses a [Wi-Fi Direct group](../app/src/main/java/ai/twolab/relay/DirectGroup.java) for the local link. [Connect](../desktop/os_browser.go) gives its browser the proxy address. Apps that ignore the proxy, UDP games and SSH do not gain internet access through zRelay.
+Android documents [tethering and IPv4 address translation](https://source.android.com/docs/core/ota/modular-system/tethering). zRelay uses a [Wi-Fi Direct group](../app/src/main/java/ai/twolab/relay/DirectGroup.java) for the local link. Use the PAC URL or enter the proxy address manually. The optional [Connect helper](../desktop/os_browser.go) configures a separate browser window when automatic setup is enabled. The local setup page uses HTTP. Forwarding plain HTTP to public sites on port 80 requires explicit opt-in. Apps that ignore the proxy, UDP games and SSH do not gain internet access through zRelay.
 
 ## One HTTPS page, two TCP connections
 
@@ -49,11 +49,11 @@ sequenceDiagram
 To check during ordinary use, keep your current setup and stay within your allowance.
 
 1. Confirm **Phone route · Mobile data**. Record the time, T world’s sharing balance and the laptop’s **Down** and **Up** counters. Choose a quiet period with little other sharing activity.
-2. Use the separate browser for a short task you already planned. Note how much both laptop counters increased. Use a single sharing session so the counters stay comparable.
+2. Use the configured browser for a short task you already planned. Note how much both laptop counters increased. Use a single sharing session so the counters stay comparable.
 3. Refresh T world after the task and again later. Check for other devices, delayed updates and rounding before interpreting a difference.
 
 **Example only.** A display of 60 GB shared and 40 GB available describes a 100 GB pool. If available data later reads 39.98 GB, the displayed change is about 20 MB. That change alone cannot identify the app responsible. An unchanged balance also leaves room for rounding or reporting delays. zRelay measures bytes at the proxy. Its totals can differ from carrier totals. There is no need to run a large download or exhaust the plan to check.
 
 ## Large transfers
 
-After the first 32 KiB or more in each direction, eligible transfers can use a kernel pipe between sockets. The ARM64 assembly loop moves batches without reading their contents into Java arrays. Android and its network drivers can still copy data internally. A session byte limit keeps the standard path so zRelay can check the remaining allowance before each write. This optimization has no control over carrier accounting. See [measurements and limitations](PERFORMANCE.md#preview-7).
+After the first 32 KiB or more in each direction, eligible transfers can use a kernel pipe between sockets. The ARM64 assembly loop moves batches without reading their contents into Java arrays. Android and its network drivers can still copy data internally. A session byte limit keeps the standard path so zRelay can check the remaining allowance before each write. This optimization has no control over carrier accounting. See [the data path and its limits](PERFORMANCE.md#data-path).

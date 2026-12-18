@@ -1,95 +1,52 @@
-<p align="center"><img src="docs/icon.svg" width="72" alt=""></p>
+<p align="center"><img src="docs/icon.svg" width="68" alt=""></p>
 <h1 align="center">zRelay</h1>
-<p align="center"><strong>Use your Android phone’s internet in a browser on your laptop.</strong></p>
+<p align="center"><strong>Use your Android phone’s internet from a laptop browser.</strong></p>
 <p align="center">
   English · <a href="README.ko.md">한국어</a> &nbsp; / &nbsp;
-  <a href="#download">Download</a> · <a href="docs/CONNECT.md">Setup</a> · <a href="MANIFESTO.md">Manifesto</a> · <a href="docs/BUILD.md">Build</a>
-</p>
-<p align="center">
-  <a href="https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.10"><img alt="Preview 10" src="docs/preview.svg"></a>
-  <a href="LICENSE"><img alt="MIT license" src="docs/mit.svg"></a>
+  <a href="https://github.com/2lab-ai/zrelay/releases">Downloads</a> ·
+  <a href="docs/CONNECT.md">Setup</a> · <a href="MANIFESTO.md">Manifesto</a> · <a href="LICENSE">MIT</a>
 </p>
 
-## GitHub opens on your phone. Your work is on your laptop.
+Your office Wi-Fi drops halfway through a bug report. The screen recording is on your laptop. Only your phone can reach GitHub.
 
-The office internet goes down just as you’re about to attach a screen recording to a GitHub issue. The video is on your Mac. GitHub works on your phone. Your mobile plan says “unlimited,” but its hotspot allowance has run out.
+**Leave the file on your laptop.** zRelay creates a private Wi-Fi network and runs a web proxy on your phone. You approve the laptop, then attach the recording in your browser. The HTTPS connection stays encrypted between your browser and GitHub.
 
-**Keep the file on your Mac.** Join the private Wi-Fi your phone creates. zRelay Connect opens a separate Chrome or Edge window with the phone as its proxy. Approve the laptop on Android and open GitHub in that window. The phone connects to the site and relays your upload. HTTPS stays encrypted from the browser to GitHub.
+![The laptop sends an HTTPS tunnel request over private Wi-Fi. The phone checks approval and opens a connection to the website.](docs/route.svg)
 
-Your normal hotspot is simpler when you want every app online. Use zRelay for a browser you can connect and disconnect independently, with per-laptop approval and your system proxy left alone. **Your carrier decides how the traffic counts.** A successful upload can’t tell you which allowance was charged.
+## Get connected
 
-[How the connection works](docs/HOW-IT-WORKS.md) · [Why device choice matters](MANIFESTO.md) · [Plans and sources](docs/DEVICE-CHOICE.md)
+Download `zRelay.apk` from [Releases](https://github.com/2lab-ai/zrelay/releases) before switching networks. You need an Android 11+ phone with internet access and a browser that supports a web proxy. No account, root access or custom certificate is required.
 
-<p align="center"><a href="https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-en.mp4"><img src="docs/setup-en.png" width="100%" alt="Tap Start Wi-Fi on Android, then match the IP in the browser with the request on the phone. Watch the 44-second walkthrough."></a></p>
-<p align="center"><a href="https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-en.mp4">Watch the 44-second walkthrough</a> · <a href="docs/zRelay-Manifesto.pdf">Read the manifesto (PDF)</a></p>
+1. **Start sharing.** Turn on Wi-Fi and mobile data, then turn off the system hotspot. In zRelay, tap **Start Wi-Fi**, review the sharing notice and grant the requested Wi-Fi access.
+2. **Join from your laptop.** Tap **Show** for the password. Stay on this network if the laptop reports “No internet.” Open the full `http://` address shown on your phone.
+3. **Approve the laptop.** Match the laptop IP on both screens and tap **Allow** on the phone. Only approve devices you trust. An IP address can be reassigned.
+4. **Configure the browser.** Save your proxy settings. Paste the setup page’s PAC URL into automatic proxy configuration, or enter the phone IP and port as the HTTPS proxy. Open a new HTTPS page to check the connection.
 
-## Download
+When you finish, tap **Stop sharing** and restore your proxy settings.
 
-Get the APK and one Connect archive before switching networks. These [preview files](https://github.com/2lab-ai/zrelay/releases/tag/v0.2.0-preview.10) require access to this private repository. No account is needed to run zRelay.
+### Prefer a separate browser window?
 
-| Device | Download |
-|---|---|
-| Android 11+ | [zRelay.apk][apk] |
-| Mac with Apple silicon | [Connect for macOS · arm64][mac] |
-| Mac with Intel | [Connect for macOS · amd64][intel] |
-| Windows x64 | [Connect for Windows · amd64][win] |
+[zRelay Connect](docs/CONNECT.md#optional-browser-setup) opens Chrome or Edge with the proxy set for that window. Download the helper for your Mac or Windows laptop, enable **Settings → Automatic setup → Set up the laptop proxy** before sharing, then run Connect. Enter the pairing code on first use. Save your work before disconnecting because the window closes with the session.
 
-Install over previews 4–9 to keep your settings. [Migrating from previews 1–3](docs/CONNECT.md#upgrading-a-preview) takes one reinstall. The APK is signed. Desktop builds are unsigned. [Verify your download](docs/BUILD.md#signing).
+[Watch the Connect demo](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-en.mp4) · [Start at login](docs/CONNECT.md#start-at-login)
 
-## Quick start
+## What gets shared
 
-1. **Start on Android.** Enable Wi-Fi, location and mobile data. Turn off the system hotspot. Tap **Start Wi-Fi** in zRelay and allow precise location on Android 11–12 or Nearby devices on Android 13+.
-2. **Connect the laptop.** Tap **Show** for the Wi-Fi password. Join the network on your laptop, even if the laptop says “No internet.” Extract Connect and run the command below from its folder. Enter the phone’s 12-character pairing code once.
-3. **Approve the IP.** Match the IP in the window that opens and tap **Allow** on the phone. Open a new tab in that window. Keep Connect running and save your work before disconnecting. The temporary window closes with the session.
-
-| macOS Terminal | Windows PowerShell |
-|---|---|
-| `./zRelay-Connect` | `.\zRelay-Connect.exe` |
-
-**Next time** your phone reuses its saved Wi-Fi Direct name and password. Type `login on` in the running Connect terminal after pairing. From the [next login](docs/CONNECT.md#start-at-login), Connect opens the window automatically when you rejoin. Approve each laptop again when you start a new sharing session.
-
-<details>
-<summary>Android settings for automatic setup and screen lock</summary>
-
-<p align="center"><img src="docs/settings-en.png" width="340" alt="Both automatic setup switches and Keep sharing when locked are on by default."></p>
-
-</details>
-
-## What works
-
-- **Web browsing.** Public HTTP on port 80 and HTTPS via CONNECT on port 443. No root, VPN driver or custom certificate. Other applications keep their normal network settings by default. SSH, UDP, native Git clients and games don’t automatically follow the browser.
-- **More than one laptop.** See usage by IP and revoke one laptop while the others keep working. No device quota in the app. Android and Wi-Fi hardware set practical limits. Share the password only with people you trust. IPs can be reassigned.
-- **Screen off.** Background sharing is enabled by default and uses extra battery. Set a timer or data budget if you want one. The proxy’s local byte count is independent of the carrier’s meter.
-
-## Large transfers
-
-zRelay can pass bulk data through a kernel pipe after 32 KiB per eligible direction. Check **Kernel relay** under session usage to see how many bytes took this path. **Settings → Proxy → Compare on this phone** runs a [local comparison](docs/PERFORMANCE.md#preview-7) without using mobile data. Turn the switch off and save if the standard path works better. A session data limit always uses the standard path.
+- **Web traffic.** HTTPS on port 443 is enabled by default. Plain HTTP on port 80 is optional and unencrypted. Apps that ignore proxy settings, UDP and games may stay offline.
+- **Access.** Allow or block laptops individually and see traffic by IP. Set a time or data limit for the whole session. Your phone and Wi-Fi hardware determine how many devices can join.
+- **Usage.** The app counts bytes it relays. Check your carrier account for billing and sharing allowances. [How the network path works](docs/HOW-IT-WORKS.md)
 
 ## Troubleshooting
 
-| Symptom | Check |
+| Symptom | First check |
 |---|---|
-| The Wi-Fi menu says “No internet” | Stay connected and use the Connect window. [Set up PAC or a manual proxy](docs/CONNECT.md#manual-options) if you prefer. |
-| The laptop is approved but a site fails | Open the phone’s local setup page. Compare [Requests, TCP and Reply](docs/CONNECT.md#web-traffic) before and after a fresh request. |
-| Sharing stops when the phone locks | Open **Settings → Screen lock → Connection history**. [Check the local link and HTTPS separately](docs/CONNECT.md#test-with-the-screen-locked) at the start, at two minutes and at the end. |
-| The Wi-Fi password changes | Turn off the temporary Android hotspot option under [Private Wi-Fi](docs/CONNECT.md#saved-wifi). |
+| Approved, but a site fails | Open the local page. Compare [Requests, TCP and Reply](docs/CONNECT.md#web-traffic) before and after loading the site. |
+| Wi-Fi disappears when the phone locks | Check **Settings → Screen lock → Connection history** and [test the local link separately](docs/CONNECT.md#test-with-the-screen-locked). |
+| The password changes | Turn off **Use temporary Android hotspot** under **Private Wi-Fi**. |
+| Large transfers are slow | Use **Settings → Proxy → Compare on this phone** for a [local test](docs/PERFORMANCE.md#check-your-phone) that uses no mobile data. |
 
 ## Development
 
-The [Android app](app/src/main/java/ai/twolab/relay) uses Java with a [native relay](app/src/main/cpp) in C and ARM64 assembly. [Connect](desktop) uses the Go standard library. With the [Linux build prerequisites](docs/BUILD.md) installed, run both test and packaging scripts.
+The Android app uses Java, C and ARM64 assembly. The desktop helper uses Go. On a [configured Linux host](docs/BUILD.md), run `bash scripts/play-host.sh` to test the relay without signing or installing the app.
 
-```sh
-bash scripts/build.sh
-bash scripts/desktop.sh
-```
-
-If a site’s first IP address stalls, zRelay can try the [other IP family after 225 ms](docs/PERFORMANCE.md#preview-6--2026-12-18). Only the winning connection carries your request.
-
-[Build and test](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml) · [Benchmarks](docs/PERFORMANCE.md) · [Related projects](docs/ALTERNATIVES.md) · [MIT](LICENSE)
-
-[Report a bug](https://github.com/2lab-ai/zrelay/issues/new) with the version, device, OS and first failing step. Omit pairing codes, IPs, passwords and browsing history.
-
-[apk]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.10/zRelay.apk
-[mac]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.10/zRelay-Connect-macos-arm64.zip
-[intel]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.10/zRelay-Connect-macos-amd64.zip
-[win]: https://github.com/2lab-ai/zrelay/releases/download/v0.2.0-preview.10/zRelay-Connect-windows-amd64.zip
+[Build the APK](docs/BUILD.md) · [Build an Android App Bundle](docs/PLAY-BUILD.md) · [Benchmarks](docs/PERFORMANCE.md) · [Related projects](docs/ALTERNATIVES.md) · [Report a bug](https://github.com/2lab-ai/zrelay/issues/new)

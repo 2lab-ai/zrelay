@@ -1,38 +1,70 @@
+"""Validate a matched comparison from bench/linux/run.sh and report process medians."""
+from collections import Counter, defaultdict
 from pathlib import Path
-from statistics import median
 import re
-from collections import defaultdict
+from statistics import median
 import sys
 
-paths = [Path(x) for x in sys.argv[1:]] or [Path('abba.log'),Path('baab.log')]
-all_rows = []
-native_batches = []
-hashes = None
-for path in paths:
-    text = path.read_text()
-    current_hashes = re.findall('^([0-9a-f]{64})  ', text, re.M)
-    assert len(current_hashes)==13 and (hashes is None or current_hashes == hashes)
-    hashes = current_hashes
-    for run in text.split('Run ')[1:]:
-        number, version, detail = run.splitlines()[0].split(' · ')
-        assert version in ['A', 'B'] and '32 MiB/stream, 3 warmups, 9 rounds.' in run
-        assert 'PASS: every payload length and CRC32, total tunnel byte counts.' in run
-        if version=='B':
-            k=re.search(r'Kernel bytes (\d+), fallbacks 0\n',run)
-            assert k and int(k[1])>0
-            native_batches.append(int(k[1]))
-        measurements = re.findall(r'(Direct|CONNECT)\s+([12])\s+([\d.]+) MiB/s\s+([\d.]+) ms',run)
-        assert len(measurements)==4
-        all_rows.extend((version,kind,int(n),float(rate),float(ttfb)) for kind,n,rate,ttfb in measurements)
-print('Linux x86_64 OpenJDK 21, Xmx96m. Loopback relay transport only.')
-print('A: preview 6 / B: working + production JNI, C pump, host-only descriptor adapter.')
-print('32 MiB per stream. Each JVM: 3 warmups, 9 measured rounds per path and stream count.')
-print('Comparison of medians of per-JVM medians (not pooled raw timings).')
-print(f'{len(all_rows)//4} JVMs, {len(all_rows)*18} CRC-valid payloads incl. warmups and direct controls.')
-print(f'{sum(native_batches)} bytes kernel-spliced, zero fallbacks, active in all {len(native_batches)} B processes.')
-for kind in ['CONNECT', 'Direct']:
-    for s in (1,2):
-        for i,metric in [(3,'MiB/s'),(4,'ms to first byte')]:
-            a,b=([row[i] for row in all_rows if row[:3]==(v,kind,s)] for v in ['A','B'])
-            assert len(a)==len(b)
-            print(f'{kind} {s} {metric} · A {median(a):.4f} ({min(a)}–{max(a)})  B {median(b):.4f} ({min(b)}–{max(b)})  delta {(median(b)/median(a)-1)*100:+.2f}%')
+
+def require(condition, detail):
+    if not condition:
+        raise SystemExit(f"Invalid measurement: {detail}")
+
+
+def summarize(paths):
+    hashes = spec = None
+    samples = defaultdict(list)
+    counts = Counter()
+    kernel = 0
+    expected = {(kind, streams) for kind in ("Direct", "CONNECT") for streams in ("1", "2")}
+    for path in paths:
+        text = Path(path).read_text(encoding="utf-8")
+        current = re.findall(r"^([0-9a-f]{64})  (.+)$", text, re.M)
+        require(len(current) == 10 and (hashes is None or hashes == current), f"{path} source hashes")
+        hashes = current
+        order = re.findall(r"^Order ([AB]+)$", text, re.M)
+        runs = re.split(r"^Run ", text, flags=re.M)[1:]
+        require(len(order) == 1 and len(runs) == len(order[0]), f"{path} incomplete run")
+        for n, (mode, run) in enumerate(zip(order[0], runs), 1):
+            label = f"{path}, run {n}"
+            require(run.splitlines()[0] == f"{n} · {mode}", label)
+            header = re.search(r"(\d+) MiB/stream, (\d+) warmups, (\d+) rounds\.", run)
+            require(header and (spec is None or header.groups() == spec), label + " payload or rounds")
+            spec = header.groups()
+            require("PASS: every payload length and CRC32, total tunnel byte counts." in run,
+                    label + " integrity checks")
+            native = re.findall(r"^Kernel bytes (\d+), fallbacks (\d+)$", run, re.M)
+            if mode == "B":
+                require(len(native) == 1 and int(native[0][0]) > 0 and native[0][1] == "0",
+                        label + " missing splice or nonzero fallbacks")
+                kernel += int(native[0][0])
+            else:
+                require(not native, label + " unexpected splice")
+            rows = re.findall(r"^(Direct|CONNECT)\s+([12])\s+([\d.]+) MiB/s\s+([\d.]+) ms$", run, re.M)
+            require(len(rows) == 4 and {(r[0], r[1]) for r in rows} == expected, label + " measurements")
+            for kind, streams, rate, latency in rows:
+                samples[mode, kind, streams, "MiB/s"].append(float(rate))
+                samples[mode, kind, streams, "ms to first byte"].append(float(latency))
+            counts[mode] += 1
+    require(counts["A"] == counts["B"] > 0, "supply equal numbers of Java and splice runs")
+    mib, warmups, rounds = map(int, spec)
+    processes = sum(counts.values())
+    transfers = processes * (warmups + rounds) * 2 * (1 + 2)
+    print(f"Linux loopback · A Java · B JNI splice · {processes} JVMs")
+    print(f"{mib} MiB/stream, {warmups} warmups, {rounds} measured rounds per configuration")
+    print(f"{transfers} verified transfers including direct controls and warmups")
+    print(f"{kernel} bytes spliced with zero fallbacks")
+    print("Median of JVM medians (range)")
+    for kind in ("CONNECT", "Direct"):
+        for streams in ("1", "2"):
+            for metric in ("MiB/s", "ms to first byte"):
+                a, b = (samples[mode, kind, streams, metric] for mode in "AB")
+                change = f"{(median(b) / median(a) - 1) * 100:+.2f}%" if median(a) else "n/a"
+                print(f"{kind} {streams} {metric} · A {median(a):.4f} ({min(a)}–{max(a)})  "
+                      f"B {median(b):.4f} ({min(b)}–{max(b)})  delta {change}")
+
+
+if __name__ == "__main__":
+    if not sys.argv[1:]:
+        sys.exit("Usage: python3 bench/linux/summarize.py LOG [LOG ...]")
+    summarize(sys.argv[1:])

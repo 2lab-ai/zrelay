@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="208" viewBox="0 0 960 208" role="img" aria-labelledby="title">
+  <title id="title">Laptop → Private Wi-Fi → Android phone → Web proxy → Website</title>
+  <rect width="960" height="208" rx="22" fill="#101010"/>
+  <g stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="105" y="48" width="62" height="42" rx="4"/><path d="M94 99h84"/>
+    <rect x="460" y="38" width="40" height="68" rx="7"/><path d="M475 98h10m-14-28 6 6 13-14"/>
+    <circle cx="824" cy="72" r="30"/><ellipse cx="824" cy="72" rx="13" ry="30"/><path d="M794 72h60M799 56q25 10 50 0M799 88q25-10 50 0"/>
+  </g>
+  <g stroke="#aaa" stroke-width="1.7" fill="none" stroke-linejoin="round">
+    <path d="M219 79h182m-9-7 9 7-9 7M559 79h182m-9-7 9 7-9 7"/>
+  </g>
+  <g fill="white" font-family="Inter, Noto Sans CJK KR, sans-serif" text-anchor="middle">
+    <g font-size="22" font-weight="bold"><text x="136" y="142">Laptop</text><text x="480" y="142">Android phone</text><text x="824" y="142">Website</text></g>
+    <g fill="#cecece" font-size="17"><text x="136" y="170">Browser</text><text x="480" y="170">Approve the laptop IP</text><text x="824" y="170">HTTPS · 443</text>
+      <text x="310" y="62">Private Wi-Fi</text><text x="650" y="62">Web proxy</text>
+    </g>
+  </g>
+</svg>

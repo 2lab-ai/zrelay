@@ -18,7 +18,7 @@ final class RelaySettings {
     static final int DISCOVERY_PORT = 48787;
     static final boolean DEFAULT_SPLICE = true;
     static final RelaySettings DEFAULT = new RelaySettings(8787, 0, 0, 0,
-            true, true, true, true, false, true, false, "", "");
+            false, true, false, true, false, true, false, "", "");
 
     final int port, idleMinutes, stopMinutes, budgetMB, maxSessions;
     final boolean discovery, openPage, http, https, korean, keepAwake, randomWifi, splice;
@@ -86,6 +86,23 @@ final class RelaySettings {
                 p.getBoolean("http", d.http), p.getBoolean("https", d.https), p.getBoolean("korean", false),
                 p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "",
                 p.getInt("maxSessions", d.maxSessions), p.getBoolean("splice", d.splice));
+    }
+
+    // Store only a versioned consent choice, never the session or its traffic.
+    // New optional data flows need fresh consent, even when no OS dialog is needed.
+    private int noticeVersion() {
+        // Android 13 changes both the permission and the disclosure shown.
+        return SharingNotice.version(discovery,http) + (android.os.Build.VERSION.SDK_INT >= 33 ? 10 : 0);
+    }
+
+    boolean noticeAccepted(Context context) {
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                .getInt("sharingNotice", 0) == noticeVersion();
+    }
+
+    void acceptNotice(Context context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+                .putInt("sharingNotice", noticeVersion()).apply();
     }
 
     static String storedName(Context context) {
@@ -165,6 +182,9 @@ final class RelaySettings {
                 .putBoolean("discovery", discovery).putBoolean("page", openPage)
                 .putBoolean("http", http).putBoolean("https", https).putBoolean("korean", korean)
                 .putBoolean("keepAwake", keepAwake).putBoolean("randomWifi", randomWifi);
+        // A saved change to either optional data flow invalidates the previous choice.
+        // Restoring that mode before sharing again must not revive the old consent.
+        if (!noticeAccepted(context)) edit.remove("sharingNotice");
         // Blank means keep the saved credentials, including on a general settings reset.
         if (ssid.isEmpty()) {
             edit.apply();

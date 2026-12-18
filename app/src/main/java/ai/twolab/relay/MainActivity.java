@@ -21,6 +21,9 @@ abstract class RelayScreen extends Activity {
     int ink,surface,muted,soft,lineColor;
     LinearLayout content,head;
     boolean korean;
+    final void openPrivacy(){
+        startActivity(new Intent(this,ManifestoActivity.class).putExtra(ManifestoActivity.PRIVACY,true));
+    }
     final String tr(String en, String ko){return korean?ko:en;}
     int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     GradientDrawable bg(int c,int radius){
@@ -106,7 +109,7 @@ public final class MainActivity extends RelayScreen {
     LinearLayout devices,pending,info,summary,fingerprintBox;
     RelayService renderedSession;
     TextView fingerprint,footer,wifiStatus;
-    Button connect,extend;
+    Button extend;
     ProgressBar usage;
     TextView remaining,kernelUsage;
     RelaySettings savedSettings=RelaySettings.DEFAULT;
@@ -172,14 +175,8 @@ public final class MainActivity extends RelayScreen {
         LinearLayout setup=block(content,surface,15);
         guideTitle=text(setup,tr("Setup","연결 방법"),17,ink,true,0);
         guide=text(setup,"",14,muted,false,12);guide.setLineSpacing(dp(4),1);
-        connect=button(setup,tr("Get zRelay Connect","zRelay Connect 받기"),ink,surface,v->{
-            try{
-                startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/2lab-ai/zrelay/releases")));
-            }catch(ActivityNotFoundException e){
-                Toast.makeText(this,tr("Open github.com/2lab-ai/zrelay/releases on your laptop.","노트북에서 github.com/2lab-ai/zrelay/releases 를 여세요."),Toast.LENGTH_LONG).show();
-            }
-        });
-        button(setup,tr("Manual setup and PAC URL","수동 설정 · PAC 주소"),soft,ink,v->instructions());
+        button(setup,tr("Manual setup and PAC URL","수동 설정 · PAC 주소"),ink,surface,v->instructions());
+        button(setup,tr("Privacy policy","개인정보 처리방침"),soft,ink,v->openPrivacy());
         footer=text(content,"",12,muted,false,16);
         footer.setLineSpacing(dp(3),1);
         String version="";
@@ -221,6 +218,25 @@ public final class MainActivity extends RelayScreen {
         RelayService r=RelayService.running;
         if(r!=null){r.finish("");render();return;}
         if(requesting)return;
+        RelaySettings options=RelaySettings.load(this);
+        if(!options.noticeAccepted(this)){
+            showNotice(options);
+            return;
+        }
+        requestAccess();
+    }
+    private void showNotice(RelaySettings options){
+        String body=new SharingNotice(korean).message(Build.VERSION.SDK_INT>=33,options.discovery,options.http);
+        new AlertDialog.Builder(this).setTitle(tr("Use your phone as a web proxy?","휴대전화를 웹 프록시로 사용하시겠어요?"))
+                .setMessage(body)
+                .setNegativeButton(tr("Cancel","취소"),null)
+                .setNeutralButton(tr("Privacy","처리방침"),(d,w)->openPrivacy())
+                .setPositiveButton(tr("Agree and start","동의하고 시작"),(d,w)->{
+                    options.acceptNotice(this);
+                    requestAccess();
+                }).show();
+    }
+    private void requestAccess(){
         String required=Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION;
         if(checkSelfPermission(required)!=PackageManager.PERMISSION_GRANTED){
             requesting=true;
@@ -277,7 +293,7 @@ public final class MainActivity extends RelayScreen {
         boolean paused=ready&&left==0;
         boolean checking=ready&&r.checking();
         set(status,checking?tr("◌  Checking","◌  확인 중"):paused?tr("●  Paused","●  중계 일시정지"):on?(ready?tr("●  Sharing","●  공유 중"):tr("◌  Starting","◌  준비 중")):tr("○  Off","○  꺼짐"));
-        set(headline,checking?tr("Checking private Wi-Fi","전용 Wi-Fi 재확인 중"):paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):tr("Connect your laptop","내 노트북에 연결하기"));
+        set(headline,checking?tr("Checking private Wi-Fi","전용 Wi-Fi 재확인 중"):paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):tr("Laptop web proxy","노트북 웹 프록시"));
         RelaySettings o=current();
         set(wifiStatus,o.randomWifi?tr("Temporary credentials for this session","이번 공유에만 쓰는 임시 이름과 암호"):
                 tr("Saved name and password · reused next time","저장된 이름과 암호 · 다음 공유에도 유지"));
@@ -305,7 +321,6 @@ public final class MainActivity extends RelayScreen {
                 "최근 앱에서 닫아도 공유는 계속됩니다. 끄려면 ‘공유 종료’를 누르세요. "+
                 (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
                 "통신사 공유 한도가 적용될 수 있어요."));
-        connect.setVisibility(o.discovery?View.VISIBLE:View.GONE);
         set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Auto setup unavailable","자동 연결을 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
         String steps;
         if(!korean){
@@ -314,7 +329,7 @@ public final class MainActivity extends RelayScreen {
                     "1   Turn on Wi-Fi and mobile data. Turn off the regular hotspot first. Other devices will disconnect.");
             if(helper){
                 steps+=ready?"\n\n2   Run zRelay Connect on the laptop. Enter the code above the first time.":
-                        "\n\n2   Run zRelay Connect from GitHub Releases on your laptop, then join this Wi-Fi.";
+                        "\n\n2   Run zRelay Connect on your laptop or choose manual setup below.";
                 steps+="\n\n3   "+(o.openPage?"The setup page opens automatically. ":"")+"Approve the matching laptop IP on this phone.";
                 steps+="\n\nThe separate Chrome or Edge window closes on disconnect. Save your work first.";
             }else{
@@ -327,7 +342,7 @@ public final class MainActivity extends RelayScreen {
                     "1   Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.");
             if(helper){
                 steps+=ready?"\n\n2   노트북에서 zRelay Connect를 실행하고 첫 연결 때 위 코드를 입력하세요.":
-                        "\n\n2   노트북에서 GitHub Releases의 zRelay Connect를 먼저 실행한 뒤 이 Wi-Fi에 연결하세요.";
+                        "\n\n2   노트북에서 zRelay Connect를 실행하거나 아래 수동 설정을 선택하세요.";
                 steps+="\n\n3   "+(o.openPage?"연결 안내가 자동으로 열립니다. ":"")+"휴대전화에서 노트북 IP를 확인하고 승인하세요.";
                 steps+="\n\n별도 Chrome 또는 Edge 창은 연결이 끊기면 닫힙니다. 먼저 작업을 저장하세요.";
             }else{

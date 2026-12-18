@@ -197,8 +197,8 @@ final class RelayPage {
             + t("Your phone approved this laptop",
                 "휴대전화가 이 노트북을 승인했어요")
             + "</h1><p>"
-            + t("Internet access is still unverified. Open a site in the zRelay Connect window.<br>If you opened this page yourself, set up the proxy below.",
-                "인터넷 접속은 별도로 확인하세요. zRelay Connect가 연 창에서 웹사이트를 열어 보세요.<br>직접 이 페이지를 열었다면 아래에서 프록시를 설정하세요.")
+            + t("Set up the proxy below, then open a website to check your connection. With zRelay Connect, use the separate browser window.",
+                "아래에서 프록시를 설정한 뒤 웹사이트를 열어 확인하세요. zRelay Connect를 쓰면 전용 브라우저 창에서 확인하세요.")
             + "</p></div><div data-show=\"blocked\"><span class=\"lamp\">"
             + t("Blocked",
                 "차단됨")
@@ -261,18 +261,12 @@ final class RelayPage {
             + "<details><summary>" + t("How to read these numbers", "연결이 안 될 때 확인할 항목") + "</summary><p>"
             + t("Open a new site. If Requests stays flat, check this browser’s proxy. DNS or address errors point to name resolution or a restricted destination. TCP failures mean the phone couldn’t connect. No reply means no data came back after connecting. Reply counts received data, even if the page didn’t load.",
                 "새 사이트를 열어도 요청 수가 그대로라면 브라우저의 프록시 설정을 확인하세요. DNS 오류는 주소 조회 실패, 주소 오류는 목적지 제한을 뜻합니다. TCP 실패는 연결을 맺지 못한 경우이고, 무응답은 연결 후 받은 데이터가 없는 경우예요. 응답이 있어도 페이지가 끝까지 열리지 않을 수 있어요.")
-            + "</p></details></section><section class=\"card\"><h2>"
-            + t("Automatic connection",
-                "자동 연결")
-            + "</h2><p>"
-            + t("Keep <b>zRelay Connect</b> running while you use this network. When you join the phone’s Wi-Fi, Connect opens a separate browser window with the proxy configured. On first use, enter the pairing code shown on your phone.",
-                "노트북에서 <b>zRelay Connect</b>를 실행해 두면 전용 Wi-Fi에 연결할 때 전용 브라우저 창에 프록시가 적용됩니다. 처음 한 번은 휴대전화의 연결 코드를 입력하세요. 사용 중에는 Connect를 계속 실행해 두세요.")
-            + "</p></section><details class=\"card\"><summary>"
+            + "</p></details></section><details open class=\"card\"><summary>"
             + t("PAC address and manual setup",
                 "자동 프록시 구성 주소와 수동 설정")
             + "</summary><p>"
-            + t("To connect without the helper, save your current proxy settings, then paste the PAC address below into your network settings.",
-                "도우미 없이 연결하려면 기존 설정을 기록한 후 아래 PAC 주소를 네트워크 설정에 입력하세요.")
+            + t("Save your existing proxy settings. Use the PAC address below or enter the proxy manually.",
+                "기존 설정을 기록한 후 아래 PAC 주소를 네트워크 설정에 입력하거나 프록시를 직접 설정하세요.")
             + "</p><div class=\"copy\"><input id=\"pac\" aria-label=\""
             + t("PAC address",
                 "자동 프록시 구성 주소")
@@ -297,9 +291,6 @@ final class RelayPage {
             + "</p></details><footer>"
             + t("This page shows phone approval status. Carrier sharing limits may apply.",
                 "이 화면은 휴대전화의 승인 상태를 표시합니다. 이동통신사 공유 한도가 적용될 수 있어요.")
-            + "　<a href=\"https://github.com/2lab-ai/zrelay/releases\" target=\"_blank\" rel=\"noreferrer noopener\">"
-            + t("Releases ↗",
-                "릴리스 보기 ↗")
-            + "</a></footer></main><script>@script</script></body></html>";
+            + "</footer></main><script>@script</script></body></html>";
     }
 }

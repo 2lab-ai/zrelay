@@ -1,11 +1,11 @@
 # Bulk transfer on Android
 
-Long transfers should spend less time moving the same bytes through the phone app. Short connections should avoid extra pipe setup. A user must be able to tell whether this path is active and turn it off. The first milestone measures local transport. Mobile-network performance remains an independent device test.
+Long transfers can use a kernel pipe to reduce user-space copying. Short connections avoid the setup cost. The phone shows how many bytes took the kernel path and provides a switch to disable it.
 
-| ID | Acceptance |
+| Requirement | Acceptance |
 |---|---|
-| T32 | Use a kernel pipe after the first 32 KiB of an eligible direction. Exercise ARM64 assembly and the portable C path. Test partial writes, interruptions, unsupported endpoints, early EOF, cancellation and concurrent bidirectional traffic. |
-| T33 | Keep accounting per IP. Preserve byte budgets, HTTP framing and revocation. Display kernel bytes, provide a saved switch and keep standard forwarding when unavailable. |
-| T34 | Offer an opt-in, local-only comparison with payload verification and automatic cleanup. Publish repeated comparisons to preview 6 with controls and limitations. |
+| T32 · Transfer | Exercise the kernel path after at least 32 KiB in each eligible direction. Cover ARM64 assembly and portable C, partial writes, interruptions, unsupported endpoints, early EOF, cancellation and concurrent bidirectional traffic. |
+| T33 · Accounting | Track bytes by IP. Preserve HTTP framing, revocation and byte budgets. Use standard forwarding when a budget applies or kernel forwarding is unavailable. |
+| T34 · Measurement | Offer a local, opt-in comparison with payload verification and automatic cleanup. Alternate standard and kernel forwarding under the same conditions. Report first-byte latency, throughput and the measured kernel byte count. |
 
-See [implementation and measurements](../docs/PERFORMANCE.md#preview-7). The experiment cannot demonstrate carrier classification, Wi-Fi range or world-leading speed.
+[Local measurements](../docs/PERFORMANCE.md) isolate transport costs. Use [physical-device checks](relay/loop.md) for Wi-Fi and mobile-network behavior.

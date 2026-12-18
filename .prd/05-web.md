@@ -1,10 +1,14 @@
-Status: in-progress
+# Website reachability
 
-# Preview 5 · Website reachability
+T22 · Resolve destinations on the phone's internet network. Check each address before connecting. Reject nonpublic routes and validate both the Android NAT64 prefix and the embedded IPv4 address. If the preferred family stalls, allow a connection attempt on the other family after 225 ms within the same deadline. Only the winning socket carries the request.
 
-The laptop showed an approval and reported a reset. The owner reports that only Google opened on the laptop while the phone could reach other sites. The preview 2 terminal capture showed 502 at CONNECT for Naver and GitHub, and 200 then HTTP 200 for Google and ChatGPT. After preview 5 was supplied, the owner reported improvement. No follow-up site-by-site numbers or carrier accounting measurements have been received.
+T23 · Show per-laptop counts for requests, upstream TCP connections, replies and failure stages in English and Korean. Keep destination names and payloads out of the connection log.
 
-- T22 · Avoid denying a public route when a resolver returns unusable alternatives. Only connect to individually checked, resolved addresses. Keep nonpublic ranges blocked. Validate the actual Android network prefix and embedded IPv4 for NAT64. Alternate address families within the existing deadline.
-- T23 · Separate approval, requests, upstream TCP, inbound bytes and failures. Show per-laptop counts in both languages, without recording domains or changing system proxy settings. Prove the distinction with an isolated real TLS exchange and an injected early close.
+## Acceptance
 
-The local and Android SDK checks do not establish the cause on this handset. Retest with the same URL on the phone, the affected browser and the dedicated browser as part of G1.
+- Confirm that the local setup page opens before approval and that an unapproved laptop cannot relay a public request.
+- After approval, compare the same HTTPS destination on the phone and in the laptop browser using PAC or a manual proxy. Repeat in the dedicated browser when Connect is enabled.
+- Verify that blocked addresses stay blocked even when a resolver also returns usable public addresses. Exercise an isolated TLS exchange and a server that closes before replying. Distinguish CONNECT success from a successful response from the site.
+- Verify that public HTTP forwarding requires explicit opt-in. The local setup address must remain reachable with public HTTP forwarding off.
+
+[Physical-device checklist](relay/loop.md)

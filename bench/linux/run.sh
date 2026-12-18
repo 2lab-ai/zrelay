@@ -1,36 +1,41 @@
 #!/usr/bin/env bash
+# A and B run identical classes. Only B enables the Linux splice adapter.
 set -euo pipefail
-cd "$(dirname "$0")"
-v6="${PREVIEW6:?Set PREVIEW6 to an unpacked v0.2.0-preview.6 source tree}"
-v7="$(cd "../.." && pwd)"
-[ -n "${JAVA_HOME:-}" ] || (echo 'Provide JAVA_HOME for OpenJDK 21' >&2; exit 2)
-export PATH="$JAVA_HOME/bin:$PATH"
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+order=${1:-ABBA}
+size=${2:-32}
+rounds=${3:-9}
+if [[ $# -gt 3 || ! $order =~ ^[AB]+$ || ! $size =~ ^[1-9][0-9]{0,3}$ || ! $rounds =~ ^[1-9][0-9]{0,3}$ ]] ||
+   (( size > 1024 || rounds > 1000 )); then
+    echo 'Usage: bash bench/linux/run.sh [order ABBA] [MiB 1..1024] [rounds 1..1000]' >&2
+    exit 2
+fi
+if [[ -n ${JAVA_HOME:-} ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 src=app/src/main/java/ai/twolab/relay
-native=$v7/app/src/main/cpp
-mkdir -p "$dir"/{A,B}
+native=app/src/main/cpp
+sources=("$src"/{LocalProxy,RelayPage}.java bench/RelayBench.java bench/linux/KernelRelay.java)
 java -version
-cc --version | head -1
 uname -srmo
-grep Cpus_allowed_list /proc/self/status
-sha256sum "$v6/$src"/{LocalProxy,RelayPage}.java "$v6/bench/RelayBench.java" "$v7/$src"/{LocalProxy,RelayPage}.java "$v7/bench/RelayBench.java" "$native"/{bridge.c,pump.c,pump.h,sigpipe.h,pump_arm64.S} KernelRelay.java host.c
-cc -shared -O3 -fPIC -Wall -Wextra -Werror -fvisibility=hidden -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
-   "$native"/{bridge.c,pump.c,pump_arm64.S} host.c -o "$dir/libzrelay.so"
-# Give both fixture servers the same single acceptor. The v6 production proxy is untouched.
-sed 's/try (Socket s = origin.accept()) {/Socket accepted; synchronized (origin) { accepted = origin.accept(); } try (Socket s = accepted) {/' "$v6/bench/RelayBench.java" > "$dir/A/RelayBench.java"
-javac --release 8 -Xlint:-options -encoding UTF-8 -d "$dir/A" "$v6/$src"/{LocalProxy,RelayPage}.java "$dir/A/RelayBench.java"
-javac --release 8 -Xlint:-options -encoding UTF-8 -d "$dir/B" "$v7/$src"/{LocalProxy,RelayPage}.java "$v7/bench/RelayBench.java" KernelRelay.java
-sequence=${1:-ABBA}
-for ((i=0; i<${#sequence}; i++)); do
-  variant=${sequence:i:1}
-  flags=()
-  case "$variant" in
-    A) desc='Preview 6, Java' ;;
-    B) desc='Working, JNI splice'; flags=(splice) ;;
-    *) exit 2 ;;
-  esac
-  printf '\nRun %s · %s · %s\n' "$((i+1))" "$variant" "$desc"
-  timeout 150s java -Xmx96m --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED \
-    -Djava.library.path="$dir" -cp "$dir/$variant" ai.twolab.relay.RelayBench 32 9 "${flags[@]}"
+sha256sum "${sources[@]}" "$native"/{bridge.c,pump.c,pump.h,sigpipe.h,pump_arm64.S} bench/linux/host.c
+if [[ $order == *B* ]]; then
+    jdk=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}
+    if [[ ! -f "$jdk/include/jni.h" || ! -f "$jdk/include/linux/jni_md.h" ]]; then
+        echo 'The splice path needs JAVA_HOME pointing to a Linux JDK with JNI headers. Use order A for Java alone.' >&2
+        exit 1
+    fi
+    cc --version | head -1
+    cc -shared -O3 -fPIC -Wall -Wextra -Werror -fvisibility=hidden -I"$jdk/include" -I"$jdk/include/linux" \
+       "$native"/{bridge.c,pump.c,pump_arm64.S} bench/linux/host.c -o "$dir/libzrelay.so"
+fi
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -proc:none -d "$dir" "${sources[@]}"
+printf 'Order %s\n' "$order"
+for ((i=0; i<${#order}; i++)); do
+    mode=${order:i:1}
+    flags=()
+    if [[ $mode == B ]]; then flags=(splice); fi
+    printf '\nRun %d · %s\n' "$((i+1))" "$mode"
+    timeout 150s java -Xmx96m --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED \
+        -Djava.library.path="$dir" -cp "$dir" ai.twolab.relay.RelayBench "$size" "$rounds" "${flags[@]}"
 done
