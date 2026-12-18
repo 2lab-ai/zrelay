@@ -18,6 +18,7 @@ public final class SharingNoticeTest {
                 assert body.contains(ko?"정확한 위치":"precise location")!=nearby;
                 assert body.contains(ko?"일반 HTTP":"Plain HTTP")==http;
                 assert body.contains(ko?"공개 키":"public key")==discovery;
+                assert body.contains("WPAD")==discovery && body.contains("80")==discovery;
                 assert body.contains(ko?"공유 종료":"Stop sharing") && body.contains("DNS");
                 assert body.contains(ko?"로컬 IP":"local IP");
                 assert body.contains(ko?"10건":"10 service events");

@@ -33,15 +33,16 @@ type linkTable map[linkID]*net.IPNet
 func (links linkTable) contains(p phone) bool {
 	ip := net.ParseIP(p.host)
 	n, ok := links[p.link]
-	if !ok || !peerOn(n, ip) {
-		return false
-	}
+	return ok && peerOn(n, ip) && !links.owns(ip)
+}
+
+func (links linkTable) owns(ip net.IP) bool {
 	for _, local := range links {
 		if local.IP.Equal(ip) {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // The watcher is the sole writer. Discovery may read an immutable snapshot
@@ -51,6 +52,7 @@ type monitor struct {
 	manageLogin func(string) error // Only set for a manual browser session on a terminal.
 	current     atomic.Pointer[observation]
 	links       func() linkTable
+	wake        chan struct{}
 }
 
 func (m *monitor) paired(all linkTable, manual net.IP) *observation {

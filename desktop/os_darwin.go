@@ -31,8 +31,8 @@ func openPage(url string) error         { return exec.Command("/usr/bin/open", u
 
 const networksetup = "/usr/sbin/networksetup"
 
-func gatewayCandidates() []net.IP {
-	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+func gatewayCandidates(parent context.Context) gatewayTable {
+	ctx, cancel := context.WithTimeout(parent, 1200*time.Millisecond)
 	defer cancel()
 	data, err := exec.CommandContext(ctx, networksetup, "-listallhardwareports").Output()
 	if err != nil {
@@ -50,6 +50,10 @@ func gatewayCandidates() []net.IP {
 		if len(fields) != 2 {
 			return nil
 		}
+		adapter, err := net.InterfaceByName(fields[1])
+		if err != nil {
+			return nil
+		}
 		var list []net.IP
 		for _, key := range []string{"server_identifier", "router"} {
 			b, err := exec.CommandContext(ctx, "/usr/sbin/ipconfig", "getoption", fields[1], key).Output()
@@ -62,7 +66,7 @@ func gatewayCandidates() []net.IP {
 				}
 			}
 		}
-		return list
+		return gatewayTable{adapter.Index: list}
 	}
 	return nil
 }

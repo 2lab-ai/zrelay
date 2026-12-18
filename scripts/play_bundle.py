@@ -6,15 +6,19 @@ import struct
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+import connect_assets
 
 APP = Path("app/src/main")
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 ABIS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62), "x86": (1, 3)}
 LIBS = {f"lib/{abi}/libzrelay.so": abi for abi in ABIS}
 ASSETS = ["MANIFESTO.md", "MANIFESTO.ko.md", "privacy-en.txt", "privacy-ko.txt"]
-CONFIG = {"optimizations": {"uncompressNativeLibraries": {
-    "enabled": True, "alignment": "PAGE_ALIGNMENT_16K"
-}}}
+CONFIG = {
+    "compression": {"uncompressedGlob": ["assets/connect/*"]},
+    "optimizations": {"uncompressNativeLibraries": {
+        "enabled": True, "alignment": "PAGE_ALIGNMENT_16K"
+    }}
+}
 
 
 def require(condition, message):
@@ -158,18 +162,30 @@ def module(work):
             data = (work / name).read_bytes()
             elf(data, abi)
             out.writestr(name, data, compress_type=zipfile.ZIP_STORED)
+    connect_assets.embed(work / "base.zip", Path("out"))
     (work / "bundle-config.json").write_text(json.dumps(CONFIG), encoding="utf-8")
+
+
+def verify_assets(entries):
+    assets = {n for n in entries if "assets" in n.split("/")[:-1] and not n.endswith("/")}
+    expected = {"base/assets/" + a for a in ASSETS} | {"base/" + n for n in connect_assets.ENTRIES}
+    require(assets == expected, "missing or unexpected assets in Play bundle")
 
 
 def verify(path, xml, config, profile="release"):
     manifest(xml, profile)
-    native = json.loads(config.read_text(encoding="utf-8"))["optimizations"]["uncompressNativeLibraries"]
+    options = json.loads(config.read_text(encoding="utf-8"))
+    require("assets/connect/*" in options["compression"]["uncompressedGlob"],
+            "missing uncompressed Connect assets configuration")
+    native = options["optimizations"]["uncompressNativeLibraries"]
     require(native.get("enabled") is True and native.get("alignment") == "PAGE_ALIGNMENT_16K",
             "bundle must request 16 KiB alignment for uncompressed JNI libraries")
     with zipfile.ZipFile(path) as bundle:
         entries = set(bundle.namelist())
         require(len(entries) == len(bundle.namelist()) and bundle.testzip() is None,
                 "duplicate bundle entries or bad ZIP CRC")
+        verify_assets(entries)
+        connect_assets.verify_contents(bundle, prefix="base/")
         for name in ["BundleConfig.pb", "base/manifest/AndroidManifest.xml", "base/resources.pb",
                      "base/dex/classes.dex"] + ["base/assets/" + a for a in ASSETS]:
             require(bundle.getinfo(name).file_size, "empty bundle entry " + name)

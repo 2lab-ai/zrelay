@@ -4,13 +4,13 @@ The Play build produces an **unsigned Android App Bundle** for `ai.twolab.relay`
 
 ## GitHub Actions
 
-[Verify unsigned Android App Bundle](../.github/workflows/play-aab.yml) runs on pushes to designated verification branches in the private repository. It checks the relay on Linux and emulated ARM64 before compiling all four Android ABIs. With unfinished contact fields, automatic builds produce an explicitly labeled QA bundle.
+[Verify unsigned Android App Bundle](../.github/workflows/play-aab.yml) runs on pushes to `play/verify-aab-*` branches when the repository is private. On a public repository the job is skipped. Use the local steps below to build and verify the bundle. It checks the relay on Linux and emulated ARM64 before compiling all four Android ABIs. With unfinished contact fields, automatic builds produce an explicitly labeled QA bundle.
 
 To prepare an upload, set the same confirmed publisher and public contact in both policy files and run the strict build below. Download the unsigned bundle and checksum together, then compare the policy artifact with the public page. These artifacts expire after seven days. The workflow has read-only repository access, no signing identity and no Play publishing step.
 
 ## Local inputs
 
-Use a Linux x86-64 host with an existing JDK 21, Python 3.9+, Bash and GNU core utilities. The host regression tests also use a C compiler. Use the project SDK platform `android-37.0`, Build Tools `35.0.0` for D8 and lambda stubs, and NDK r28c `28.2.13676358`. Point `AAPT2` to a trusted, executable Google Maven AAPT2 supporting protobuf output. Use the standalone bundletool-all 1.18.3 JAR with support for `PAGE_ALIGNMENT_16K`. Record tool versions and file checksums on the approved host.
+Use a Linux x86-64 host with JDK 21, Go 1.22+, Python 3.9+, Bash and GNU core utilities. Put `javac`, `go` and `sha256sum` on your path. CI selects Go 1.27.5. The host regression tests also use a C compiler. Use the project SDK platform `android-37.0`, Build Tools `35.0.0` for D8 and lambda stubs, and NDK r28c `28.2.13676358`. Point `AAPT2` to a trusted, executable Google Maven AAPT2 supporting protobuf output. Use the standalone bundletool-all 1.18.3 JAR with support for `PAGE_ALIGNMENT_16K`. Record tool versions and file checksums on the approved host.
 
 Confirm the publisher and contact fields in both `app/src/main/assets/privacy-en.txt` and `privacy-ko.txt`. Verify that the public policy and support details match the release. These are zRelay release checks. They cannot verify ownership of an address, a published policy, or the developer account.
 
@@ -32,9 +32,9 @@ The script has no network, SDK installation, signing, credential generation, or 
 ## What the build validates
 
 1. The source manifest and localized policy markers are checked before compilation. The script calls AAPT2 with protobuf output, compiles application Java, builds release DEX with D8, and invokes the existing native build for four ABIs.
-2. The Python packager creates a base module ZIP containing the protobuf manifest, resources, bilingual policy and manifesto, DEX, and the JNI libraries. The bundle requests uncompressed native libraries at 16 KiB alignment.
+2. The build runs `scripts/desktop.sh` and packages the [six offline Connect ZIPs](BUILD.md#offline-connect-downloads) with their SHA-256 files under `base/assets/connect/`. The phone serves the packaged files locally to approved laptops. The desktop executables run only on the laptop. The base module also contains the protobuf manifest, resources, bilingual policy and manifesto, DEX and JNI libraries. The bundle requests uncompressed native libraries at 16 KiB alignment.
 3. The script invokes `bundletool build-bundle`, `validate`, `dump manifest` and `dump config`. Before publishing to the local output directory it checks release flags, permissions, the connected-device foreground service, package metadata, ZIP integrity, native inventory and ELF load segments. A valid ZIP on its own cannot establish that an Android bundle is usable.
-4. `verify` can be run separately against a bundle with just Java, Python, core utilities and bundletool available. It checks bundle content only. It does not authenticate a signature or establish that an installed split APK respects the requested alignment.
+4. `verify` can be run separately against a bundle with just Java, Python, core utilities and bundletool available. It checks the embedded Connect files and other bundle contents without running Go. It does not authenticate a signature or establish that an installed split APK respects the requested alignment.
 
 ## Separate approvals before distribution
 
@@ -68,7 +68,7 @@ The candidate uses a temporary manifest with the visible label **zRelay QA** and
 
 ## Check unsigned splits and the signed output
 
-Both build modes require **bundletool-all 1.18.3**. After bundle validation, the Java API creates an unsigned, temporary APK set without consulting the default debug keystore. The build rejects any APK signing block or JAR signature in that set. It checks DEX presence, all four ABIs, matching JNI payloads, ELF alignment, ZIP offsets and Build Tools zipalign. Temporary APKs are discarded. Use a separate device test for actual Play-generated APKs.
+Both build modes require **bundletool-all 1.18.3**. After bundle validation, the Java API creates an unsigned, temporary APK set without consulting the default debug keystore. The build rejects any APK signing block or JAR signature in that set. It checks the Connect assets, DEX presence, all four ABIs, matching JNI payloads, ELF alignment, ZIP offsets and Build Tools zipalign. Temporary APKs are discarded. Use a separate device test for actual Play-generated APKs.
 
 After signing separately in the approved signing environment, run the following verification with the public SHA-256 fingerprint of the **upload** certificate from an independent source. The tool has no access to the private key. It checks JAR signatures, the pin, and equality of the unpacked unsigned and signed payloads. Verify the delivery certificate separately in Play Console.
 

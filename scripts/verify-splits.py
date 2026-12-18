@@ -8,9 +8,10 @@ import tempfile
 import zipfile
 
 from play_bundle import LIBS, elf, require
+import connect_assets
 
 
-def check_apk(data, expected, seen):
+def check_apk(data, expected, seen, downloads):
     # These generated APKs are small and non-ZIP64. Locate the signing-block footer.
     eocd = data.rfind(b'PK\x05\x06')
     require(eocd >= 0 and eocd + 22 == len(data), "unexpected APK ZIP footer")
@@ -20,6 +21,15 @@ def check_apk(data, expected, seen):
         names = set(apk.namelist())
         require(apk.testzip() is None and len(names) == len(apk.namelist()), "invalid APK ZIP")
         require("AndroidManifest.xml" in names, "missing APK manifest")
+        if "classes.dex" in names:
+            connect_assets.verify_contents(apk)
+            for key, value in downloads.items():
+                require(apk.getinfo(key).file_size == len(value) and apk.read(key) == value,
+                        "Connect asset differs from bundle " + key)
+            print("PASS Connect · six ZIPs and hashes · uncompressed · bundle bytes match")
+        else:
+            require(not any(n.startswith(connect_assets.ROOT) for n in names),
+                    "unexpected Connect files outside base split")
         require(not any(n.upper().startswith("META-INF/") and
                         n.upper().endswith((".SF", ".RSA", ".DSA", ".EC")) for n in names),
                 "unexpected JAR signature files")
@@ -45,6 +55,7 @@ def check_apk(data, expected, seen):
 def verify_splits(aab, apks, zipalign):
     with zipfile.ZipFile(aab) as bundle:
         expected = {n: bundle.read("base/" + n) for n in LIBS}
+        downloads = {n: bundle.read("base/" + n) for n in connect_assets.ENTRIES}
     seen = set()
     has_dex = False
     with zipfile.ZipFile(apks) as archive, tempfile.TemporaryDirectory() as tmp:
@@ -57,7 +68,7 @@ def verify_splits(aab, apks, zipalign):
             payload = archive.read(name)
             path = Path(tmp) / f"split-{i}.apk"
             path.write_bytes(payload)
-            has_dex |= check_apk(payload, expected, seen)
+            has_dex |= check_apk(payload, expected, seen, downloads)
             subprocess.run([str(zipalign), "-c", "-P", "16", "4", str(path)], check=True)
             print("PASS zipalign · " + name)
     require(has_dex and seen == set(expected), "expected a code split and JNI for all four ABIs")

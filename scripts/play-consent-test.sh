@@ -115,5 +115,5 @@ public final class SettingsConsentTest {
 JAVA
 cd - >/dev/null
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 8 -Xlint:-options -proc:none -d "$work/out" \
-    "$work/src/"*.java "$src"/{RelaySettings,SharingNotice,SessionRecovery,WifiProfile,LocalProxy,RelayPage}.java
+    "$work/src/"*.java "$src"/{RelaySettings,SharingNotice,SessionRecovery,WifiProfile,ConnectDownloads,LocalProxy,RelayPage}.java
 java -ea -cp "$work/out" ai.twolab.relay.SettingsConsentTest

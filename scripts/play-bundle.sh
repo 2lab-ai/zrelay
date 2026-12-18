@@ -30,6 +30,8 @@ else
     missing 'BUNDLETOOL_JAR must point to a trusted local bundletool-all JAR'
 fi
 if [[ "$mode" != verify* ]]; then
+    command -v javac >/dev/null || missing 'JDK javac for the Connect discovery test'
+    GOTOOLCHAIN=local go version 2>/dev/null | grep -q '^go version go' || missing 'Go toolchain for Connect'
     if command -v java >/dev/null; then
         java -m jdk.compiler/com.sun.tools.javac.Main -version || missing 'JDK compiler module'
         java -m jdk.jartool/sun.tools.jar.Main --version || missing 'JDK jar module'
@@ -77,6 +79,7 @@ verify_bundle() {
 }
 if [[ "$mode" == verify* ]]; then verify_bundle "$2"; sha256sum "$2"; exit 0; fi
 
+bash scripts/desktop.sh
 app=app/src/main
 mkdir -p "$work"/{generated,classes,dex,assets}
 cp MANIFESTO.md MANIFESTO.ko.md "$app"/assets/privacy-{en,ko}.txt "$work/assets/"
@@ -97,6 +100,7 @@ bash scripts/native.sh "$work"
 python3 scripts/play_bundle.py module "$work"
 bundletool build-bundle --modules="$work/base.zip" --config="$work/bundle-config.json" --output="$work/zRelay.aab"
 verify_bundle "$work/zRelay.aab"
+python3 -B scripts/connect_assets.py verify-bundle "$work/zRelay.aab"
 
 # Direct Java API leaves signing unconfigured. No access to default debug credentials.
 java -cp "$BUNDLETOOL_JAR" scripts/UnsignedApks.java "$work/zRelay.aab" "$work/unsigned.apks" "$AAPT2"

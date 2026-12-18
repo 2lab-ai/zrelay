@@ -10,6 +10,7 @@ import java.util.Locale;
 final class RelayPage {
     private final String template;
     private final String pac;
+    private final String csp;
 
     private final boolean korean;
 
@@ -18,10 +19,18 @@ final class RelayPage {
     }
 
     RelayPage(String host, int port, boolean http, boolean https, boolean korean) {
+        this(host, port, http, https, korean, ConnectDownloads.NONE);
+    }
+
+    RelayPage(String host, int port, boolean http, boolean https, boolean korean, ConnectDownloads downloads) {
         this.korean = korean;
         String protocols = http && https ? "HTTP · HTTPS" : http ? "HTTP" : "HTTPS";
-        template = content(https).replace("@host", host).replace("@port", Integer.toString(port))
-                .replace("@protocols", protocols).replace("@script", SCRIPT);
+        String script = downloads.available() ? SCRIPT + PLATFORM_SCRIPT : SCRIPT;
+        csp = "default-src 'none'; connect-src 'self'; script-src 'sha256-"
+                + hash(script) + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+                + "form-action 'none'; frame-ancestors 'none'";
+        template = content(https, downloads).replace("@host", host).replace("@port", Integer.toString(port))
+                .replace("@protocols", protocols).replace("@script", script);
         pac = pacScript(host + ":" + port, http, https);
     }
 
@@ -30,7 +39,7 @@ final class RelayPage {
     }
 
     String pac() { return pac; }
-    String csp() { return CSP; }
+    String csp() { return csp; }
 
     // No DNS queries in PAC. The phone rejects disabled web protocols with a local 403.
     // Never add a DIRECT fallback to a public web route when the phone is unreachable.
@@ -128,13 +137,76 @@ final class RelayPage {
             + "document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });\n"
             + "timer = setTimeout(update, hero.dataset.state === 'pending' ? 250 : 1000);";
 
-    private static final String CSP = "default-src 'none'; connect-src 'self'; script-src 'sha256-"
-            + hash(SCRIPT) + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
-            + "form-action 'none'; frame-ancestors 'none'";
+    // Browser UA strings often hide CPU type. Keep both choices, even on an apparent Intel Mac.
+    private static final String PLATFORM_SCRIPT = "\nconst ua = navigator.userAgent || '';\n"
+            + "const mobile = /Android|iPhone|iPad|iPod|CrOS|Mobile/i.test(ua)"
+            + " || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);\n"
+            + "const os = mobile ? '' : /Windows NT/i.test(ua) ? 'windows'"
+            + " : /Macintosh|Mac OS X/i.test(ua) ? 'macos' : /Linux/i.test(ua) ? 'linux' : '';\n"
+            + "const files = document.getElementById('platforms');\n"
+            + "const match = files.querySelector('[data-os=\"' + os + '\"]');\n"
+            + "if (match) {\n"
+            + "  files.prepend(match);\n"
+            + "  for (const group of files.children) group.open = group === match;\n"
+            + "}\n";
+
+    private static final String DOWNLOAD_STYLE =
+              "#hero:not([data-state=approved])~#connect .files,#hero[data-state=approved]~#connect .notice,"
+            + "#hero:not([data-state=approved]):not([data-state=pending])~#connect{display:none}"
+            + "#platforms{margin:12px 0;border-bottom:1px solid var(--line)}"
+            + "#platforms details{padding:10px 0;border-top:1px solid var(--line)}"
+            + "#platforms summary{font-size:16px}.choices{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}"
+            + ".choices div{flex:1 1 220px}.choices a{font-size:13px;color:var(--muted);text-underline-offset:3px}"
+            + ".choices .zip{display:block;text-align:center;font-size:15px;text-decoration:none;margin-bottom:4px;"
+            + "padding:11px;border-radius:9px;font-weight:650;color:var(--surface);background:var(--ink)}"
+            + ".zip:hover{opacity:.85}.files code{background:var(--soft);padding:3px 5px;border-radius:4px}";
 
     private String t(String en, String ko) { return korean ? ko : en; }
 
-    private String content(boolean https) {
+    private String choice(ConnectDownloads.File zip, String label) {
+        if (zip == null) return "";
+        return "<div><a class=\"zip\" download href=\"" + zip.path() + "\">↓ " + label
+                + "</a><small>ZIP · " + String.format(Locale.ROOT, "%.1f", zip.size / 1000000.0)
+                + " MB　</small><a download href=\"" + zip.path() + ".sha256\" aria-label=\""
+                + zip.name + " SHA-256\">SHA-256</a></div>";
+    }
+
+    private String platform(ConnectDownloads downloads, String os, String title) {
+        ConnectDownloads.File arm = downloads.archive(os, "arm64");
+        ConnectDownloads.File x64 = downloads.archive(os, "amd64");
+        if (arm == null && x64 == null) return "";
+        String choices = os.equals("macos")
+                ? choice(arm, t("Apple silicon · ARM64", "Apple 실리콘 · ARM64")) + choice(x64, "Intel · x64")
+                : choice(x64, "Intel / AMD · x64") + choice(arm, "ARM64");
+        String command = os.equals("windows") ? ".\\zRelay-Connect.exe" : "./zRelay-Connect";
+        return "<details open data-os=\"" + os + "\"><summary>" + title
+                + "</summary><div class=\"choices\">" + choices + "</div><p>"
+                + t("Unzip, then run this in the extracted folder using a terminal.",
+                    "압축을 풀고 해당 폴더에서 터미널을 열어 실행하세요.")
+                + " <code>" + command + t("", " -lang ko") + "</code></p></details>";
+    }
+
+    private String downloadCard(ConnectDownloads downloads) {
+        if (!downloads.available()) return "";
+        return "<section class=\"card\" id=\"connect\"><h2>"
+                + t("Download zRelay Connect", "zRelay Connect 다운로드") + "</h2><p class=\"notice\">"
+                + t("Approve this laptop to download directly from your phone.",
+                    "휴대전화에서 이 노트북을 승인하면 바로 내려받을 수 있어요.")
+                + "</p><div class=\"files\"><p>"
+                + t("Choose your processor. The ZIP comes from your phone over Wi-Fi, even when you’re offline.",
+                    "노트북의 프로세서를 선택하세요. 인터넷 없이도 Wi-Fi로 휴대전화에서 ZIP을 바로 받아요.")
+                + "</p><div id=\"platforms\">"
+                + platform(downloads, "macos", "macOS") + platform(downloads, "windows", "Windows")
+                + platform(downloads, "linux", "Linux") + "</div><p>"
+                + t("On your phone, turn on <b>Auto proxy discovery</b> before starting Wi-Fi. Enter the phone’s pairing code in the terminal to open a dedicated browser window.",
+                    "휴대전화에서 <b>프록시 자동 검색</b>을 켜고 Wi-Fi를 시작하세요. 터미널에 휴대전화의 페어링 코드를 입력하면 전용 브라우저 창이 열려요.")
+                + "</p><p><small>"
+                + t("Local HTTP downloads are unencrypted. Before opening the ZIP, check its SHA-256 using <b>Verify Connect download</b> on the phone.",
+                    "로컬 HTTP 다운로드는 암호화되지 않아요. 압축을 풀기 전에 휴대전화의 <b>Connect 다운로드 검증</b>에서 ZIP의 SHA-256을 대조하세요.")
+                + "</small></p></div></section>";
+    }
+
+    private String content(boolean https, ConnectDownloads downloads) {
         return "<!doctype html><html "
             + t("lang=\"en\"",
                 "lang=\"ko\"")
@@ -162,7 +234,8 @@ final class RelayPage {
             + ".info small{display:block;color:#b9b9b9;margin-bottom:2px}.info strong{font-variant-numeric:tabular-nums;font-size:18px}"
             + ".card{margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:22px 26px;background:var(--surface)}"
             + ".card p{margin-top:7px}summary{cursor:pointer}summary::marker{font-size:.8em}summary:hover,footer a:hover{text-decoration:underline}"
-            + "#hero:not([data-state=approved])+#diagnostics{display:none}#diagnostics .split{flex-wrap:wrap;gap:6px 12px}"
+            + "#hero:not([data-state=approved])~#diagnostics{display:none}#diagnostics .split{flex-wrap:wrap;gap:6px 12px}"
+            + (downloads.available() ? DOWNLOAD_STYLE : "")
             + "#webTest{padding:9px 14px;font-size:14px}#counters{white-space:pre-line;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}"
             + "#diagnostics summary{font-size:14px;margin-top:9px;color:var(--muted)}.copy{margin-top:14px;gap:8px}"
             + "input,button{font:inherit;font-size:14px;border-radius:9px;padding:12px;border:1px solid var(--line)}"
@@ -250,6 +323,7 @@ final class RelayPage {
             + t("Protocols",
                 "허용 방식")
             + "</small><strong>@protocols</strong></div></div></section>"
+            + downloadCard(downloads)
             + "<section class=\"card\" id=\"diagnostics\"><div class=\"split\"><h2>"
             + t("This laptop’s web traffic", "이 노트북의 웹 연결")
             + "</h2>"
@@ -285,6 +359,9 @@ final class RelayPage {
             + "</li><li><b>Windows</b>　"
             + t("Go to Settings → Network & internet → Proxy → Use setup script and enter the script address.",
                 "설정 → 네트워크 및 인터넷 → 프록시 → 설정 스크립트 사용에서 스크립트 주소를 입력하세요.")
+            + "</li><li><b>Linux (GNOME)</b>　"
+            + t("Go to Network → Network proxy → Automatic and enter the URL.",
+                "네트워크 → 네트워크 프록시 → 자동에서 URL을 입력하세요.")
             + "</li></ol><p>"
             + t("For manual <b>@protocols</b> setup, use <b>@host</b> as the server and <b>@port</b> as the port. Restore your original proxy settings when done.",
                 "수동 설정은 <b>@protocols</b> 프록시 서버에 <b>@host</b>, 포트에 <b>@port</b>를 입력하세요. 공유를 마치면 기존 설정으로 복원하세요.")

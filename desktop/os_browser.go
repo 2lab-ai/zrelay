@@ -56,7 +56,7 @@ func startBrowser(host string, port int, showPage bool) (func() error, error) {
 		select {
 		case <-exited:
 			os.RemoveAll(profile)
-			return nil, errors.New(msg("The browser exited unexpectedly. Check permission to launch Chrome or Edge.", "전용 브라우저가 바로 종료됐습니다. Chrome 또는 Edge 실행 권한을 확인하세요"))
+			return nil, errors.New(msg("The browser exited unexpectedly. Check permission to launch the browser.", "전용 브라우저가 바로 종료됐습니다. 브라우저 실행 권한을 확인하세요"))
 		case <-time.After(400 * time.Millisecond):
 		}
 		return func() error {
@@ -83,5 +83,5 @@ func startBrowser(host string, port int, showPage bool) (func() error, error) {
 			return fmt.Errorf(msg("Please remove the temporary profile after the browser exits (%s)", "임시 프로필을 지울 수 없습니다. 브라우저가 종료된 후 삭제하세요: %s"), profile)
 		}, nil
 	}
-	return nil, errors.New(msg("Chrome or Edge was not found in its default location. See manual setup on your phone.", "Chrome 또는 Edge를 기본 설치 위치에서 찾지 못했습니다. 휴대전화의 수동 설정 안내를 확인하세요"))
+	return nil, errors.New(msg("No supported browser found in its default location. See manual setup on your phone.", "지원하는 브라우저를 기본 설치 위치에서 찾지 못했습니다. 휴대전화의 수동 설정 안내를 확인하세요"))
 }

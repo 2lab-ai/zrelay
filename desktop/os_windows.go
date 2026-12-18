@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -63,7 +64,7 @@ func openPage(url string) error {
 	return nil
 }
 
-func gatewayCandidates() []net.IP {
+func gatewayCandidates(_ context.Context) gatewayTable {
 	var n uint32
 	if syscall.GetAdaptersInfo(nil, &n) != syscall.ERROR_BUFFER_OVERFLOW || n == 0 || n > 4<<20 {
 		return nil
@@ -73,12 +74,13 @@ func gatewayCandidates() []net.IP {
 	if syscall.GetAdaptersInfo(info, &n) != nil {
 		return nil
 	}
-	var list []net.IP
+	list := make(gatewayTable)
 	for a := info; a != nil; a = a.Next {
+		index := int(a.Index)
 		for _, item := range []*syscall.IpAddrString{&a.DhcpServer, &a.GatewayList} {
 			ip := net.ParseIP(strings.TrimRight(string(item.IpAddress.String[:]), "\x00"))
 			if ip.To4() != nil && ip.IsPrivate() {
-				list = append(list, ip)
+				list[index] = append(list[index], ip)
 			}
 		}
 	}

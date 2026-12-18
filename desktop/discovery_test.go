@@ -112,6 +112,60 @@ func TestTargetBoundaries(t *testing.T) {
 	}
 }
 
+func TestGatewaysStayOnTheirAdapter(t *testing.T) {
+	wifi, ethernet := linkID{index: 4}, linkID{index: 9}
+	links := linkTable{wifi: sampleNetwork(), ethernet: sampleNetwork()}
+	links[ethernet].IP = net.ParseIP("192.168.169.76")
+	router := net.ParseIP("192.168.169.1")
+	dhcp := net.ParseIP("192.168.169.2")
+	gateways := gatewayTable{wifi.index: {router, router, net.ParseIP("10.0.0.1")}, ethernet.index: {dhcp}}
+	for link, want := range map[linkID]net.IP{wifi: router, ethernet: dhcp} {
+		got := gateways.targets(link, links)
+		if len(got) != 1 || !got[0].Equal(want) {
+			t.Fatalf("adapter %d got %v, want %v", link.index, got, want)
+		}
+	}
+	if !links.owns(links[ethernet].IP) || links.owns(router) {
+		t.Fatal("incorrect self-address filter")
+	}
+}
+
+func TestRediscoveryWakesImmediately(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	rounds := make(chan struct{}, 2)
+	m := &monitor{
+		wake: make(chan struct{}, 1),
+		links: func() linkTable {
+			rounds <- struct{}{}
+			return nil // Start no network I/O.
+		},
+	}
+	m.rediscover()
+	m.rediscover()
+	if len(m.wake) != 1 {
+		t.Fatal("repeated requests did not coalesce")
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.discover(ctx, nil, nil)
+	}()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-rounds:
+		case <-ctx.Done():
+			t.Fatal("discovery waited for the periodic tick")
+		}
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("discovery did not stop")
+	}
+}
+
 func TestPairing(t *testing.T) {
 	if parseCode("aaaa 1111-FaCe") != "AAAA1111FACE" || parseCode("AAAA-1111") != "" || parseCode("AAAA-1111-ZFFF") != "" {
 		t.Fatal("bad code normalization")
@@ -221,8 +275,16 @@ func TestWatchPairAndExit(t *testing.T) {
 		return func() error { stops++; return nil }, nil
 	}
 	done := make(chan error, 1)
-	m := &monitor{links: func() linkTable { return linkTable{p.link: sampleNetwork()} }}
+	m := &monitor{links: func() linkTable { return linkTable{p.link: sampleNetwork()} }, wake: make(chan struct{}, 1)}
 	go func() { done <- m.watch(ctx, false, path, "", in, replies, ticks, connect) }()
+	expectProbe := func() {
+		t.Helper()
+		select {
+		case <-m.wake:
+		case <-ctx.Done():
+			t.Fatal("missing discovery request")
+		}
+	}
 	input := func(line string) {
 		select {
 		case in <- line:
@@ -239,6 +301,7 @@ func TestWatchPairAndExit(t *testing.T) {
 	}
 	send(p) // before pairing
 	input("AAAA-AAAA-AAAA")
+	expectProbe()
 	send(bad)
 	send(p)
 	send(p)
@@ -248,7 +311,9 @@ func TestWatchPairAndExit(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("tick timeout")
 	}
+	expectProbe()
 	input("r")
+	expectProbe()
 	send(p)
 	input("q")
 	select {

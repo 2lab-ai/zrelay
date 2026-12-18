@@ -59,13 +59,16 @@ public final class SettingsActivity extends RelayScreen {
         button(app,tr("Our manifesto","사용자 권리 선언"),soft,ink,
                 v->startActivity(new Intent(this,ManifestoActivity.class)));
         LinearLayout auto=card(tr("Automatic setup","자동 연결"));
-        discovery=option(auto,tr("Set up the laptop proxy","노트북에서 자동 설정"),1);
+        discovery=option(auto,tr("Auto proxy discovery","프록시 자동 검색"),1);
         page=option(auto,tr("Open the setup page","연결 안내 자동 열기"),2);
         discovery.setOnCheckedChangeListener((v,enabled)->{
             page.setEnabled(enabled);
             page.setAlpha(enabled?1f:0.45f);
         });
-        text(auto,tr("Use zRelay Connect to open a separate browser window. This shares a signed installation identifier with devices on your private Wi-Fi. For manual setup or PAC, leave this off.","zRelay Connect로 별도 브라우저 창을 엽니다. 전용 Wi-Fi의 기기에 앱 설치별로 서명된 식별 정보를 보냅니다. 수동 설정이나 PAC를 쓸 때는 꺼 두세요."),13,muted,false,5);
+        text(auto,tr("zRelay Connect finds this phone and opens a separate browser. Discovery shares the app’s public key on your private Wi-Fi.",
+                "zRelay Connect가 이 휴대전화를 찾아 별도 브라우저 창을 엽니다. 검색을 위해 전용 Wi-Fi의 기기에 앱 설치별 공개 키를 보냅니다."),13,muted,false,5);
+        text(auto,tr("For networks configured for WPAD, zRelay serves /wpad.dat on port 80 when available. If your laptop cannot find it, use Connect or enter the PAC URL.",
+                "WPAD를 지원하도록 설정한 네트워크에서는 80번 포트를 사용할 수 있을 때 /wpad.dat를 제공합니다. 노트북이 찾지 못하면 Connect를 쓰거나 PAC 주소를 입력하세요."),13,muted,false,8);
 
         LinearLayout power=card(tr("Screen lock","화면 잠금"));
         keepAwake=option(power,tr("Keep sharing when locked","잠금 상태에서 공유 유지"),14);

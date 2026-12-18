@@ -114,7 +114,7 @@ public final class MainActivity extends RelayScreen {
     TextView remaining,kernelUsage;
     RelaySettings savedSettings=RelaySettings.DEFAULT;
     TextView status,headline,subline,ssid,password,endpoint,amount,guideTitle,guide,capacity,error;
-    Button start,reveal,settings;
+    Button start,reveal,settings,checksums;
     RadioGlyph icon;
     String rendered="",lastWifi="";
     boolean showPass=false,requesting=false;
@@ -176,6 +176,7 @@ public final class MainActivity extends RelayScreen {
         guideTitle=text(setup,tr("Setup","연결 방법"),17,ink,true,0);
         guide=text(setup,"",14,muted,false,12);guide.setLineSpacing(dp(4),1);
         button(setup,tr("Manual setup and PAC URL","수동 설정 · PAC 주소"),ink,surface,v->instructions());
+        checksums=button(setup,tr("Verify Connect download","Connect 다운로드 검증"),soft,ink,v->verifyConnect());
         button(setup,tr("Privacy policy","개인정보 처리방침"),soft,ink,v->openPrivacy());
         footer=text(content,"",12,muted,false,16);
         footer.setLineSpacing(dp(3),1);
@@ -191,6 +192,30 @@ public final class MainActivity extends RelayScreen {
     String protocols(RelaySettings o){
         return o.http&&o.https?tr("HTTP and HTTPS","HTTP와 HTTPS"):o.http?"HTTP":"HTTPS";
     }
+    void verifyConnect(){
+        RelayService service=RelayService.running;
+        if(service==null)return;
+        ConnectDownloads catalog=service.catalog();
+        List<String> names=new ArrayList<>(),hashes=new ArrayList<>();
+        for(String os:new String[]{"macos","windows","linux"}){
+            for(String cpu:new String[]{"arm64","amd64"}){
+                ConnectDownloads.File file=catalog.archive(os,cpu);
+                if(file!=null){names.add(file.name);hashes.add(file.sha256);}
+            }
+        }
+        if(names.isEmpty())return;
+        new AlertDialog.Builder(this).setTitle(tr("Select the ZIP you downloaded","다운로드한 ZIP을 선택하세요"))
+            .setItems(names.toArray(new String[0]),(dialog,i)->{
+                String name=names.get(i);
+                String command=(name.contains("-windows-")?"Get-FileHash -Algorithm SHA256 ":
+                        name.contains("-macos-")?"shasum -a 256 ":"sha256sum ")+name;
+                String hint=tr("In your download folder, run this command. Only open the ZIP if all 64 digits match.",
+                        "파일을 받은 폴더에서 다음 명령을 실행하세요. 아래 64자리와 모두 일치할 때만 ZIP을 여세요.");
+                new AlertDialog.Builder(this).setTitle("SHA-256")
+                    .setMessage(hint+"\n\n"+command+"\n\n"+hashes.get(i))
+                    .setPositiveButton(tr("Done","확인"),null).show();
+            }).show();
+    }
     void instructions(){
         RelayService s=RelayService.running;
         RelaySettings o=current();
@@ -198,20 +223,20 @@ public final class MainActivity extends RelayScreen {
         String root="http://"+host+":"+o.port+"/";
         String tip=!korean?
                 "Join the private Wi-Fi. Open this address in the laptop browser and approve the matching IP on your phone.\n\n"+
-                root+"\n\nAutomatic proxy configuration (PAC)\n"+root+"proxy.pac\n\n"+
+                root+"\n\nConnect for macOS, Windows and Linux\nDownload the ZIP directly from this phone. Check its SHA-256 with Verify Connect download before you open it. Enable Auto proxy discovery in Settings before starting Wi-Fi to pair.\n\nAutomatic proxy configuration (PAC)\n"+root+"proxy.pac\n\n"+
                 "Mac\nSystem Settings → Network → Wi-Fi → Details → Proxies. Turn on Automatic proxy configuration and enter the PAC URL.\n\n"+
                 "Windows\nSettings → Network & internet → Proxy. Enable Use setup script and enter the PAC URL.\n\n"+
                 "Manual entry\nUse "+host+" and port "+o.port+" for "+protocols(o)+".\n\n"+
                 "Restore your previous settings when done. UDP and apps that ignore the proxy are unsupported.":
                 "먼저 노트북을 전용 Wi-Fi에 연결하세요. 다음 주소를 브라우저에서 열고 휴대전화에서 같은 IP를 승인하세요.\n\n"+
-                root+"\n\n자동 프록시 구성(PAC)\n"+root+"proxy.pac\n\n"+
+                root+"\n\nmacOS · Windows · Linux용 Connect\n이 주소에서 ZIP을 받아 ‘Connect 다운로드 검증’으로 SHA-256을 확인하세요. 페어링하려면 Wi-Fi를 시작하기 전에 설정에서 프록시 자동 검색을 켜세요.\n\n자동 프록시 구성(PAC)\n"+root+"proxy.pac\n\n"+
                 "Mac\n시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시에서 자동 프록시 구성에 위 PAC 주소를 입력하세요.\n\n"+
                 "Windows\n설정 → 네트워크 및 인터넷 → 프록시에서 설정 스크립트 사용을 켜고 PAC 주소를 입력하세요.\n\n"+
                 "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
                 "종료 후 원래 설정으로 복원하세요. 프록시를 무시하는 앱과 UDP는 지원하지 않습니다.";
         if(o.discovery)tip+=tr(
-                "\n\nzRelay Connect options\nAfter pairing, run Connect with -autostart enable for startup at next login. Use -autostart disable to remove it.\n\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
-                "\n\nzRelay Connect 실행 옵션\n최초 등록 후 Connect에 -autostart enable 옵션을 주면 다음 로그인부터 자동 실행됩니다. 해제는 -autostart disable입니다.\n\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
+                "\n\nzRelay Connect options for macOS and Windows\nAfter pairing, run Connect with -autostart enable for startup at next login. Use -autostart disable to remove it.\n\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
+                "\n\nmacOS와 Windows용 zRelay Connect 실행 옵션\n최초 등록 후 Connect에 -autostart enable 옵션을 주면 다음 로그인부터 자동 실행됩니다. 해제는 -autostart disable입니다.\n\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
         new AlertDialog.Builder(this).setTitle(tr("Laptop setup","노트북에서 설정하기")).setMessage(tip).setPositiveButton(tr("OK","확인"),null).show();
     }
     void toggle(){
@@ -326,16 +351,15 @@ public final class MainActivity extends RelayScreen {
                 "최근 앱에서 닫아도 공유는 계속됩니다. 끄려면 ‘공유 종료’를 누르세요. "+
                 (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
                 "공유가 허용된 회선에서만 사용하세요. 데이터 요금과 공유 한도가 적용될 수 있어요."));
-        set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Auto setup unavailable","자동 연결을 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
+        set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Connect unavailable","Connect를 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
         String steps;
         if(!korean){
             steps=ready?"1   Join the Wi-Fi shown above. Stay connected even if it says “No internet.”":
                     (o.randomWifi?"1   Turn on mobile data and turn off your regular hotspot. Other devices will disconnect.":
                     "1   Turn on Wi-Fi and mobile data. Turn off the regular hotspot first. Other devices will disconnect.");
             if(helper){
-                steps+=ready?"\n\n2   Run zRelay Connect on the laptop. Enter the code above the first time.":
-                        "\n\n2   Run zRelay Connect on your laptop or choose manual setup below.";
-                steps+="\n\n3   "+(o.openPage?"The setup page opens automatically. ":"")+"Approve the matching laptop IP on this phone.";
+                steps+="\n\n2   Open the setup address on your laptop. Approve its IP here and download Connect directly from this phone.";
+                steps+="\n\n3   Verify the ZIP. Unzip and run Connect, then enter the code on first use. "+(o.openPage?"The setup page opens automatically.":"");
                 steps+="\n\nThe separate Chrome or Edge window closes on disconnect. Save your work first.";
             }else{
                 steps+="\n\n2   Open the phone’s setup address in a browser and approve the laptop IP here.";
@@ -346,15 +370,25 @@ public final class MainActivity extends RelayScreen {
                     (o.randomWifi?"1   모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.":
                     "1   Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.");
             if(helper){
-                steps+=ready?"\n\n2   노트북에서 zRelay Connect를 실행하고 첫 연결 때 위 코드를 입력하세요.":
-                        "\n\n2   노트북에서 zRelay Connect를 실행하거나 아래 수동 설정을 선택하세요.";
-                steps+="\n\n3   "+(o.openPage?"연결 안내가 자동으로 열립니다. ":"")+"휴대전화에서 노트북 IP를 확인하고 승인하세요.";
+                steps+="\n\n2   노트북에서 접속 주소를 여세요. 여기서 노트북 IP를 승인하고 노트북에서 Connect를 받으세요.";
+                steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. 첫 연결 때 위 코드를 입력하세요."+(o.openPage?" 연결 안내가 자동으로 열립니다.":"");
                 steps+="\n\n별도 Chrome 또는 Edge 창은 연결이 끊기면 닫힙니다. 먼저 작업을 저장하세요.";
             }else{
                 steps+="\n\n2   브라우저에서 "+(ready?"위 접속 주소를":"Wi-Fi를 연 뒤 표시되는 주소를")+" 열고 휴대전화에서 승인하세요.";
                 steps+="\n\n3   "+protocols(o)+" 프록시 서버에 "+(ready?r.address:"앱에 표시된 IP")+", 포트에 "+o.port+" 값을 입력하세요.";
             }
         }
+        if(ready && o.discovery){
+            steps+="\n\n"+(r.wpadListening()
+                    ?tr("WPAD file available on port 80. Your network must point the laptop to this phone.",
+                        "80번 포트에서 WPAD 파일을 제공합니다. 네트워크에서 이 휴대전화를 검색할 수 있도록 설정해야 합니다.")
+                    :tr("WPAD port 80 unavailable. You can enter the PAC URL from the setup page.",
+                        "WPAD용 80번 포트를 사용할 수 없어요. 연결 안내 페이지의 PAC 주소를 입력할 수 있습니다."));
+        }
+        if(!o.discovery)steps+=tr(
+                "\n\nFor Connect, turn on Settings → Automatic setup → Auto proxy discovery before starting Wi-Fi. Download it on the laptop setup page.",
+                "\n\nConnect를 쓰려면 Wi-Fi를 열기 전 설정 → 자동 연결 → 프록시 자동 검색을 켜세요. 파일은 노트북 접속 화면에서 받을 수 있어요.");
+        checksums.setVisibility(ready&&r.catalog().available()?View.VISIBLE:View.GONE);
         set(guide,steps);
         if(!ready){
             rendered="";renderedSession=null;pending.removeAllViews();counters.clear();devices.removeAllViews();ssid.setText("");endpoint.setText("");return;

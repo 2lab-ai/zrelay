@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches-ignore: ['play/verify-aab-*']
+    branches: ['**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -24,7 +24,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        if: runner.os == 'macOS'
         with:
           go-version: '1.27.5'
           cache: false
@@ -34,13 +33,21 @@ jobs:
 
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check product text
         run: python3 scripts/check-product-text.py
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Test Connect packaging and Linux integration
+        run: |
+          python3 -B tests/connect_assets_test.py
+          (cd desktop && go test -race -count=1 ./...)
       - name: Select JDK and Android SDK
         run: |
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -71,6 +78,10 @@ jobs:
         run: |
           test -s out/unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 out/unsigned.apk
+          (cd out && sha256sum --check zRelay-Connect-*.zip.sha256)
+          unzip -p out/zRelay-Connect-linux-amd64.zip zRelay-Connect > "$RUNNER_TEMP/Connect"
+          chmod +x "$RUNNER_TEMP/Connect"
+          "$RUNNER_TEMP/Connect" -h
           (cd out && sha256sum unsigned.apk > unsigned.apk.sha256)
       - name: Sign a version tag
         if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.pull_request.head.repo.full_name
@@ -98,11 +109,6 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-      - name: Test and package zRelay Connect
-        run: |
-          go version
-          bash scripts/desktop.sh
-          (cd desktop && go test -race -count=1 ./...)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zRelay-Connect
@@ -134,25 +140,33 @@ jobs:
         run: |
           test -f zRelay.apk && test ! -e zRelay-test.apk || exit 1
           sha256sum --check zRelay*.sha256
-          test "$(find . -maxdepth 1 -name 'zRelay-Connect-*.zip' | wc -l)" = 3
+          for platform in macos windows linux; do
+            for arch in amd64 arm64; do
+              name="zRelay-Connect-$platform-$arch.zip"
+              test -s "$name" && test -s "$name.sha256"
+              unzip -p zRelay.apk "assets/connect/$name" | cmp - "$name"
+              unzip -p zRelay.apk "assets/connect/$name.sha256" | cmp - "$name.sha256"
+            done
+          done
           tag=$GITHUB_REF_NAME
           args=(--verify-tag)
           if [[ "$tag" == *-* ]]; then args+=(--prerelease); fi
           cat > release.md <<'NOTES'
-          **Android 11+ · macOS Apple silicon / Intel · Windows x64**
+          **Android 11+ · macOS, Windows and Linux on x64 and ARM64**
 
           Install `zRelay.apk` on your phone. Tap **Start Wi-Fi**, join from your laptop and open the setup address shown on the phone. Approve the matching IP, then use the PAC URL or configure the HTTPS proxy manually.
 
-          For a separate browser window, download the matching Connect archive and turn on **Settings → Automatic setup → Set up the laptop proxy** before sharing. Desktop helpers are unsigned. Verify the checksums before use.
+          Get the matching Connect ZIP directly from the phone's setup page, even while offline. Desktop helpers are unsigned. Check the ZIP against this release's SHA-256 before use. Enable **Settings → Automatic setup → Auto proxy discovery**, then run Connect to open a separate browser window.
 
           휴대폰에 `zRelay.apk`를 설치하세요. **Settings → Language → 한국어 → Save**에서 언어를 바꿀 수 있습니다. **Wi-Fi 열기**를 누르고 노트북을 연결하세요. 안내 페이지의 IP를 대조해 승인한 다음 PAC 주소 또는 HTTPS 프록시를 설정하세요.
+          인터넷 없이도 노트북 안내 페이지에서 휴대폰에 내장된 Connect ZIP을 받을 수 있습니다. 데스크톱 프로그램은 미서명 상태입니다. 실행 전 이 릴리스의 SHA-256과 대조하세요. **설정 → 자동 연결 → 프록시 자동 검색**을 켜고 Connect를 실행하면 별도 브라우저 창이 열립니다.
 
           [Setup](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md) · [한국어 안내](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md#한국어) · [Verify downloads](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing)
           NOTES
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${args[@]}" \
             --title "zRelay $tag" --notes-file release.md zRelay*.apk zRelay-Connect*.zip zRelay*.sha256
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > published.json
-          jq -e '(.assets | length) == 8 and all(.assets[]; .state == "uploaded" and .size > 0)' published.json >/dev/null
+          jq -e '(.assets | length) == 14 and all(.assets[]; .state == "uploaded" and .size > 0)' published.json >/dev/null
           for file in zRelay*.apk zRelay-Connect*.zip zRelay*.sha256; do
             digest=$(sha256sum "$file" | cut -d' ' -f1)
             jq -e --arg file "$file" --arg digest "sha256:$digest" 'any(.assets[]; .name == $file and .digest == $digest)' published.json >/dev/null
