@@ -356,7 +356,7 @@ public final class LocalProxy implements Closeable {
         volatile long deadline;
         private int idleSeconds = IDLE_SECONDS;
         boolean committed, replied;
-        volatile boolean sent;
+        volatile boolean uploadStarted;
         Progress progress;
         // The worker owns the duplicate descriptors until it leaves move(). Close
         // wakes blocked syscalls with shutdown, without recycling an in-use FD.
@@ -458,8 +458,8 @@ public final class LocalProxy implements Closeable {
                                 : "Insufficient data. Increase the limit in zRelay on the phone.");
                         return;
                     }
+                    uploadStarted = true;
                     out.write(req.header);
-                    sent = true;
                     gate.bytes(ip, req.header.length, 0);
                     if (gate.exhausted()) return;
                     pump(in, out, true, req.length);
@@ -475,7 +475,7 @@ public final class LocalProxy implements Closeable {
             } finally {
                 close();
                 if (forwarding) {
-                    if (sent && !replied && !gate.exhausted()) progress.fail(Problem.NO_REPLY);
+                    if (uploadStarted && !replied && !gate.exhausted()) progress.fail(Problem.NO_REPLY);
                     forwards.release();
                 }
             }
@@ -560,12 +560,17 @@ public final class LocalProxy implements Closeable {
                     int grant = gate.reserve(n);
                     if (grant <= 0 || grant > n) throw new EOFException();
                     n = grant;
-                    if (!up) committed = true;
+                    // A remote reset can be observed by the download thread
+                    // before write returns. Record the attempt first. Only
+                    // account payload bytes after a successful write.
+                    if (up) {
+                        if (!uploadStarted) uploadStarted = true;
+                    } else committed = true;
                     out.write(buffer, offset, n);
                     if (!up && !replied) {
                         replied = true;
                         progress.reply();
-                    } else if (up && !sent) sent = true;
+                    }
                     touch();
                     gate.bytes(ip, up ? n : 0, up ? 0 : n);
                     if (gate.exhausted()) return;
