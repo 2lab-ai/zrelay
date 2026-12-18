@@ -33,6 +33,9 @@ func TestJavaTransport(t *testing.T) {
 		t.Fatal("Java relay failed to start", lines.Err())
 	}
 	r := relay{addr: lines.Text()}
+	if rtt, err := r.ping(ctx, "echo.invalid"); err != nil || rtt != 12500*time.Microsecond {
+		t.Fatalf("ICMP relay header: %v, %v", rtt, err)
+	}
 
 	l := localTCP(t)
 	startForward(t, func(ctx context.Context) error { return r.serveTCP(ctx, l, "echo.invalid:1") })

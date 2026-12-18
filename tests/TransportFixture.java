@@ -21,6 +21,9 @@ public final class TransportFixture {
                  assert host.equals("echo.invalid") && port == 65535;
                  return new LocalProxy.UdpEndpoint(new DatagramSocket(0, ip),
                          new InetSocketAddress(ip, udp.getLocalPort()));
+             }, host -> {
+                 assert host.equals("echo.invalid");
+                 return () -> 12500L; // deterministic wire test, real probes in tests/native
              })) {
             tcp.setSoTimeout(10000);
             udp.setSoTimeout(10000);

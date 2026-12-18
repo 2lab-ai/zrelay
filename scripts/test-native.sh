@@ -5,6 +5,8 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 src=app/src/main/cpp
+cc -std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$src" tests/native/echo_test.c -o "$work/echo"
+"$work/echo"
 args=(-std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$src" tests/native/pump_test.c "$src/pump.c" "$src/pump_arm64.S")
 flags=(-DZR_FAULT_TEST -Wl,--wrap=splice)
 cc "${args[@]}" "${flags[@]}" -o "$work/host"

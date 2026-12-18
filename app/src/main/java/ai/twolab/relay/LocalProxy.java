@@ -13,6 +13,7 @@ import java.net.Inet4Address;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +44,7 @@ public final class LocalProxy implements Closeable {
         default boolean exhausted() { return false; }
         default int reserve(int n) { return n; }
         default boolean reservePacket(int n) { return reserve(n) == n; }
+        default void refundPacket(int n) {}
         // Kernel forwarding cannot pre-reserve a chunk of unknown length.
         // Only an explicitly unmetered gate may opt in, for its entire lifetime.
         default boolean unmetered() { return false; }
@@ -64,6 +66,10 @@ public final class LocalProxy implements Closeable {
     public interface Dialer {
         Socket connect(String host, int port) throws IOException;
     }
+
+    // Resolve first, then check the grant again immediately before sending.
+    interface EchoResolver { Echo resolve(String host) throws IOException; }
+    interface Echo { long ping() throws IOException; }
 
     interface DatagramDialer {
         UdpEndpoint connect(String host, int port) throws IOException;
@@ -102,7 +108,7 @@ public final class LocalProxy implements Closeable {
     private static final Pattern DISCOVERY_PATH = Pattern.compile("/discover/[0-9a-f]{32}");
     private static final byte[] ESTABLISHED = latin("HTTP/1.1 200 Connection Established\r\n\r\n");
 
-    enum Problem { OFFLINE, DNS, ADDRESS, CONNECT, BUSY, NO_REPLY }
+    enum Problem { OFFLINE, DNS, ADDRESS, CONNECT, DATAGRAM, ECHO, BUSY, NO_REPLY }
 
     static final class DialFailure extends IOException {
         private static final long serialVersionUID = 1L;
@@ -112,16 +118,18 @@ public final class LocalProxy implements Closeable {
 
     // Counts belong to one approved address. No hosts, URLs, headers or payloads.
     private static final class Progress {
-        private long requests, connected, udp, replies;
+        private long requests, connected, udp, icmp, replies;
         private final long[] failed = new long[Problem.values().length];
         synchronized void request() { requests++; }
         synchronized void connect() { connected++; }
         synchronized void udp() { udp++; }
+        synchronized void echo() { icmp++; }
         synchronized void reply() { replies++; }
         synchronized void fail(Problem step) { failed[step.ordinal()]++; }
         synchronized String describe(boolean ko) {
             String first = (ko ? "요청 " : "Requests ") + requests + " · TCP " + connected
-                    + (udp == 0 ? "" : " · UDP " + udp) + (ko ? " · 응답 " : " · Reply ") + replies;
+                    + (udp == 0 ? "" : " · UDP " + udp) + (icmp == 0 ? "" : " · ICMP " + icmp)
+                    + (ko ? " · 응답 " : " · Reply ") + replies;
             if (requests == 0) return first + (ko ? "\n아직 웹 요청이 없습니다." : "\nNo web requests yet.");
             StringBuilder b = new StringBuilder(first);
             for (Problem item : Problem.values()) {
@@ -132,6 +140,8 @@ public final class LocalProxy implements Closeable {
                     case DNS: b.append("\nDNS "); break;
                     case ADDRESS: b.append(ko ? "\n허용 주소 없음 " : "\nAddress "); break;
                     case CONNECT: b.append(ko ? "\nTCP 연결 실패 " : "\nTCP fail "); break;
+                    case DATAGRAM: b.append(ko ? "\nUDP 연결 실패 " : "\nUDP fail "); break;
+                    case ECHO: b.append(ko ? "\nICMP 응답 실패 " : "\nICMP fail "); break;
                     case BUSY: b.append(ko ? "\n동시 연결 한도 " : "\nAt capacity "); break;
                     case NO_REPLY: b.append(ko ? "\n연결 후 응답 없음 " : "\nNo reply "); break;
                 }
@@ -162,6 +172,8 @@ public final class LocalProxy implements Closeable {
     private final Gate gate;
     private final Dialer dialer;
     private final DatagramDialer udpDialer;
+    private final EchoResolver echo;
+    private final Semaphore probes = new Semaphore(4);
     private final ServerSocket server;
     private final Thread listener;
     private ServerSocket wpadServer;
@@ -207,12 +219,13 @@ public final class LocalProxy implements Closeable {
 
     LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads) throws IOException {
-        this(bind, port, gate, dialer, http, https, korean, maxSessions, kernel, downloads, false, null);
+        this(bind, port, gate, dialer, http, https, korean, maxSessions, kernel, downloads, false, null, null);
     }
 
     LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads,
-            boolean extended, DatagramDialer udpDialer) throws IOException {
+            boolean extended, DatagramDialer udpDialer, EchoResolver echo) throws IOException {
+        this.echo = echo;
         this.udpDialer = udpDialer;
         this.extended = extended;
         if (maxSessions < MIN_SESSIONS || maxSessions > MAX_SESSIONS)
@@ -401,6 +414,7 @@ public final class LocalProxy implements Closeable {
                 }
                 boolean enabled = req.tunnel ? extended || https : http;
                 if (req.udp) enabled = extended && udpDialer != null;
+                if (req.ping) enabled = extended && echo != null;
                 if (!enabled) {
                     reply("403 Forbidden", korean ? "휴대전화에서 이 연결 방식을 꺼 두었습니다."
                             : "This protocol is disabled on the phone.");
@@ -430,6 +444,10 @@ public final class LocalProxy implements Closeable {
                 }
                 touch();
                 try {
+                    if (req.ping) {
+                        relayEcho(req.host);
+                        return;
+                    }
                     if (req.udp) {
                         relayUdp(req, in, udpDialer);
                         return;
@@ -438,7 +456,8 @@ public final class LocalProxy implements Closeable {
                     progress.connect();
                 } catch (IOException | RuntimeException ex) {
                     progress.fail(ex instanceof DialFailure ? ((DialFailure)ex).problem
-                            : ex instanceof java.net.UnknownHostException ? Problem.DNS : Problem.CONNECT);
+                            : ex instanceof java.net.UnknownHostException ? Problem.DNS
+                            : req.ping ? Problem.ECHO : req.udp ? Problem.DATAGRAM : Problem.CONNECT);
                     throw ex;
                 }
                 // Revocation can race DNS and connect. No traffic may survive that race.
@@ -482,6 +501,51 @@ public final class LocalProxy implements Closeable {
                     if (sent && !replied && !gate.exhausted()) progress.fail(Problem.NO_REPLY);
                     forwards.release();
                 }
+            }
+        }
+
+        private void relayEcho(String host) throws IOException {
+            if (!probes.tryAcquire()) {
+                progress.fail(Problem.BUSY);
+                reply("503 Service Unavailable", korean ? "다른 ping 요청이 진행 중입니다." : "ICMP busy");
+                return;
+            }
+            final int size = 24; // Echo header, sequence and random payload (echo.c).
+            try {
+                Echo target = echo.resolve(host);
+                if (stopping || state(false) != State.APPROVED) return;
+                if (!gate.reservePacket(2 * size)) {
+                    reply("403 Forbidden", korean ? "중계 한도가 부족합니다." : "Insufficient data.");
+                    return;
+                }
+                if (stopping || !gate.active(ip)) {
+                    gate.refundPacket(2 * size);
+                    return;
+                }
+                long us;
+                try {
+                    us = target.ping();
+                } catch (SocketTimeoutException timeout) {
+                    gate.refundPacket(size);
+                    gate.bytes(ip, size, 0);
+                    progress.echo();
+                    progress.fail(Problem.NO_REPLY);
+                    if (!stopping) reply("504 Gateway Timeout", korean ? "ICMP 응답 시간이 초과됐습니다." : "ICMP timeout");
+                    return;
+                } catch (IOException | RuntimeException denied) {
+                    gate.refundPacket(2 * size);
+                    throw denied;
+                }
+                gate.bytes(ip, size, size);
+                progress.echo();
+                if (us < 0 || us >= 2_000_000L) throw new IOException("Invalid ICMP round trip");
+                if (stopping || !gate.active(ip)) return;
+                committed = true;
+                client.getOutputStream().write(latin("HTTP/1.1 200 OK\r\nX-ZRelay-RTT-Us: " + us
+                        + "\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"));
+                progress.reply();
+            } finally {
+                probes.release();
             }
         }
 
@@ -765,7 +829,7 @@ public final class LocalProxy implements Closeable {
     }
 
     private static final class Request {
-        boolean head, tunnel, udp, originGet;
+        boolean head, tunnel, udp, ping, originGet;
         int port;
         String host, localPath;
         byte[] header;
@@ -816,7 +880,8 @@ public final class LocalProxy implements Closeable {
                 || !TARGET.matcher(line[1]).matches()) throw new BadRequest();
         Request req = new Request();
         req.udp = line[0].equals("ZUDP");
-        req.tunnel = req.udp || line[0].equals("CONNECT");
+        req.ping = line[0].equals("ZPING");
+        req.tunnel = req.udp || req.ping || line[0].equals("CONNECT");
         if (!req.tunnel && !METHODS.matcher(line[0]).matches()) throw new BadRequest();
 
         String hostField = null;
@@ -854,7 +919,7 @@ public final class LocalProxy implements Closeable {
                 default: break;
             }
         }
-        if (req.udp && (!"HTTP/1.1".equals(line[2]) || !line[1].equalsIgnoreCase(hostField)))
+        if ((req.udp || req.ping) && (!"HTTP/1.1".equals(line[2]) || !line[1].equalsIgnoreCase(hostField)))
             throw new BadRequest();
         if (hostField == null && "HTTP/1.1".equals(line[2])) throw new BadRequest();
         // The dedicated listener serves only the origin-form WPAD request.
@@ -886,7 +951,11 @@ public final class LocalProxy implements Closeable {
                 || uri.getRawAuthority().endsWith(":")) throw new BadRequest();
         String host = uri.getHost();
         int port = req.tunnel ? uri.getPort() : 80;
-        if (port < 1 || port > 65535 || (req.tunnel && !req.udp && !extended && port != 443)) throw new BadRequest();
+        if (req.ping) {
+            if (port != 0) throw new BadRequest();
+        } else if (port < 1 || port > 65535 || (req.tunnel && !req.udp && !extended && port != 443)) {
+            throw new BadRequest();
+        }
         req.port = port;
         if (hostField != null && !host.equalsIgnoreCase(hostField)
                 && !(host + ":" + port).equalsIgnoreCase(hostField)) throw new BadRequest();

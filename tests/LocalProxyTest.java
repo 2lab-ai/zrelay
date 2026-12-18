@@ -363,7 +363,7 @@ public final class LocalProxyTest {
                 check(name.equals("test.invalid"), "Wrong destination");
                 target.set(port);
                 return new Socket(bind, endpoint.getLocalPort());
-             }, false, true, false, 16, null, ConnectDownloads.NONE, true, null)) {
+             }, false, true, false, 16, null, ConnectDownloads.NONE, true, null, null)) {
             int port = relay.port();
             endpoint.setSoTimeout(3000);
             approved = false;

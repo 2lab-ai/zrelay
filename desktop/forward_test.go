@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -139,7 +140,7 @@ func TestForwardDenied(t *testing.T) {
 		r := relay{addr: phone.Addr().String()}
 		result := make(chan error, 1)
 		go func() {
-			result <- r.tunnel(context.Background(), "CONNECT", "example.org:22", func(*net.TCPConn, *bufio.Reader) error { return nil })
+			result <- r.tunnel(context.Background(), "CONNECT", "example.org:22", func(*net.TCPConn, *bufio.Reader, http.Header) error { return nil })
 		}()
 		c := acceptRelay(t, phone, "CONNECT", "example.org:22")
 		fmt.Fprintf(c, "HTTP/1.1 %s\r\n\r\n", status)
@@ -147,5 +148,55 @@ func TestForwardDenied(t *testing.T) {
 		if <-result == nil {
 			t.Fatal("invalid reply accepted")
 		}
+	}
+}
+
+func TestRelayPing(t *testing.T) {
+	const header = "\r\nX-ZRelay-RTT-Us: "
+	for _, reply := range []string{"200 OK" + header + "12345", "200 OK", "200 OK" + header + "-1", "200 OK" + header + "2" + header + "3", "200 OK" + header + "9999999999999999", "200 OK" + header + "2000000", "403 Forbidden", "502 Bad Gateway", "504 Gateway Timeout" + header + "1"} {
+		phone := localTCP(t)
+		r := relay{addr: phone.Addr().String()}
+		type pingResult struct {
+			d   time.Duration
+			err error
+		}
+		result := make(chan pingResult, 1)
+		go func() {
+			d, err := r.ping(context.Background(), "2606:4700:4700::1111")
+			result <- pingResult{d, err}
+		}()
+		c := acceptRelay(t, phone, "ZPING", "[2606:4700:4700::1111]:0")
+		fmt.Fprintf(c, "HTTP/1.1 %s\r\nContent-Length: 0\r\n\r\n", reply)
+		c.Close()
+		got := <-result
+		if reply == "200 OK"+header+"12345" {
+			if got.err != nil || got.d != 12345*time.Microsecond {
+				t.Fatal(got)
+			}
+		} else if got.err == nil || got.d != 0 {
+			t.Fatal("false success", reply)
+		}
+	}
+}
+
+func TestCancelPendingPing(t *testing.T) {
+	phone := localTCP(t)
+	r := relay{addr: phone.Addr().String()}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.ping(ctx, "example.org")
+		done <- err
+	}()
+	acceptRelay(t, phone, "ZPING", "example.org:0")
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("false success")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancellation did not close handshake")
 	}
 }

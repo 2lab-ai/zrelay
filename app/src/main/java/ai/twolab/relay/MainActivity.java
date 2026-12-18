@@ -235,8 +235,8 @@ public final class MainActivity extends RelayScreen {
                 "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
                 "종료 후 원래 설정으로 복원하세요. PAC는 프록시 설정을 따르는 앱에만 적용됩니다.";
         if(o.extended)tip+=tr(
-                "\n\nTCP and UDP\nUse Connect -tcp or -udp to forward a local port. Run Connect -h for syntax. TCP apps can also use HTTP CONNECT at "+host+":"+o.port+".",
-                "\n\nTCP와 UDP\nConnect에서 -tcp 또는 -udp로 로컬 포트를 전달하세요. 사용법은 -h로 확인할 수 있습니다. TCP 앱은 "+host+":"+o.port+"에서 HTTP CONNECT도 사용할 수 있습니다.");
+                "\n\nTCP, UDP and ping\nRun Connect with -relay "+host+":"+o.port+" and one of -tcp, -udp or -ping. This works without discovery. Use -h for syntax. TCP apps can also use HTTP CONNECT at "+host+":"+o.port+".",
+                "\n\nTCP·UDP와 ping\nConnect 실행 시 -relay "+host+":"+o.port+" 뒤에 -tcp, -udp, -ping 중 하나를 지정하세요. 자동 검색은 필요하지 않습니다. 사용법은 -h로 확인하세요. TCP 앱은 "+host+":"+o.port+"에서 HTTP CONNECT도 사용할 수 있습니다.");
         if(o.discovery)tip+=tr(
                 "\n\nzRelay Connect options for macOS and Windows\nAfter pairing, run Connect with -autostart enable for startup at next login. Use -autostart disable to remove it.\n\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
                 "\n\nmacOS와 Windows용 zRelay Connect 실행 옵션\n최초 등록 후 Connect에 -autostart enable 옵션을 주면 다음 로그인부터 자동 실행됩니다. 해제는 -autostart disable입니다.\n\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
@@ -256,7 +256,7 @@ public final class MainActivity extends RelayScreen {
     private void showNotice(RelaySettings options){
         String body=new SharingNotice(korean).message(Build.VERSION.SDK_INT>=33,options.discovery,options.http,options.extended);
         new AlertDialog.Builder(this).setTitle(options.extended
-                ?tr("Allow all TCP and UDP ports?","모든 TCP·UDP 포트를 허용할까요?")
+                ?tr("Allow TCP, UDP and ping?","TCP·UDP와 ping을 허용할까요?")
                 :tr("Use your phone as a web proxy?","휴대전화를 웹 프록시로 사용하시겠어요?"))
                 .setMessage(body)
                 .setNegativeButton(tr("Cancel","취소"),null)
@@ -345,7 +345,7 @@ public final class MainActivity extends RelayScreen {
         fingerprintBox.setVisibility(ready&&helper?View.VISIBLE:View.GONE);
         set(fingerprint,ready&&helper&&r.fingerprint!=null?r.fingerprint:"");
         String mode=o.randomWifi?tr("Temporary Wi-Fi","임시 Wi-Fi"):tr("Saved Wi-Fi","고정 Wi-Fi");
-        if(o.extended)mode+=tr(" · All TCP and UDP ports"," · 모든 TCP·UDP 포트");
+        if(o.extended)mode+=tr(" · TCP, UDP and ping"," · TCP·UDP와 ping");
         if(o.keepAwake)mode+=tr(" · Keep sharing when locked"," · 잠금 중 공유 유지");
         set(footer,mode+"\n"+(!korean?
                 (o.idleMinutes==0?"Approvals last until revoked or sharing ends. ":
@@ -393,8 +393,8 @@ public final class MainActivity extends RelayScreen {
                         "WPAD용 80번 포트를 사용할 수 없어요. 연결 안내 페이지의 PAC 주소를 입력할 수 있습니다."));
         }
         if(!o.discovery)steps+=tr(
-                "\n\nFor Connect, turn on Settings → Automatic setup → Auto proxy discovery before starting Wi-Fi. Download it on the laptop setup page.",
-                "\n\nConnect를 쓰려면 Wi-Fi를 열기 전 설정 → 자동 연결 → 프록시 자동 검색을 켜세요. 파일은 노트북 접속 화면에서 받을 수 있어요.");
+                "\n\nFor automatic browser setup with Connect, turn on Settings → Automatic setup → Auto proxy discovery before starting Wi-Fi. Download it on the laptop setup page.",
+                "\n\nConnect로 브라우저를 자동 설정하려면 Wi-Fi를 열기 전 설정 → 자동 연결 → 프록시 자동 검색을 켜세요. 파일은 노트북 접속 화면에서 받을 수 있어요.");
         checksums.setVisibility(ready&&r.catalog().available()?View.VISIBLE:View.GONE);
         set(guide,steps);
         if(!ready){
@@ -425,7 +425,7 @@ public final class MainActivity extends RelayScreen {
                 LinearLayout card=block(waiting?pending:devices,surface,10);
                 if(waiting)text(card,tr("Match this IP on your laptop","노트북 화면의 IP와 비교하세요"),13,muted,false,0);
                 if(o.extended&&c.state!=NetworkPolicy.ALLOWED)
-                    text(card,tr("Approval allows all TCP and UDP ports.","승인하면 모든 TCP·UDP 포트를 허용합니다."),13,ink,true,4);
+                    text(card,tr("Approval allows all TCP and UDP ports and ping.","승인하면 모든 TCP·UDP 포트와 ping을 허용합니다."),13,ink,true,4);
                 text(card,c.ip,waiting?21:17,ink,true,waiting?5:0);
                 if(!waiting)counters.put(c.ip,text(card,"",13,muted,false,4));
                 LinearLayout actions=row(card,false,9);
