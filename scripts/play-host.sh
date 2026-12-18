@@ -21,3 +21,4 @@ java -ea -cp "$work/direct" ai.twolab.relay.DirectLab
 bash scripts/test-native.sh
 bash scripts/play-consent-test.sh
 python3 -B tests/play_profiles.py
+python3 -B scripts/play-public-policy.py --check

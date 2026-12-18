@@ -12,7 +12,7 @@ To prepare an upload, set the same confirmed publisher and public contact in bot
 
 Use a Linux x86-64 host with an existing JDK 21, Python 3.9+, Bash and GNU core utilities. The host regression tests also use a C compiler. Use the project SDK platform `android-37.0`, Build Tools `35.0.0` for D8 and lambda stubs, and NDK r28c `28.2.13676358`. Point `AAPT2` to a trusted, executable Google Maven AAPT2 supporting protobuf output. Use the standalone bundletool-all 1.18.3 JAR with support for `PAGE_ALIGNMENT_16K`. Record tool versions and file checksums on the approved host.
 
-Replace the publisher and contact markers in both `app/src/main/assets/privacy-en.txt` and `privacy-ko.txt`. Verify that the public policy and support details match the release. These are zRelay release checks. They cannot verify ownership of an address, a published policy, or the developer account.
+Confirm the publisher and contact fields in both `app/src/main/assets/privacy-en.txt` and `privacy-ko.txt`. Verify that the public policy and support details match the release. These are zRelay release checks. They cannot verify ownership of an address, a published policy, or the developer account.
 
 ```bash
 # From the project root, with existing local binaries.
@@ -53,7 +53,7 @@ The script has no network, SDK installation, signing, credential generation, or 
 
 ## Keep the public privacy page and the app synchronized
 
-Use the two text files under `app/src/main/assets` as the policy source. Confirm the operator, public privacy contact, retention and actual traffic paths. After replacing the markers, run `python3 scripts/play-policy.py ../zRelay-Privacy.html`. This renders an English and Korean static page locally with no login, external assets, analytics or publishing step. Review the page before separately authorizing hosting. `--draft` marks a local proof and allows missing fields. Do not use a draft as the public policy.
+Use the two text files under `app/src/main/assets` as the policy source. Confirm the operator, public privacy contact, retention and actual traffic paths. After editing either text, refresh the repository policy with `python3 scripts/play-public-policy.py` and run `python3 scripts/play-policy.py ../zRelay-Privacy.html`. This renders an English and Korean static page locally with no login, external assets, analytics or publishing step. Review the page before separately authorizing hosting. `--draft` marks a local proof and allows missing fields. Do not use a draft as the public policy.
 
 ## Run internal packaging checks while contact details are pending
 

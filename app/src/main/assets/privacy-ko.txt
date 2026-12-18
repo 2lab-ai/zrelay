@@ -1,7 +1,7 @@
 zRelay 개인정보 처리방침
 
-개발자 · [TODO_DEVELOPER_NAME]
-개인정보 문의 · [TODO_PRIVACY_EMAIL]
+개발자 · 2lab.ai
+개인정보 문의 · z@2lab.ai
 
 공유를 시작하면
 
