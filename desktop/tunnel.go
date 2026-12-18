@@ -20,8 +20,8 @@ import (
 	"golang.zx2c4.com/wireguard/tun"
 )
 
-// Only the signed, paired discovery path can select All apps. A login task
-// must never summon administrator prompts on its own.
+// The browser login item cannot request elevation. The separate Wi-Fi
+// login item requires explicit enrollment and a Mac challenge first.
 func useAllApps(p phone, system, unattended bool) bool {
 	return p.full && !system && !unattended
 }
@@ -79,7 +79,12 @@ func launchTunnel(ctx context.Context, p phone) (func() error, error) {
 	return startNetworkHelper(ctx, p, runElevated)
 }
 
-func startNetworkHelper(ctx context.Context, p phone, launch func(string, string, string) error) (func() error, error) {
+func startNetworkHelper(ctx context.Context, p phone, launch func(string, string, string) error, events ...func(bool)) (func() error, error) {
+	notify := func(ready bool) {
+		for _, event := range events {
+			event(ready)
+		}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -111,6 +116,11 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 	}()
 	go func() {
 		defer listener.Close()
+		defer func() {
+			if session.Err() == nil {
+				notify(false)
+			}
+		}()
 		listener.SetDeadline(time.Now().Add(2 * time.Minute))
 		c, err := listener.AcceptTCP()
 		if err != nil {
@@ -147,6 +157,7 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 			}
 			switch string(msgline) {
 			case "ready\n":
+				notify(true)
 				fmt.Println(msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping"))
 			case "stopped\n":
 				fmt.Println(msg("All apps disconnected. Press r to reconnect.", "모든 앱 연결을 해제했습니다. 다시 연결하려면 r을 입력하세요."))

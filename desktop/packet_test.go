@@ -235,3 +235,37 @@ func TestPacketPrivateTargets(t *testing.T) {
 		}
 	}
 }
+
+// A full-size Tailscale packet (1280 bytes) and WireGuard's 32 bytes of
+// overhead must fit in a single UDP datagram on the laptop's virtual link.
+func TestPacketWireGuardMTU(t *testing.T) {
+	for _, dst := range []string{"1.1.1.1", "2606:4700:4700::1111"} {
+		t.Run(dst, func(t *testing.T) {
+			d, phone := packetLab(t)
+			payload := bytes.Repeat([]byte{0, 1, 2, 3}, (1280+32)/4)
+			packet := append(make([]byte, 8), payload...)
+			header.UDP(packet).Encode(&header.UDPFields{SrcPort: 41641, DstPort: 41641, Length: uint16(len(packet))})
+			wire := laptopPacket(dst, 17, packet, 6)
+			d.inbound <- wire
+			c := acceptRelay(t, phone, "ZUDP", net.JoinHostPort(dst, "41641"))
+			if _, err := io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			frame := make([]byte, len(payload)+2)
+			if _, err := io.ReadFull(c, frame); err != nil || int(binary.BigEndian.Uint16(frame)) != len(payload) || !bytes.Equal(frame[2:], payload) {
+				t.Fatalf("UDP upload: %v", err)
+			}
+			if _, err := c.Write(frame); err != nil {
+				t.Fatal(err)
+			}
+			reply := d.receive(t)
+			if len(reply) != len(wire) || len(reply) > tunnelMTU {
+				t.Fatalf("want a single %d-byte packet, received %d bytes with MTU %d", len(wire), len(reply), tunnelMTU)
+			}
+			udp := header.UDP(reply[len(reply)-len(packet):])
+			if udp.SourcePort() != 41641 || udp.DestinationPort() != 41641 || int(udp.Length()) != len(packet) || !bytes.Equal(udp.Payload(), payload) {
+				t.Fatal("UDP reply did not preserve the datagram")
+			}
+		})
+	}
+}

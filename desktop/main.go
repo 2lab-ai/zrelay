@@ -197,6 +197,12 @@ func run() error {
 	if len(os.Args) == 4 && os.Args[1] == "--network-helper" {
 		return networkHelper(os.Args[2], os.Args[3])
 	}
+	if len(os.Args) > 1 && (os.Args[1] == "--wifi-setup" || os.Args[1] == "--wifi-run") {
+		if handled, err := wifiEntry(os.Args[1:]); handled || err != nil {
+			return err
+		}
+		os.Args = []string{os.Args[0], "-lang", language}
+	}
 	lang := flag.String("lang", "en", msg("Language: en or ko", "언어: en 또는 ko"))
 	manual := flag.String("host", "", msg("Use the phone's private IPv4 address instead of automatic discovery", "자동 탐색이 안 될 때 휴대전화에 표시된 사설 IPv4 주소만 지정"))
 	system := flag.Bool("system", false, msg("Use the system proxy after confirmation", "시스템 프록시 사용 (사용자 확인 필요)"))
@@ -277,6 +283,9 @@ func run() error {
 		return nil
 	}
 	if *forget {
+		if err = os.Remove(cfg.file(macKeyFile)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}

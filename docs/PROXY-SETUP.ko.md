@@ -13,7 +13,7 @@
 
 | 노트북 | 선택할 ZIP | 압축을 푼 폴더에서 실행하는 방법 |
 |---|---|---|
-| Mac | Apple Silicon은 `macos-arm64`, Intel은 `macos-amd64` | `zRelay.command` 열기 또는 `./zRelay-Connect` 실행 |
+| Mac | Apple Silicon은 `macos-arm64`, Intel은 `macos-amd64` | `zRelay.command`를 열어 자동 설정 또는 이번만 선택 |
 | Windows | x64는 `windows-amd64`, Arm은 `windows-arm64` | PowerShell에서 `.\zRelay-Connect.exe` |
 | Linux | x86_64는 `linux-amd64`, aarch64는 `linux-arm64` | `./zRelay-Connect` |
 
@@ -23,12 +23,16 @@
 
 ## 처음 한 번 휴대폰 등록하기
 
-zRelay용으로 바꾼 프록시나 PAC 설정을 원래대로 돌리세요. Connect를 옵션 없이 실행한 뒤 휴대폰의 **12자리 페어링 코드**를 입력하세요. 한국어 안내가 필요하면 실행 명령에 `-lang ko`를 붙이세요. Connect는 휴대폰의 공개 키 지문을 저장하고 서명된 연결 방식을 확인합니다. 자동 검색을 켜면 이 Wi-Fi의 기기가 승인 전에도 앱 설치별 공개 키를 요청할 수 있습니다.
+zRelay용으로 바꾼 프록시나 PAC 설정을 원래대로 돌리세요.
+
+**Mac에서 모든 앱을 자동으로 연결하려면** 검증한 ZIP을 `~/Applications`처럼 계속 사용할 로컬 폴더에 푸세요. 로그인 시 브라우저 자동 실행을 켜 뒀다면 먼저 작업을 저장하고 Connect 폴더에서 `./zRelay-Connect -autostart disable`을 실행하세요. `zRelay.command`를 열고 **자동 설정**을 선택한 뒤 두 가지 코드로 [휴대폰과 Mac을 각각 등록](CONNECT.md#mac-wi-fi-ko)하세요. 연결할 때마다 macOS 권한 창에서 Touch ID가 표시되면 지문으로, 그 외에는 관리자 암호로 승인하세요. 웹페이지에는 관리자 암호를 입력하지 마세요.
+
+**수동으로 연결하려면** Mac에서 **이번만**을 선택하거나 실행 파일을 옵션 없이 실행하세요. 휴대폰의 **12자리 연결 코드**를 입력하세요. 한국어 안내가 필요하면 실행 명령에 `-lang ko`를 붙이세요. Connect는 휴대폰의 공개 키 지문을 저장하고 서명된 연결 방식을 확인합니다. 자동 검색을 켜면 이 Wi-Fi의 기기가 승인 전에도 앱 설치별 공개 키를 요청할 수 있습니다.
 
 - **[모든 앱](CONNECT.md#모든-앱)**을 쓰려면 연결할 때마다 관리자 권한을 허용하세요. **모든 앱 연결 완료**가 뜨면 평소 쓰던 앱을 여세요. Connect는 네트워크 경로와 Cloudflare DNS(`1.1.1.1`, `1.0.0.1`)를 임시로 설정합니다. Windows 10 버전 2004 이상에서는 동봉된 `wintun.dll`을 실행 파일과 같은 폴더에 두고 UAC 요청을 승인하세요. Linux에는 IPv6, `pkexec`, `iproute2`, `resolvectl`, systemd-resolved의 로컬 DNS 스텁이 필요합니다.
-- **[전용 브라우저](CONNECT.md#전용-브라우저-자동-설정)**를 쓰려면 새로 열린 Chrome 또는 Edge 창에서 접속하세요. Linux에서는 Chromium도 지원합니다. 연결이 끊기면 전용 창이 닫히므로 작업을 먼저 저장하세요. Mac과 Windows에서는 [로그인 시 브라우저 자동 실행](CONNECT.md#로그인할-때-자동-실행하기)도 가능합니다. 백그라운드 자동 실행에서는 모든 앱 연결을 위한 관리자 권한을 요청하지 않습니다.
+- **[전용 브라우저](CONNECT.md#전용-브라우저-자동-설정)**를 쓰려면 새로 열린 Chrome 또는 Edge 창에서 접속하세요. Linux에서는 Chromium도 지원합니다. 연결이 끊기면 전용 창이 닫히므로 작업을 먼저 저장하세요. Mac과 Windows에서는 [로그인 시 브라우저 자동 실행](CONNECT.md#로그인할-때-자동-실행하기)도 가능합니다. 브라우저 로그인 도우미로는 모든 앱을 시작할 수 없습니다.
 
-Connect를 켜 두고 공유를 시작할 때마다 휴대폰에서 노트북 IP를 다시 승인하세요. 터미널에서 `r`과 Enter를 누르면 다시 연결합니다. `q`와 Enter를 누르면 설정을 정리하고 종료합니다. 휴대폰을 찾지 못하면 실행 명령 뒤에 `-host`와 휴대폰에 표시된 사설 IPv4 주소를 붙여 다시 실행하세요.
+수동 연결에서는 Connect를 켜 두고 공유를 시작할 때마다 휴대폰에서 노트북 IP를 다시 승인하세요. 터미널에서 `r`과 Enter를 누르면 다시 연결합니다. `q`와 Enter를 누르면 설정을 정리하고 종료합니다. 휴대폰을 찾지 못하면 실행 명령 뒤에 `-host`와 휴대폰에 표시된 사설 IPv4 주소를 붙여 다시 실행하세요.
 
 ## PAC 주소로 연결하기
 
@@ -44,6 +48,6 @@ Connect를 켜 두고 공유를 시작할 때마다 휴대폰에서 노트북 IP
 
 ## Mac의 자동 프록시 인식 스위치는 어떻게 작동하나요?
 
-**자동 프록시 인식**을 켜면 Mac이 네트워크에서 프록시 설정 파일의 주소를 찾습니다. [WPAD](https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-autoproxy-support)는 보통 DHCP나 DNS를 이용합니다. zRelay는 Android의 [Wi-Fi Direct](https://developer.android.com/reference/android/net/wifi/p2p/WifiP2pConfig.Builder) DHCP·DNS 설정을 변경하지 않으므로 이 스위치만 켜면 주소를 찾지 못할 수 있습니다.
+**Wi-Fi에 접속할 때 macOS 권한 창을 띄우려면 [Connect 자동 설정](CONNECT.md#mac-wi-fi-ko)을 사용하세요.** Mac의 **자동 프록시 인식**은 네트워크에서 프록시 설정 파일의 주소만 찾습니다. 이 스위치만으로는 모든 앱을 시작하거나 ping과 Tailscale을 연결할 수 없습니다. [WPAD](https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-autoproxy-support)는 보통 DHCP나 DNS를 이용합니다. zRelay는 Android의 [Wi-Fi Direct](https://developer.android.com/reference/android/net/wifi/p2p/WifiP2pConfig.Builder) DHCP·DNS 설정을 변경하지 않으므로 이 스위치만 켜면 주소를 찾지 못할 수 있습니다.
 
 zRelay는 화면에 표시된 프록시 포트의 `/proxy.pac`와 `/wpad.dat`에서 같은 설정 파일을 제공합니다. 자동 검색을 켜면 휴대폰의 전용 Wi-Fi 주소에서 80번 포트로도 `/wpad.dat` 제공을 시도하고 결과를 화면에 표시합니다. **80번 포트를 사용할 수 없어도 Connect 또는 PAC 주소로 연결할 수 있습니다.** 외부 웹 요청을 전달하려면 휴대폰에서 노트북을 승인해야 합니다.

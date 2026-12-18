@@ -84,6 +84,7 @@ with tempfile.TemporaryDirectory() as work:
                 program.chmod(0o755)
                 lines = subprocess.check_output([launcher, "$HOME text"], cwd=out, text=True).splitlines()
                 assert lines == [str(folder.resolve()), "$HOME text"]
+                assert subprocess.check_output([launcher], cwd=out, text=True).splitlines() == [str(folder.resolve()), "--wifi-setup"]
     apk = work / "test.apk"
     with zipfile.ZipFile(apk, "w") as z:
         z.writestr("classes.dex", b"untouched")

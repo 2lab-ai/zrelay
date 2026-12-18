@@ -33,6 +33,7 @@ public final class RelayService extends Service {
     private long readyAt, revision;
     private int boot = -1;
     private Discovery discovery;
+    private MacTrust macTrust;
     private SessionMeter meter;
     private final Runnable deadline=()->{
         event("Stop timer elapsed.","공유 자동 종료 시간이 지났어요.");
@@ -275,6 +276,7 @@ public final class RelayService extends Service {
 
     private void closeEndpoints(){
         if(gate!=null){gate.close();gate=null;}
+        macTrust=null;
         if(discovery!=null){discovery.close();discovery=null;}
         if(proxy!=null){proxy.close();proxy=null;}
         meter=null;
@@ -504,7 +506,7 @@ public final class RelayService extends Service {
                     if(restartMode()==START_STICKY)RelaySettings.markReady(this,revision,boot,readyAt);
                     if(options.stopMinutes>0)ui.postDelayed(deadline,options.stopMinutes*60_000L);
                     if(options.discovery)worker.execute(()->startDiscovery(ep,policy));
-                    message=recovered?tr("Wi-Fi restored. Approve each laptop again.","Wi-Fi를 복구했어요. 각 노트북을 다시 승인하세요."):
+                    message=recovered?tr("Wi-Fi restored. Check device approvals.","Wi-Fi를 복구했어요. 기기 승인을 확인하세요."):
                             tr("Manage device approvals","기기 승인 대기 및 연결 관리");
                     notifyStatus();
                     ui.post(monitor);
@@ -525,6 +527,10 @@ public final class RelayService extends Service {
             ui.post(()->{
                 if(stopped.get()||gate!=policy){live.close();return;}
                 discovery=live;fingerprint=live.code;
+                if(options.allApps()){
+                    macTrust=new MacTrust(live.session,policy,meter,new RememberedMacs(this),SystemClock::elapsedRealtime);
+                    proxy.setMacResponder(macTrust);
+                }
                 proxy.setDiscoveryResponder(live::respond);
                 discoveryReady=true;
             });
@@ -614,9 +620,22 @@ public final class RelayService extends Service {
     }
     List<NetworkPolicy.Client> clients(){return gate==null?Collections.emptyList():gate.snapshot();}
     boolean authorize(int token,String ip,boolean approve){
-        if(!health.current(token)||gate==null||!gate.set(ip,approve))return false;
+        if(!health.current(token)||gate==null)return false;
+        if(!approve&&macTrust!=null){
+            List<String> blocked=macTrust.block(ip);
+            for(String peer:blocked)proxy.disconnect(peer);
+            return !blocked.isEmpty();
+        }
+        if(!gate.set(ip,approve))return false;
         if(!approve)proxy.disconnect(ip);
         return true;
+    }
+    boolean remember(int token,String ip,String key){
+        return health.current(token)&&macTrust!=null&&macTrust.remember(ip,key);
+    }
+    void forget(String key){
+        if(macTrust==null)new RememberedMacs(this).update(key,false);
+        else for(String peer:macTrust.forget(key))proxy.disconnect(peer);
     }
     void finish(String reason){
         if(!stopped.compareAndSet(false,true))return;

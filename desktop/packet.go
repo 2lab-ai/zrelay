@@ -27,7 +27,8 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-const tunnelMTU = 1280
+// Include space for an outer IPv6, UDP and WireGuard header on the virtual link.
+const tunnelMTU = 1280 + 40 + 8 + 32
 const packetOffset = 16 // headroom for Darwin AF and Linux virtio headers
 
 // This stack terminates the laptop side only. Every Internet socket is opened
