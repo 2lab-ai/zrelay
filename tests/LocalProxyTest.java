@@ -1,6 +1,8 @@
 package ai.twolab.relay;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
@@ -11,6 +13,8 @@ import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Uses only loopback sockets. The test Dialer never resolves names or leaves this host. */
 public final class LocalProxyTest {
@@ -18,6 +22,7 @@ public final class LocalProxyTest {
     private static final String CONNECT = "CONNECT test.invalid:443 HTTP/1.1\r\nHost: test.invalid:443\r\n\r\n";
     private static final String GET = "GET http://test.invalid/ HTTP/1.1\r\nHost: test.invalid\r\n";
     private static final String PREFIX = "HTTP/1.1 ";
+    private static final Pattern LENGTH = Pattern.compile("\r\nContent-Length: ([0-9]{1,8})(?=\r\n)");
     private static final String LOCAL_IP = "127.0.0.1";
     private static final AtomicInteger dials = new AtomicInteger();
     private static final AtomicLong up = new AtomicLong(), down = new AtomicLong();
@@ -52,7 +57,25 @@ public final class LocalProxyTest {
 
     private static String status(int port, String text, int code) throws IOException {
         try (Socket c = request(port, text)) {
-            String response = new String(read(c, 32768).getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+            // An oversized request may cause a reset after the complete error response.
+            DataInputStream in = new DataInputStream(new BufferedInputStream(c.getInputStream()));
+            StringBuilder header = new StringBuilder();
+            int tail = 0;
+            while (tail != 0x0d0a0d0a) {
+                check(header.length() < 32768, "Oversized response header");
+                int b = in.readUnsignedByte();
+                header.append((char)b);
+                tail = (tail << 8) | b;
+            }
+            Matcher length = LENGTH.matcher(header);
+            check(length.find(), "Missing Content-Length");
+            int size = Integer.parseInt(length.group(1));
+            check(size <= 1_048_576 && !length.find(), "Invalid Content-Length");
+            boolean head = text.startsWith("HEAD ");
+            byte[] body = new byte[head ? 0 : size];
+            in.readFully(body);
+            if (head) check(in.read() == -1, "HEAD returned a body");
+            String response = header + new String(body, StandardCharsets.UTF_8);
             check(response.startsWith(PREFIX + code), "Expected status " + code + ", got " + response);
             if (text.startsWith("GET / HTTP/1.1") && (code == 403 || code == 200)) {
                 check(response.contains(LOCAL_IP), "The laptop cannot identify its own approval request");

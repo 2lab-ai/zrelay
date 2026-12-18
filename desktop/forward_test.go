@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"net"
@@ -130,6 +131,16 @@ func TestForwardUDP(t *testing.T) {
 			if err != nil || !bytes.Equal(b[:n], want) {
 				t.Fatal(b, n, err)
 			}
+		}
+		// Exercise Connect's reply socket independently of the client's send limit.
+		frame := bytes.Repeat([]byte{i}, 2+maxDatagram)
+		binary.BigEndian.PutUint16(frame, maxDatagram)
+		if _, err := c.Write(frame); err != nil {
+			t.Fatal(err)
+		}
+		var reply [maxDatagram]byte
+		if n, err := client.Read(reply[:]); err != nil || !bytes.Equal(reply[:n], frame[2:]) {
+			t.Fatalf("max UDP reply: got %d bytes, %v", n, err)
 		}
 	}
 }
