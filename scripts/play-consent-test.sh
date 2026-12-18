@@ -78,22 +78,26 @@ package ai.twolab.relay;
 import android.content.Context;
 public final class SettingsConsentTest {
     private static RelaySettings settings(int mask,boolean korean) {
-        return new RelaySettings(8787,0,0,0,(mask&1)!=0,true,(mask&2)!=0,true,korean,true,false,"","");
+        return new RelaySettings(8787,0,0,0,(mask&1)!=0,true,(mask&2)!=0,true,korean,true,false,"","",
+                LocalProxy.DEFAULT_SESSIONS,RelaySettings.DEFAULT_SPLICE,(mask&4)!=0);
     }
     public static void main(String[] args) throws Exception {
         int pairs=0;
-        for(int old=0;old<4;old++) for(int next=0;next<4;next++) {
+        assert !RelaySettings.DEFAULT.extended && !RelaySettings.load(new Context()).extended;
+        for(int old=0;old<8;old++) for(int next=0;next<8;next++) {
             android.os.Build.VERSION.SDK_INT=32;
             Context app=new Context();
             assert !RelaySettings.load(app).noticeAccepted(app);
             RelaySettings prior=settings(old,false);
             prior.save(app);
+            assert RelaySettings.load(app).extended==prior.extended;
             prior.acceptNotice(app);
             assert RelaySettings.load(app).noticeAccepted(app);
             long generation=RelaySettings.revision(app);
             RelaySettings.markReady(app,generation,3,5L);
             assert app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
             settings(next,true).save(app);
+            assert RelaySettings.load(app).extended==((next&4)!=0);
             assert !app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
             assert !app.getSharedPreferences("relay-preferences",0).contains("sessionBoot");
             assert RelaySettings.load(app).noticeAccepted(app)==(old==next);

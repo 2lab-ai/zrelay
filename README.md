@@ -36,6 +36,7 @@ Save your work before you tap **Stop sharing**. The Connect window closes when t
 ## What gets shared
 
 - **Web traffic.** HTTPS on port 443 is enabled by default. Plain HTTP on port 80 is optional and unencrypted. Apps that ignore proxy settings, UDP and games may stay offline.
+- **TCP apps.** In Settings → Proxy, turn on **All TCP ports** and restart sharing. After approval, point an HTTP CONNECT client at the displayed phone address and port. This allows public TCP ports 1–65535, including 80 and 443, regardless of web settings.
 - **Access.** Allow or block laptops individually and see traffic by IP. Set a time or data limit for the whole session. Your phone and Wi-Fi hardware determine how many devices can join.
 - **Usage.** The app counts bytes it relays. Check your carrier account for billing and sharing allowances. [How the network path works](docs/HOW-IT-WORKS.md)
 

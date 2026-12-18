@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
-/** A single Wi-Fi session. Each client connection carries one HTTP request or one TLS tunnel. */
+/** A single Wi-Fi session. Each client connection carries one HTTP request or one approved tunnel. */
 public final class LocalProxy implements Closeable {
     public enum State { PENDING, APPROVED, BLOCKED, EXPIRED, EXHAUSTED }
     public interface Gate {
@@ -148,7 +148,7 @@ public final class LocalProxy implements Closeable {
     private final Semaphore downloadSlots = new Semaphore(4);
     private final byte[] pac;
     private volatile DiscoveryResponder discovery;
-    private final boolean http, https, korean;
+    private final boolean http, https, korean, extended;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor workers, uploads;
     private final Semaphore forwards;
@@ -183,6 +183,13 @@ public final class LocalProxy implements Closeable {
 
     LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads) throws IOException {
+        this(bind, port, gate, dialer, http, https, korean, maxSessions, kernel, downloads, false);
+    }
+
+    LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
+            boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads,
+            boolean extended) throws IOException {
+        this.extended = extended;
         if (maxSessions < MIN_SESSIONS || maxSessions > MAX_SESSIONS)
             throw new IllegalArgumentException("Invalid forwarding capacity");
         if (!http && !https) throw new IllegalArgumentException("Enable at least one protocol");
@@ -357,14 +364,14 @@ public final class LocalProxy implements Closeable {
                 if (!gate.local(ip, client.getPort())) return;
                 client.setTcpNoDelay(true);
                 ClientStream in = new ClientStream(client.getInputStream());
-                Request req = parse(in.readHeader(), localAuthority, wpadPort);
+                Request req = parse(in.readHeader(), localAuthority, wpadPort, extended);
                 // Admission may have paused while this peer was sending the header.
                 if (!gate.local(ip, client.getPort())) return;
                 if (req.localPath != null) {
                     serveLocal(req);
                     return;
                 }
-                if (req.tunnel ? !https : !http) {
+                if (req.tunnel ? !extended && !https : !http) {
                     reply("403 Forbidden", korean ? "휴대전화에서 이 방식의 웹 연결을 꺼 두었습니다."
                             : "This protocol is disabled on the phone.");
                     return;
@@ -393,7 +400,7 @@ public final class LocalProxy implements Closeable {
                 }
                 touch();
                 try {
-                    remote = dialer.connect(req.host, req.tunnel ? 443 : 80);
+                    remote = dialer.connect(req.host, req.port);
                     progress.connect();
                 } catch (IOException | RuntimeException ex) {
                     progress.fail(ex instanceof DialFailure ? ((DialFailure)ex).problem
@@ -430,8 +437,8 @@ public final class LocalProxy implements Closeable {
                 pump(remote.getInputStream(), back, false, -1);
                 if (!committed) reply("502 Bad Gateway", korean ? "서버에서 응답이 없습니다." : "No response from the server.");
             } catch (BadRequest invalid) {
-                reply("400 Bad Request", korean ? "HTTP 80, HTTPS 443 웹 요청만 지원합니다."
-                        : "Use HTTP on port 80 or HTTPS on port 443.");
+                reply("400 Bad Request", korean ? "요청 형식과 허용된 프로토콜, 포트를 확인하세요."
+                        : "Check the request format, enabled protocols and port.");
             } catch (IOException | RuntimeException failed) {
                 if (!committed) reply("502 Bad Gateway", korean ? "연결할 수 없습니다. 주소와 모바일 데이터를 확인하세요."
                         : "Connection failed. Check the address and mobile data.");
@@ -666,6 +673,7 @@ public final class LocalProxy implements Closeable {
 
     private static final class Request {
         boolean head, tunnel, originGet;
+        int port;
         String host, localPath;
         byte[] header;
         long length;
@@ -706,7 +714,7 @@ public final class LocalProxy implements Closeable {
         }
     }
 
-    private static Request parse(String head, String localAuthority, int wpadPort) throws BadRequest {
+    private static Request parse(String head, String localAuthority, int wpadPort, boolean extended) throws BadRequest {
         String[] lines = LINES.split(head);
         if (lines.length == 0 || lines.length > 101) throw new BadRequest();
         for (String line : lines) if (line.indexOf('\r') >= 0 || line.indexOf('\n') >= 0) throw new BadRequest();
@@ -781,13 +789,15 @@ public final class LocalProxy implements Closeable {
         if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null
                 || uri.getRawAuthority().endsWith(":")) throw new BadRequest();
         String host = uri.getHost();
-        int port = req.tunnel ? 443 : 80;
+        int port = req.tunnel ? uri.getPort() : 80;
+        if (port < 1 || port > 65535 || (req.tunnel && !extended && port != 443)) throw new BadRequest();
+        req.port = port;
         if (hostField != null && !host.equalsIgnoreCase(hostField)
                 && !(host + ":" + port).equalsIgnoreCase(hostField)) throw new BadRequest();
         req.host = host.startsWith("[") ? host.substring(1, host.length()-1) : host;
         if (req.host.indexOf('%') >= 0) throw new BadRequest();
         if (req.tunnel) {
-            if (req.length != 0 || uri.getPort() != port || !(host + ":443").equalsIgnoreCase(line[1]))
+            if (req.length != 0 || !(host + ":" + port).equalsIgnoreCase(line[1]))
                 throw new BadRequest();
             return req;
         }

@@ -356,6 +356,47 @@ public final class LocalProxyTest {
         }
     }
 
+    private static void extendedPorts(LocalProxy.Gate gate, Inet4Address bind) throws Exception {
+        AtomicInteger target = new AtomicInteger();
+        try (ServerSocket endpoint = new ServerSocket(0, 4, bind);
+             LocalProxy relay = new LocalProxy(bind, 0, gate, (name, port) -> {
+                check(name.equals("test.invalid"), "Wrong destination");
+                target.set(port);
+                return new Socket(bind, endpoint.getLocalPort());
+             }, false, true, false, 16, null, ConnectDownloads.NONE, true)) {
+            int port = relay.port();
+            endpoint.setSoTimeout(3000);
+            approved = false;
+            status(port, CONNECT.replace(":443", ":22"), 403);
+            approved = true;
+            exhausted = true;
+            status(port, CONNECT.replace(":443", ":22"), 403);
+            exhausted = false;
+            status(port, GET + EOL, 403);
+            for (String value : new String[]{"0","65536","-1","+22","022","22/path","22?","22#",""}) {
+                status(port, CONNECT.replace(":443", ":" + value), 400);
+            }
+            status(port, CONNECT.replaceFirst(":443", ":22"), 400);
+            check(target.get() == 0, "Invalid request dialed upstream");
+            String ok = "HTTP/1.1 200 Connection Established" + EOL + EOL;
+            long before = up.get() + down.get();
+            for (int dest : new int[]{1, 22, 80, 443, 3306, 65535}) {
+                try (Socket c = request(port, CONNECT.replace(":443", ":" + dest) + "AB");
+                     Socket peer = endpoint.accept()) {
+                    peer.setSoTimeout(3000);
+                    check(target.get() == dest && read(c, ok.length()).equals(ok), "Wrong TCP port " + dest);
+                    check(read(peer, 2).equals("AB"), "Did not receive pipelined data");
+                    send(peer, "CD");
+                    check(read(c, 2).equals("CD"), "Did not receive reply");
+                    relay.disconnect(LOCAL_IP);
+                    check(peer.getInputStream().read() < 0, "Upstream survived revocation");
+                }
+            }
+            check(up.get() + down.get() - before == 24, "Tunnel accounting");
+            System.out.println("TCP PASS: 1, 22, 80, 443, 3306, 65535, early bytes, policy, accounting, revocation");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address local = (Inet4Address)InetAddress.getByName(LOCAL_IP);
         LocalProxy.Gate gate = new LocalProxy.Gate() {
@@ -473,6 +514,7 @@ public final class LocalProxyTest {
             check(LocalProxy.DEFAULT_SESSIONS > 48, "Default session limit regressed");
             capacity(local, gate, dialer, upstream, LocalProxy.MIN_SESSIONS);
             capacity(local, gate, dialer, upstream, 0);
+            extendedPorts(gate, local);
         }
         System.out.println("LocalProxyTest PASS: discovery, portal, PAC, WPAD, languages, protocols, quota, approvals, HTTP, CONNECT, usage and shutdown");
     }
