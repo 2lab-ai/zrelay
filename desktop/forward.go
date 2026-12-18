@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,6 +252,14 @@ func (r relay) serveTCP(ctx context.Context, l *net.TCPListener, dest string) er
 
 const maxDatagram = 65507
 
+// macOS caps a UDP send at the socket's write buffer, often just 9216 bytes.
+func prepareUDPSender(c *net.UDPConn) error {
+	if runtime.GOOS == "darwin" {
+		return c.SetWriteBuffer(maxDatagram)
+	}
+	return nil
+}
+
 // Each loopback sender owns one tunnel. A stalled sender only fills its own queue.
 func (r relay) serveUDP(ctx context.Context, c *net.UDPConn, dest string) error {
 	ctx, stop := context.WithCancel(ctx)
@@ -258,6 +267,9 @@ func (r relay) serveUDP(ctx context.Context, c *net.UDPConn, dest string) error 
 	defer wg.Wait()
 	defer stop()
 	defer closeOnCancel(ctx, c)()
+	if err := prepareUDPSender(c); err != nil {
+		return err
+	}
 	var mu sync.Mutex
 	peers := make(map[netip.AddrPort]chan []byte)
 	var buf [maxDatagram + 2]byte

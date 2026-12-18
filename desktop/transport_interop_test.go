@@ -66,6 +66,9 @@ func TestJavaTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer udp.Close()
+	if err := prepareUDPSender(udp); err != nil {
+		t.Fatal(err)
+	}
 	udp.SetDeadline(time.Now().Add(4 * time.Second))
 	var buf [65507]byte
 	for _, n := range []int{0, 1, len(buf), 0, 3} {

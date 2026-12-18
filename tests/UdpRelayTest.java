@@ -69,8 +69,31 @@ public final class UdpRelayTest {
         server.send(new DatagramPacket(bytes, bytes.length, peer));
     }
 
+    private static void failedSendRestoresQuota(Inet4Address bind) throws IOException {
+        Gate gate = new Gate();
+        gate.approved = true;
+        SessionMeter meter = new SessionMeter(gate, 1);
+        AtomicInteger attempted = new AtomicInteger();
+        try (DatagramSocket socket = new DatagramSocket(0, bind) {
+                 @Override public void send(DatagramPacket packet) throws IOException {
+                     attempted.set(packet.getLength());
+                     throw new SocketException("Network unavailable");
+                 }
+             };
+             LocalProxy relay = new LocalProxy(bind, 0, meter, (h,p) -> { throw new AssertionError("TCP"); },
+                     false, true, false, 16, null, ConnectDownloads.NONE, true,
+                     (host,port) -> new LocalProxy.UdpEndpoint(socket, new InetSocketAddress(bind, port)), null);
+             Socket c = open(relay, "peer.invalid:53", 200)) {
+            send(c, new byte[200]);
+            assert c.getInputStream().read() == -1;
+            assert attempted.get() == 200 && meter.total() == 0;
+            assert meter.remaining() == 1_000_000 : "Unsent datagram charged to quota: " + meter.remaining();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address bind = (Inet4Address) InetAddress.getByName("127.0.0.1");
+        failedSendRestoresQuota(bind);
         Gate gate = new Gate();
         AtomicInteger dials = new AtomicInteger();
         try (DatagramSocket server = new DatagramSocket(0, bind);

@@ -17,7 +17,14 @@ bash scripts/test-transport.sh
 cd desktop
 go test -count=1 ./...
 go vet ./...
-cp "$(go env GOROOT)/LICENSE" "$work/GO-LICENSE.txt"
+goroot="$(go env GOROOT)"
+go_license="$goroot/LICENSE"
+# Homebrew places the Go license beside libexec.
+if [[ ! -e "$go_license" && "$goroot" == */libexec ]] &&
+    grep -Eq '^Copyright [0-9]{4} The Go Authors\.$' "$goroot/../LICENSE"; then
+  go_license="$goroot/../LICENSE"
+fi
+cp "$go_license" "$work/GO-LICENSE.txt"
 for target in {darwin,windows,linux}-{amd64,arm64}; do
   platform="${target%-*}"
   arch="${target#*-}"

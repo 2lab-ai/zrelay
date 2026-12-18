@@ -572,9 +572,15 @@ public final class LocalProxy implements Closeable {
                             int n = frames.readUnsignedShort();
                             if (n > MAX_DATAGRAM) return;
                             frames.readFully(data, 0, n);
-                            if (!admitPacket(n)) return;
                             packet.setLength(n);
-                            udp.send(packet);
+                            if (!admitPacket(n)) return;
+                            try {
+                                udp.send(packet);
+                            } catch (IOException | RuntimeException failed) {
+                                // A failed UDP send cannot have written a partial datagram.
+                                gate.refundPacket(n);
+                                return;
+                            }
                             sent = true;
                             gate.bytes(ip, n, 0);
                             touch();
