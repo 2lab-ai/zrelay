@@ -1,6 +1,6 @@
 # zRelay Privacy Policy
 
-Developer · 2lab.ai
+Developer · 2lab.ai Inc.
 
 Privacy inquiries · z@2lab.ai
 
@@ -26,7 +26,7 @@ The app keeps your sharing notice choice and settings, the saved Wi-Fi name, a p
 
 # zRelay 개인정보 처리방침
 
-개발자 · 2lab.ai
+개발자 · 2lab.ai Inc.
 
 개인정보 문의 · z@2lab.ai
 
