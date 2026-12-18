@@ -9,7 +9,7 @@
 1. In zRelay, open **Settings → Automatic setup**. Turn on **Auto proxy discovery** and **Open the setup page**, then tap **Save**. Tap **Start Wi-Fi**. If you changed settings during a session, restart sharing.
 2. Join the displayed network on the laptop. Stay connected if it says “No internet.” Enter the full `http://` address shown on the phone, including the port.
 3. Match the laptop IP on both screens and tap **Allow** on the phone. The download requires approval. Only approve devices you trust.
-4. Under **zRelay Connect**, check the suggested operating system and select the processor. A browser on Apple silicon can report Intel. Use **About This Mac** to check.
+4. Under **Download zRelay Connect**, check the suggested operating system and select the processor. A browser on Apple silicon can report Intel. Use **About This Mac** to check.
 
 | Laptop | ZIP to choose | Run in the extracted folder |
 |---|---|---|
@@ -17,9 +17,9 @@
 | Windows | `windows-amd64` for x64, `windows-arm64` for Arm | `.\zRelay-Connect.exe` in PowerShell |
 | Linux | `linux-amd64` for x86_64, `linux-arm64` for aarch64 | `./zRelay-Connect` |
 
-The direct APK includes these six ZIPs. The Play bundle omits them. If the download is missing or blocked, use [PAC](#use-a-pac-url) or get Connect from [Releases](https://github.com/2lab-ai/zrelay/releases) when online.
+The phone app includes all six ZIPs. It serves the selected file over private Wi-Fi without downloading or running it on Android. If the download is missing or blocked, use [PAC](#use-a-pac-url) or get Connect from [Releases](https://github.com/2lab-ai/zrelay/releases) when online.
 
-**Before running Connect**, [check the ZIP’s SHA-256](BUILD.md#signing) against the matching release from a trusted source. Type `shasum -a 256` on Mac, `Get-FileHash -Algorithm SHA256` in PowerShell or `sha256sum` on Linux, followed by the ZIP filename. A checksum from the same local HTTP page can catch corruption but cannot establish who supplied the file. If your system blocks the executable, use PAC and leave security protections on.
+**Before running Connect**, [check the ZIP’s SHA-256](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing) using **Verify Connect download** on your phone. Select the exact ZIP filename. You can also use the matching release from a trusted source. Type `shasum -a 256` on Mac, `Get-FileHash -Algorithm SHA256` in PowerShell or `sha256sum` on Linux, followed by the ZIP filename. A checksum from the same local HTTP page can catch corruption but cannot establish who supplied the file. If your system blocks the executable, use PAC and leave security protections on.
 
 ## Pair once
 

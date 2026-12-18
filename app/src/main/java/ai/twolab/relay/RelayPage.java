@@ -201,8 +201,8 @@ final class RelayPage {
                 + t("On your phone, turn on <b>Auto proxy discovery</b> before starting Wi-Fi. Enter the phone’s pairing code in the terminal to open a dedicated browser window.",
                     "휴대전화에서 <b>프록시 자동 검색</b>을 켜고 Wi-Fi를 시작하세요. 터미널에 휴대전화의 페어링 코드를 입력하면 전용 브라우저 창이 열려요.")
                 + "</p><p><small>"
-                + t("Local HTTP downloads are unencrypted. Before running, compare the ZIP’s SHA-256 with the release checksum from a trusted source.",
-                    "로컬 HTTP 다운로드는 암호화되지 않아요. 실행 전에 ZIP의 SHA-256을 신뢰할 수 있는 별도 경로에서 받은 릴리스 체크섬과 대조하세요.")
+                + t("Local HTTP downloads are unencrypted. Before opening the ZIP, check its SHA-256 using <b>Verify Connect download</b> on the phone.",
+                    "로컬 HTTP 다운로드는 암호화되지 않아요. 압축을 풀기 전에 휴대전화의 <b>Connect 다운로드 검증</b>에서 ZIP의 SHA-256을 대조하세요.")
                 + "</small></p></div></section>";
     }
 
@@ -359,6 +359,9 @@ final class RelayPage {
             + "</li><li><b>Windows</b>　"
             + t("Go to Settings → Network & internet → Proxy → Use setup script and enter the script address.",
                 "설정 → 네트워크 및 인터넷 → 프록시 → 설정 스크립트 사용에서 스크립트 주소를 입력하세요.")
+            + "</li><li><b>Linux (GNOME)</b>　"
+            + t("Go to Network → Network proxy → Automatic and enter the URL.",
+                "네트워크 → 네트워크 프록시 → 자동에서 URL을 입력하세요.")
             + "</li></ol><p>"
             + t("For manual <b>@protocols</b> setup, use <b>@host</b> as the server and <b>@port</b> as the port. Restore your original proxy settings when done.",
                 "수동 설정은 <b>@protocols</b> 프록시 서버에 <b>@host</b>, 포트에 <b>@port</b>를 입력하세요. 공유를 마치면 기존 설정으로 복원하세요.")

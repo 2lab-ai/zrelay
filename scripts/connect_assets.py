@@ -1,4 +1,4 @@
-"""Package native Connect downloads and check what the direct APK serves."""
+"""Package native Connect downloads and verify APK, app bundle and split contents."""
 import argparse
 from hashlib import sha256
 from io import BytesIO
@@ -7,6 +7,8 @@ import zipfile
 
 TARGETS = tuple(f"{os}-{cpu}" for os in ("macos", "windows", "linux") for cpu in ("amd64", "arm64"))
 ROOT = "assets/connect/"
+NAMES = tuple(f"zRelay-Connect-{target}.zip" for target in TARGETS)
+ENTRIES = {ROOT + name + suffix for name in NAMES for suffix in ("", ".sha256")}
 GUIDES = (Path("docs/CONNECT.md"), Path("docs/PROXY-SETUP.md"), Path("docs/PROXY-SETUP.ko.md"))
 
 
@@ -75,29 +77,46 @@ def embed(apk, out):
             archive.write(path, ROOT + path.name, compress_type=zipfile.ZIP_STORED)
 
 
+def verify_contents(app, prefix="", out=None):
+    keys = sorted(n for n in app.namelist() if n.startswith(prefix + ROOT) and not n.endswith("/"))
+    require(keys == sorted(prefix + entry for entry in ENTRIES), "wrong Connect download inventory")
+    for key in keys:
+        info = app.getinfo(key)
+        require(0 < info.file_size <= 32 * 1024 * 1024, "unexpected size for " + key)
+        if not prefix:
+            require(info.compress_type == zipfile.ZIP_STORED, "compressed APK asset " + key)
+        if out is not None:
+            path = out / Path(key).name
+            require(info.file_size == path.stat().st_size and app.read(key) == path.read_bytes(),
+                    "size or byte mismatch for " + key)
+    for target, filename in zip(TARGETS, NAMES):
+        key = prefix + ROOT + filename
+        data = app.read(key)
+        expected = (sha256(data).hexdigest() + "  " + filename + "\n").encode("ascii")
+        require(app.read(key + ".sha256") == expected, "checksum mismatch for " + key)
+        name = executable(target)
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            require(archive.namelist() == [name, "LICENSE", *(p.name for p in GUIDES), "GO-LICENSE.txt"]
+                    and sum(i.file_size for i in archive.infolist()) <= 64 * 1024 * 1024
+                    and archive.testzip() is None and archive.getinfo(name).external_attr >> 16 == 0o100755,
+                    "invalid contents or permissions in " + key)
+            check_header(target, archive.read(name))
+
+
 def verify(apk, out):
     with zipfile.ZipFile(apk) as app:
-        paths = list(assets(out))
-        require(sorted(n for n in app.namelist() if n.startswith(ROOT)) ==
-                sorted(ROOT + path.name for path in paths), "wrong APK download inventory")
-        for path in paths:
-            key = ROOT + path.name
-            data = app.read(key)
-            require(app.getinfo(key).compress_type == zipfile.ZIP_STORED and
-                    data == path.read_bytes(), "compressed or stale asset " + key)
-            if path.suffix == ".zip":
-                target = path.stem.removeprefix("zRelay-Connect-")
-                name = executable(target)
-                with zipfile.ZipFile(BytesIO(data)) as archive:
-                    require(archive.namelist() == [name, "LICENSE", *(p.name for p in GUIDES), "GO-LICENSE.txt"]
-                            and archive.testzip() is None and archive.getinfo(name).external_attr >> 16 == 0o100755,
-                            "invalid contents or permissions in " + key)
-                    check_header(target, archive.read(name))
+        verify_contents(app, out=out)
     print("Verified six offline Connect archives and matching release checksums in", apk)
 
 
+def verify_bundle(bundle, out):
+    with zipfile.ZipFile(bundle) as app:
+        verify_contents(app, prefix="base/", out=out)
+    print("Verified six offline Connect archives and matching release checksums in", bundle)
+
+
 if __name__ == "__main__":
-    actions = {"package": package, "embed": embed, "verify": verify}
+    actions = {"package": package, "embed": embed, "verify": verify, "verify-bundle": verify_bundle}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=actions)
     parser.add_argument("path", type=Path)

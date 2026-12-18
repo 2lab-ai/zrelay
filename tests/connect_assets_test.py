@@ -1,12 +1,13 @@
-"""Check archive integrity and Play isolation using in-memory header fixtures."""
+"""Check APK, Play bundle and split archive integrity using in-memory header fixtures."""
+import runpy
 import sys
 import tempfile
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from connect_assets import TARGETS, check_header, embed, package, verify
-from play_bundle import ASSETS, verify_assets
+from connect_assets import ENTRIES, TARGETS, check_header, embed, package, verify, verify_bundle, verify_contents
+from play_bundle import ASSETS, CONFIG, verify_assets
 
 
 def rejects(action, *args):
@@ -26,11 +27,13 @@ headers = {
     "windows-arm64": b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0\x64\xaa",
 }
 assert set(headers) == set(TARGETS)
-assert not any(name.startswith("connect/") for name in ASSETS)
-play = {"base/assets/" + name for name in ASSETS}
+assert "assets/connect/*" in CONFIG["compression"]["uncompressedGlob"]
+play = {"base/assets/" + name for name in ASSETS} | {"base/" + name for name in ENTRIES}
 verify_assets(play)
+for name in play:
+    rejects(verify_assets, play - {name})
 for module in ("", "base/", "feature/"):
-    rejects(verify_assets, play | {module + "assets/connect/zRelay-Connect-macos-arm64.zip"})
+    rejects(verify_assets, play | {module + "assets/connect/unexpected.zip"})
 with tempfile.TemporaryDirectory() as work:
     work = Path(work)
     out = work / "out"
@@ -45,22 +48,44 @@ with tempfile.TemporaryDirectory() as work:
     apk = work / "test.apk"
     with zipfile.ZipFile(apk, "w") as z:
         z.writestr("classes.dex", b"untouched")
+        z.writestr("AndroidManifest.xml", b"test")
     embed(apk, out)
     verify(apk, out)
     rejects(embed, apk, out)
+    bundle = work / "test.aab"
+    with zipfile.ZipFile(apk) as src, zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as dst:
+        downloads = {name: src.read(name) for name in ENTRIES}
+        for name, data in downloads.items():
+            dst.writestr("base/" + name, data)
+    verify_bundle(bundle, out)
+    with zipfile.ZipFile(bundle) as src:
+        verify_contents(src, "base/")
+    check_apk = runpy.run_path("scripts/verify-splits.py")["check_apk"]
+    assert check_apk(apk.read_bytes(), {}, set(), downloads)
+    swapped = dict(downloads)
+    key = next(iter(swapped))
+    swapped[key] = bytes(len(swapped[key]))
+    rejects(check_apk, apk.read_bytes(), {}, set(), swapped)
+    tampered = work / "tampered.aab"
+    with zipfile.ZipFile(tampered, "w") as dst:
+        for name, data in downloads.items():
+            dst.writestr("base/" + name, bytes(len(data)) if name.endswith(".sha256") else data)
+    with zipfile.ZipFile(tampered) as src:
+        rejects(verify_contents, src, "base/")
     digest = next(out.glob("*.zip.sha256"))
     correct = digest.read_bytes()
     digest.write_bytes(b"invalid")
     rejects(verify, apk, out)
+    rejects(verify_bundle, bundle, out)
     digest.write_bytes(correct)
     compressed = work / "compressed.apk"
     with zipfile.ZipFile(apk) as src, zipfile.ZipFile(compressed, "w", zipfile.ZIP_DEFLATED) as dst:
         assert src.read("classes.dex") == b"untouched"
-        assert len(src.namelist()) == 13
+        assert len(src.namelist()) == 14
         for name in src.namelist():
             dst.writestr(name, src.read(name))
     rejects(verify, compressed, out)
     with zipfile.ZipFile(apk, "a") as z:
         z.writestr("assets/connect/unexpected.zip", b"unexpected")
     rejects(verify, apk, out)
-print("Connect packaging PASS: six targets, permissions, checksums, APK storage, Play isolation")
+print("Connect packaging PASS: six targets, permissions, checksums, APK, Play bundle and split")

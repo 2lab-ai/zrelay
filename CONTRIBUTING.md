@@ -16,19 +16,22 @@ Use synthetic examples. Remove network names, addresses, pairing codes, password
 
 ### Run checks
 
-On Linux with JDK 21, Bash, Python 3 and a C compiler, run these from the repository root.
+On Linux with JDK 21, Bash, Python 3.9+ and a C compiler, run these from the repository root.
 
 ```bash
 python3 scripts/check-product-text.py
 bash scripts/play-host.sh
 ```
 
-For zRelay Connect, also run these with Go and the JDK on your path.
+For zRelay Connect, also run these with Go 1.22+ and the JDK on your path.
 
 ```bash
 (cd desktop && go test -count=1 ./... && go vet ./...)
 bash scripts/test-discovery.sh
+python3 -B tests/connect_assets_test.py
 ```
+
+For changes to offline setup, join the phone’s Wi-Fi with the laptop proxy off. Check that downloads require approval, the OS suggestion has both processor choices, the ZIP matches the build checksum and revoking approval blocks new downloads. Test the [PAC option](docs/PROXY-SETUP.md#use-a-pac-url) with discovery off.
 
 For changes to Wi-Fi or power handling, test on a phone with a laptop. Approve a connection, lock the phone, load a new page, revoke access and check that the laptop can no longer use the proxy. Restore the laptop’s original proxy settings.
 

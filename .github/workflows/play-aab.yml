@@ -11,7 +11,7 @@ jobs:
   check:
     if: github.repository == '2lab-ai/zrelay' && github.event.repository.private == true && github.event.deleted == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 28
     defaults:
       run:
         shell: bash
@@ -19,6 +19,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.5'
+          cache: false
       - name: Select JDK 21
         run: |
           set -euo pipefail
@@ -105,6 +109,7 @@ jobs:
           fi
           python3 -B scripts/audit-privacy.py "out/$bundle" --source . "${args[@]}"
           cd out
+          sha256sum --check zRelay-Connect-*.zip.sha256
           test -s "$bundle"
           java -jar "$BUNDLETOOL_JAR" validate --bundle="$bundle"
           python3 - "$bundle" <<'PY'

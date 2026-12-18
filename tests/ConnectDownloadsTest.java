@@ -37,7 +37,8 @@ public final class ConnectDownloadsTest {
 
     private static final class Assets implements ConnectDownloads.Source {
         final Map<String, byte[]> files = new HashMap<>();
-        volatile int opens;
+        String oversized;
+        volatile int opens, scans;
         volatile Gate revoke;
         void add(String name) {
             byte[] payload = new byte[159743];
@@ -47,12 +48,17 @@ public final class ConnectDownloadsTest {
         }
         public long length(String key) throws IOException {
             if (!files.containsKey(key)) throw new FileNotFoundException();
+            if (key.equals(oversized)) return 32L * 1024 * 1024 + 1;
+            if (key.endsWith("windows-arm64.zip")) throw new FileNotFoundException("Compressed asset");
+            if (key.endsWith("macos-amd64.zip")) return -1;
             return files.get(key).length;
         }
         public InputStream open(String key) throws IOException {
             opens++;
             if (!files.containsKey(key)) throw new FileNotFoundException();
+            if (key.endsWith(".zip")) scans++;
             return new ByteArrayInputStream(files.get(key)) {
+                @Override public int available() { return 0; }
                 @Override public int read(byte[] data, int offset, int size) {
                     if (pos > 0 && revoke != null) revoke.state = State.BLOCKED;
                     return super.read(data, offset, size);
@@ -65,6 +71,14 @@ public final class ConnectDownloadsTest {
         return new LocalProxy((Inet4Address)InetAddress.getByName("127.0.0.1"), 0, gate,
                 (host, port) -> { gate.upstream++; throw new IOException(); },
                 false, true, false, LocalProxy.MIN_SESSIONS, null, downloads);
+    }
+
+    static ConnectDownloads fullCatalog() { return fullCatalog(new Assets()); }
+
+    private static ConnectDownloads fullCatalog(Assets assets) {
+        for (String os : new String[]{"macos", "windows", "linux"})
+            for (String cpu : new String[]{"arm64", "amd64"}) assets.add("zRelay-Connect-" + os + "-" + cpu + ".zip");
+        return new ConnectDownloads(assets);
     }
 
     private static String request(LocalProxy server, String method, String path, int code) throws IOException {
@@ -92,6 +106,8 @@ public final class ConnectDownloadsTest {
         assert html.contains(ko ? "zRelay Connect 다운로드" : "Download zRelay Connect");
         assert html.contains(ko ? "프록시 자동 검색" : "Auto proxy discovery");
         assert html.contains("navigator.userAgent") && html.contains("files.prepend(match)");
+        assert HASH.equals(catalog.archive("macos", "arm64").sha256);
+        assert html.contains(ko ? "Connect 다운로드 검증" : "Verify Connect download");
         assert html.contains("Apple") && html.contains("Intel") && html.contains("ARM64");
         String script = html.substring(html.indexOf("<script>") + 8, html.indexOf("</script>"));
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(script.getBytes(StandardCharsets.UTF_8));
@@ -115,11 +131,17 @@ public final class ConnectDownloadsTest {
         assets.add("zRelay-Connect-macos-arm64.zip");
         assets.add("zRelay-Connect-linux-amd64.zip");
         assets.files.put("connect/zRelay-Connect-linux-amd64.zip.sha256", new byte[8]);
+        assets.add("zRelay-Connect-windows-amd64.zip");
+        assets.files.remove("connect/zRelay-Connect-windows-amd64.zip");
+        assets.add("zRelay-Connect-linux-arm64.zip");
+        assets.oversized = "connect/zRelay-Connect-linux-arm64.zip";
         ConnectDownloads partial = new ConnectDownloads(assets);
         assert partial.available() && partial.find(ZIP) != null && partial.archive("linux", "amd64") == null;
-        for (String os : new String[]{"macos", "windows", "linux"})
-            for (String cpu : new String[]{"arm64", "amd64"}) assets.add("zRelay-Connect-" + os + "-" + cpu + ".zip");
-        ConnectDownloads catalog = new ConnectDownloads(assets);
+        assert partial.archive("windows", "amd64") == null && assets.scans == 0;
+        assert partial.archive("linux", "arm64") == null;
+        assets.oversized = null;
+        ConnectDownloads catalog = fullCatalog(assets);
+        assert assets.scans == 2 : "Only assets without a usable descriptor need a length scan";
         checkPage(catalog, false);
         checkPage(catalog, true);
         try (LocalProxy server = start(gate, catalog)) {
@@ -154,6 +176,6 @@ public final class ConnectDownloadsTest {
             request(server, "GET", ZIP, 403);
             assert gate.upstream == 0 && gate.registrations == 2;
         }
-        System.out.println("ConnectDownloads PASS: platform links, CSP, offline ZIPs, hashes, HEAD, approval and revocation");
+        System.out.println("ConnectDownloads PASS: platform links, CSP, stored and compressed ZIPs, hashes, HEAD, approval and revocation");
     }
 }

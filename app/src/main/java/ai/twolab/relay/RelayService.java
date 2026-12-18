@@ -53,6 +53,9 @@ public final class RelayService extends Service {
     private int attempts;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    // Publish the fully initialized catalog to the UI for offline checksum verification.
+    private volatile ConnectDownloads downloads;
+    ConnectDownloads catalog(){return downloads==null?ConnectDownloads.NONE:downloads;}
     private final AtomicBoolean stopped=new AtomicBoolean();
     private final Upstream.Connector connector=new Upstream.Connector(SystemClock::elapsedRealtime);
     private final Set<String> original=new HashSet<>();
@@ -448,8 +451,9 @@ public final class RelayService extends Service {
         catch(RuntimeException ex){finish(tr("Stop other hotspots or reset your custom Wi-Fi settings, then retry.","다른 핫스팟을 닫고 다시 시도하세요."));}
     }
     private ConnectDownloads connectDownloads(){
+        if(downloads!=null)return downloads;
         AssetManager assets=getAssets();
-        return new ConnectDownloads(new ConnectDownloads.Source(){
+        downloads=new ConnectDownloads(new ConnectDownloads.Source(){
             @Override public long length(String asset)throws IOException{
                 try(AssetFileDescriptor fd=assets.openFd(asset)){return fd.getLength();}
             }
@@ -457,6 +461,7 @@ public final class RelayService extends Service {
                 return assets.open(asset,AssetManager.ACCESS_STREAMING);
             }
         });
+        return downloads;
     }
     private void locate(){
         final int token=generation();

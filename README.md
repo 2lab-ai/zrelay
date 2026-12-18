@@ -15,18 +15,21 @@ Your office Wi-Fi drops halfway through a bug report. The screen recording is on
 
 ## Get connected
 
-Download `zRelay.apk` from [Releases](https://github.com/2lab-ai/zrelay/releases) before switching networks. You need an Android 11+ phone with internet access and a browser that supports a web proxy. No account, root access or custom certificate is required.
+Install [zRelay.apk](https://github.com/2lab-ai/zrelay/releases) on an Android 11+ phone with internet access. **Your laptop can get Connect from the phone while offline.** No account, root access or custom certificate is required.
 
-1. **Start sharing.** Turn on Wi-Fi and mobile data, then turn off the system hotspot. In zRelay, tap **Start Wi-Fi**, review the sharing notice and grant the requested Wi-Fi access.
-2. **Join from your laptop.** Tap **Show** for the password. Stay on this network if the laptop reports “No internet.” Open the full `http://` address shown on your phone.
-3. **Approve the laptop.** Match the laptop IP on both screens and tap **Allow** on the phone. Only approve devices you trust. An IP address can be reassigned.
-4. **Configure the browser.** Save your proxy settings. Paste the setup page’s PAC URL into automatic proxy configuration, or enter the phone IP and port as the HTTPS proxy. Open a new HTTPS page to check the connection.
+1. **Start Wi-Fi.** Turn on Wi-Fi and mobile data, then turn off the system hotspot. For automatic setup, enable **Settings → Automatic setup → Auto proxy discovery** and **Open the setup page**, then save. Tap **Start Wi-Fi**, review the sharing notice and grant Wi-Fi access.
+2. **Join the laptop.** Tap **Show** for the password. Stay connected if the laptop reports “No internet.” Open the full `http://` address shown on the phone, including the port.
+3. **Approve the laptop.** Match the laptop IP on both screens and tap **Allow** on the phone. Approve only trusted devices. An IP address can be reassigned.
+4. **Choose how to browse.** Use one of the options below, then open a new HTTPS site.
 
-When you finish, tap **Stop sharing** and restore your proxy settings.
+| Method | What to do |
+|---|---|
+| [zRelay Connect](docs/PROXY-SETUP.md) | On the setup page, check the suggested OS and choose your CPU. Verify and extract the ZIP, run Connect, then enter the phone’s pairing code once. Keep Connect running. |
+| [PAC URL](docs/PROXY-SETUP.md#use-a-pac-url) | Save your proxy settings and paste the setup page’s PAC URL into automatic proxy configuration. This works without Connect or discovery. |
 
-### Prefer a separate browser window?
+Connect finds the paired phone on private Wi-Fi and opens a separate Chrome or Edge window on macOS, Windows and Linux. Linux also supports Chromium. The proxy applies to that window. The Mac’s **Auto proxy discovery** switch alone [may miss the phone](docs/PROXY-SETUP.md#what-the-macs-auto-proxy-discovery-switch-does).
 
-[zRelay Connect](docs/CONNECT.md#optional-browser-setup) opens Chrome or Edge with the proxy set for that window. Download the helper for your Mac or Windows laptop, enable **Settings → Automatic setup → Set up the laptop proxy** before sharing, then run Connect. Enter the pairing code on first use. Save your work before disconnecting because the window closes with the session.
+Save your work before you tap **Stop sharing**. The Connect window closes when the session ends. If you used PAC, restore your original settings.
 
 [Watch the Connect demo](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-en.mp4) · [Start at login](docs/CONNECT.md#start-at-login)
 
