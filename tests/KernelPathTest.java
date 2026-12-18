@@ -17,10 +17,11 @@ public final class KernelPathTest {
     }
     static final String REQUEST = "CONNECT local.invalid:443 HTTP/1.1\r\nHost: local.invalid:443\r\n\r\n";
     static final String OK = "HTTP/1.1 200 Connection Established\r\n\r\n";
-    enum Mode { NORMAL, DISABLED, QUOTA, NO_FDS, UNSUPPORTED, DRAIN, CANCEL }
+    enum Mode { NORMAL, SERVER_FIN, DISABLED, QUOTA, NO_FDS, UNSUPPORTED, DRAIN, CANCEL, CANCEL_AFTER_FIN }
     static void check(boolean v) { if (!v) throw new AssertionError(); }
 
     static void one(Mode mode) throws Exception {
+        boolean cancel = mode == Mode.CANCEL || mode == Mode.CANCEL_AFTER_FIN;
         AtomicLong up = new AtomicLong(), down = new AtomicLong(), moved = new AtomicLong();
         AtomicInteger opened = new AtomicInteger(), closed = new AtomicInteger();
         CountDownLatch blocked = new CountDownLatch(1), cancelled = new CountDownLatch(1);
@@ -41,7 +42,7 @@ public final class KernelPathTest {
                 final byte[] buf = new byte[1031];
                 public int move() throws IOException {
                     if (mode == Mode.UNSUPPORTED) return -1;
-                    if (mode == Mode.CANCEL) {
+                    if (cancel) {
                         blocked.countDown();
                         try { check(cancelled.await(3, TimeUnit.SECONDS)); }
                         catch (InterruptedException e) { throw new IOException(e); }
@@ -76,23 +77,35 @@ public final class KernelPathTest {
             try (Socket dst = origin.accept()) {
                 dst.setSoTimeout(4000);
                 expect(client,OK.getBytes(StandardCharsets.US_ASCII));
-                if (mode == Mode.CANCEL) {
+                if (cancel) {
                     client.getOutputStream().write(a,700,65536-700);
                     check(blocked.await(3, TimeUnit.SECONDS));
+                    if (mode == Mode.CANCEL_AFTER_FIN) {
+                        dst.shutdownOutput();
+                        check(client.getInputStream().read()==-1);
+                    }
                     approved.set(false);
                     proxy.disconnect("127.0.0.1");
                     check(cancelled.await(1,TimeUnit.SECONDS));
                 } else {
-                    client.getOutputStream().write(a,700,a.length-700);
-                    client.shutdownOutput();
-                    expect(dst,a);
+                    if (mode != Mode.SERVER_FIN) {
+                        client.getOutputStream().write(a,700,a.length-700);
+                        client.shutdownOutput();
+                        expect(dst,a);
+                    }
                     dst.getOutputStream().write(b);
                     dst.shutdownOutput();
                     expect(client,b);
                     check(client.getInputStream().read()==-1);
+                    if (mode == Mode.SERVER_FIN) {
+                        client.getOutputStream().write(a,700,a.length-700);
+                        client.shutdownOutput();
+                        expect(dst,a);
+                        check(dst.getInputStream().read()==-1);
+                    }
                     check(up.get()==a.length && down.get()==b.length);
                     check(proxy.kernelBytes()==moved.get());
-                    if (mode == Mode.NORMAL) check(moved.get() > 0 && opened.get() == 2);
+                    if (mode == Mode.NORMAL || mode == Mode.SERVER_FIN) check(moved.get() > 0 && opened.get() == 2);
                     else check(moved.get() == 0);
                     if (mode == Mode.QUOTA || mode == Mode.DISABLED) check(opened.get()==0);
                     boolean fallback = mode == Mode.DRAIN || mode == Mode.UNSUPPORTED || mode == Mode.NO_FDS;

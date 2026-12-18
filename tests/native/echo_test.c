@@ -4,6 +4,19 @@
 #include <pthread.h>
 #include <stdio.h>
 
+#ifdef ZR_FAULT_TEST
+// Fail only the identifier lookup after the request has left the socket.
+static int fail_lookup = -1;
+int __real_getsockname(int, struct sockaddr *, socklen_t *);
+int __wrap_getsockname(int fd, struct sockaddr *addr, socklen_t *len) {
+    if (fd == fail_lookup) {
+        errno = EIO;
+        return -1;
+    }
+    return __real_getsockname(fd, addr, len);
+}
+#endif
+
 static void validate(int family) {
     union endpoint dest = {0}, wrong = {0};
     dest.sa.sa_family = wrong.sa.sa_family = family;
@@ -55,6 +68,14 @@ static void fixture(void) {
     assert(pthread_create(&thread, NULL, respond, &server) == 0);
     assert(exchange(client, &dest, 1000) >= 0);
     assert(pthread_join(thread, NULL) == 0);
+#ifdef ZR_FAULT_TEST
+    assert(exchange(-1, &dest, 1000) == ECHO_ERROR);
+    fail_lookup = client;
+    assert(exchange(client, &dest, 1000) == -3);
+    fail_lookup = -1;
+    uint8_t sent[ECHO_SIZE];
+    assert(recv(server, sent, sizeof(sent), MSG_DONTWAIT) == ECHO_SIZE);
+#endif
     assert(exchange(client, &dest, 30) == ECHO_TIMEOUT);
     close(server);
     close(client);

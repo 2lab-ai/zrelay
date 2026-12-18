@@ -65,8 +65,8 @@ public final class SettingsActivity extends RelayScreen {
             page.setEnabled(enabled);
             page.setAlpha(enabled?1f:0.45f);
         });
-        text(auto,tr("zRelay Connect finds this phone and opens a separate browser. Discovery shares the app’s public key on your private Wi-Fi.",
-                "zRelay Connect가 이 휴대전화를 찾아 별도 브라우저 창을 엽니다. 검색을 위해 전용 Wi-Fi의 기기에 앱 설치별 공개 키를 보냅니다."),13,muted,false,5);
+        text(auto,tr("Connect finds this phone by its public key on the private Wi-Fi. With TCP, UDP and ping enabled, Connect requests administrator access to route all apps. Otherwise it opens a separate browser.",
+                "전용 Wi-Fi에 앱의 공개 키를 보내 Connect가 이 휴대전화를 찾습니다. ‘TCP·UDP와 ping’도 켜면 노트북에서 관리자 권한을 요청해 모든 앱을 연결합니다. 이 옵션을 끄면 별도 브라우저 창을 엽니다."),13,muted,false,5);
         text(auto,tr("For networks configured for WPAD, zRelay serves /wpad.dat on port 80 when available. If your laptop cannot find it, use Connect or enter the PAC URL.",
                 "WPAD를 지원하도록 설정한 네트워크에서는 80번 포트를 사용할 수 있을 때 /wpad.dat를 제공합니다. 노트북이 찾지 못하면 Connect를 쓰거나 PAC 주소를 입력하세요."),13,muted,false,8);
 

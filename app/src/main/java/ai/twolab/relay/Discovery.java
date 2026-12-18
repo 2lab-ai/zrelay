@@ -35,7 +35,7 @@ final class Discovery implements Closeable {
         return gen.generateKeyPair();
     }
     Discovery(Inet4Address ap,int prefix,NetworkPolicy gate,RelaySettings settings) throws IOException,GeneralSecurityException {
-        identity=new DiscoveryProof(identity(),ap.getHostAddress(),settings.port,settings.openPage);
+        identity=new DiscoveryProof(identity(),ap.getHostAddress(),settings.port,settings.openPage,settings.allApps());
         code=identity.code;
         policy=gate;
         byte[] b=ap.getAddress();

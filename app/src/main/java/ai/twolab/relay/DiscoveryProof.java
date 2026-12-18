@@ -11,14 +11,16 @@ final class DiscoveryProof {
     private final String descriptor, encodedKey;
     final String code;
 
-    DiscoveryProof(KeyPair pair, String ip, int port, boolean launch) throws GeneralSecurityException {
+    DiscoveryProof(KeyPair pair, String ip, int port, boolean launch, boolean full) throws GeneralSecurityException {
         key=pair.getPrivate();
         byte[] der=pair.getPublic().getEncoded();
         encodedKey=Base64.getEncoder().encodeToString(der);
         code=hex(MessageDigest.getInstance("SHA-256").digest(der),6).toUpperCase(Locale.ROOT);
         byte[] session=new byte[16];
         new SecureRandom().nextBytes(session);
-        descriptor=" "+ip+" "+port+" "+hex(session,16)+" "+(launch?"1":"0");
+        // Signed flags. Bit 0 opens the setup page, bit 1 requests all-app routing.
+        int flags=(launch?1:0)|(full?2:0);
+        descriptor=" "+ip+" "+port+" "+hex(session,16)+" "+flags;
     }
     private static String hex(byte[] a, int len){
         final String chars="0123456789abcdef";

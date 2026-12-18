@@ -402,7 +402,7 @@ public final class LocalProxyTest {
             status(port, CONNECT.replaceFirst(":443", ":22"), 400);
             check(target.get() == 0, "Invalid request dialed upstream");
             String ok = "HTTP/1.1 200 Connection Established" + EOL + EOL;
-            long before = up.get() + down.get();
+            long beforeUp = up.get(), beforeDown = down.get();
             for (int dest : new int[]{1, 22, 80, 443, 3306, 65535}) {
                 try (Socket c = request(port, CONNECT.replace(":443", ":" + dest) + "AB");
                      Socket peer = endpoint.accept()) {
@@ -415,7 +415,11 @@ public final class LocalProxyTest {
                     check(peer.getInputStream().read() < 0, "Upstream survived revocation");
                 }
             }
-            check(up.get() + down.get() - before == 24, "Tunnel accounting");
+            // The peer can read a write before the worker posts its byte count.
+            long deadline = System.nanoTime() + 2_000_000_000L;
+            while ((up.get() - beforeUp < 12 || down.get() - beforeDown < 12)
+                    && System.nanoTime() < deadline) Thread.sleep(2);
+            check(up.get() - beforeUp == 12 && down.get() - beforeDown == 12, "Tunnel accounting");
             System.out.println("TCP PASS: 1, 22, 80, 443, 3306, 65535, early bytes, policy, accounting, revocation");
         }
     }

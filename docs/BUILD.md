@@ -1,10 +1,10 @@
 # Build and release
 
-For an Android App Bundle, follow the [Google Play build guide](PLAY-BUILD.md). For a standalone APK or the optional zRelay Connect desktop helper, use the instructions below. The Android app uses Java and an NDK library for bulk transfers. Connect uses the Go standard library.
+For an Android App Bundle, follow the [Google Play build guide](PLAY-BUILD.md). For a standalone APK or the optional zRelay Connect desktop helper, use the instructions below. The Android app uses Java and an NDK library for bulk transfers. Connect uses Go and the [pinned network modules](../desktop/go.mod).
 
 ## Requirements
 
-On Linux x86-64 use JDK 21, Android command-line tools, Go 1.22+, Python 3.9+, Bash, zip, OpenSSL 3, curl and GNU coreutils. Set `JAVA_HOME` and `ANDROID_HOME`. Put Go and the JDK tools on your path. CI selects Go 1.27.5. Use an SDK manager that understands platform 37.0.
+On Linux x86-64 use JDK 21, Android command-line tools, Go 1.23.1+, Python 3.9+, Bash, zip, OpenSSL 3, curl and GNU coreutils. Set `JAVA_HOME` and `ANDROID_HOME`. Put Go and the JDK tools on your path. CI selects Go 1.27.5. Use an SDK manager that understands platform 37.0.
 
 ```bash
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;35.0.0' 'ndk;28.2.13676358'
@@ -16,12 +16,14 @@ The app runs on Android 11 and up (min SDK 30), targets SDK 36 and compiles with
 
 ## Offline Connect downloads
 
-The desktop script checks Java-to-Go discovery, runs the Go tests and vets each target. It writes six ZIPs and their SHA-256 files to `out/`. Each ZIP contains a native executable, the project and Go licenses, and the English and Korean setup guides.
+The build downloads the pinned Go modules, checks their hashes against `desktop/go.sum` and verifies the module cache. It obtains [Wintun 0.14.1](https://www.wintun.net/) and checks the archive, both Windows DLLs and the license by SHA-256. To build without a network connection, populate the Go module cache first with `(cd desktop && go mod download)`, set `GOPROXY=off` and point `WINTUN_ZIP` to the unmodified official ZIP.
+
+The desktop script checks Java-to-Go discovery, runs the Go tests and vets each target. It writes six ZIPs and their SHA-256 files to `out/`. Each ZIP contains a native executable, the project, Go and dependency licenses, and the English and Korean setup guides.
 
 | OS | Filename suffixes | Executable |
 |---|---|---|
-| macOS | `macos-amd64`, `macos-arm64` | `zRelay-Connect` |
-| Windows | `windows-amd64`, `windows-arm64` | `zRelay-Connect.exe` |
+| macOS | `macos-amd64`, `macos-arm64` | `zRelay.command` launches `zRelay-Connect` |
+| Windows | `windows-amd64`, `windows-arm64` | `zRelay-Connect.exe` with its matching `wintun.dll` |
 | Linux | `linux-amd64`, `linux-arm64` | `zRelay-Connect` |
 
 The standalone APK stores these files under `assets/connect/`. The Play bundle stores them under `base/assets/connect/`. The Android app serves the packaged bytes to an [approved laptop](PROXY-SETUP.md) on the private Wi-Fi. It never downloads or runs the desktop programs. The user chooses a ZIP, checks its hash and runs the extracted program on the laptop.

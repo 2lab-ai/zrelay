@@ -1,10 +1,24 @@
-# Why a laptop can still reach the web through zRelay
+# How laptop apps reach the internet through zRelay
 
 [한국어](HOW-IT-WORKS.ko.md) · [Set up a laptop](CONNECT.md#first-connection) · [Troubleshooting](CONNECT.md#web-traffic)
 
-Suppose a site opens on your phone while your laptop has lost internet access through the usual hotspot. **zRelay lets an Android app open the connection to the site on your browser’s behalf.** This can help if Android apps still have internet access and the ordinary hotspot path is unavailable. A successful page load tells you the connection worked. Only the carrier can confirm which allowance it charged.
+**The Android app opens the internet connection for an approved laptop.** A private Wi-Fi link carries requests between the laptop and phone. The default web proxy handles HTTPS. [All apps](CONNECT.md#all-apps) also carries public TCP, UDP and ICMP Echo from apps with no proxy setting. Only the carrier can confirm which allowance it charged.
 
-## Who opens the connection?
+## All apps
+
+Turn on **All apps** before starting Wi-Fi. The phone enables discovery and extended access together. Connect checks the signature on the phone’s session, address, port and mode against the paired key. It checks the laptop’s approval before asking for administrator access and verifies the session and approval again after the prompt.
+
+Connect creates a temporary virtual network interface (TUN) and configures routes for public IPv4 and IPv6 (`2000::/3`). The phone stays reachable over Wi-Fi. More specific routes can take precedence. The laptop uses Cloudflare DNS (`1.1.1.1` and `1.0.0.1`) for this connection. Cloudflare can see domain names sent to it. Apps may use their own resolver. Normal exit removes the temporary routes and DNS settings.
+
+| Laptop traffic | What reaches the destination |
+|---|---|
+| TCP ports 1–65535 | The phone opens a separate TCP connection for each approved flow. Closing the sending side still allows data in the other direction. |
+| UDP ports 1–65535 | Connect preserves message boundaries over a local TCP connection. The phone sends UDP to a fixed public address and port and accepts replies from that same endpoint. A lost Wi-Fi packet can delay later messages. |
+| ICMP Echo | The phone sends its own probe. Only a matching response lets Connect return a reply to the laptop. The original identifier, sequence number and payload stay on the laptop. System ping time includes the local Wi-Fi link. |
+
+The phone enforces device approval, public destination checks and session limits. All apps includes TCP ports 80 and 443 regardless of web proxy settings. No VPN encryption is added. Use encrypted protocols such as TLS or SSH. Private destinations, inbound port opening, raw IP forwarding and traceroute are unsupported.
+
+## Who opens a web proxy connection?
 
 | | Ordinary Android hotspot | zRelay in its default mode |
 |---|---|---|
@@ -12,7 +26,7 @@ Suppose a site opens on your phone while your laptop has lost internet access th
 | Phone | Forwards the laptop’s IP packets, using address translation for IPv4 | Accepts the local connection and opens a separate TCP connection to the website |
 | Reach | Applications using the hotspot as their network | Proxy-aware apps reaching public HTTPS sites on port 443 |
 
-Android documents [tethering and IPv4 address translation](https://source.android.com/docs/core/ota/modular-system/tethering). zRelay uses a [Wi-Fi Direct group](../app/src/main/java/ai/twolab/relay/DirectGroup.java) for the local link. Use the PAC URL or enter the proxy address manually. An approved laptop can [get Connect from the phone](PROXY-SETUP.md) over local Wi-Fi before it has internet access. With **Auto proxy discovery** enabled, Connect checks signed replies from the paired phone and [configures a separate browser window](../desktop/os_browser.go) on macOS, Windows or Linux. The local setup page uses HTTP. Forwarding plain HTTP to public sites on port 80 requires explicit opt-in. With **TCP, UDP and ping** enabled, an approved client can also use CONNECT for SSH and other TCP services. PAC alone cannot route arbitrary app traffic.
+Android documents [tethering and IPv4 address translation](https://source.android.com/docs/core/ota/modular-system/tethering). zRelay uses a [Wi-Fi Direct group](../app/src/main/java/ai/twolab/relay/DirectGroup.java) for the local link. Use the PAC URL or enter the proxy address manually. An approved laptop can [get Connect from the phone](PROXY-SETUP.md) over local Wi-Fi before it has internet access. With **Auto proxy discovery** enabled and **TCP, UDP and ping** off, Connect checks signed replies from the paired phone and [configures a separate browser window](../desktop/os_browser.go) on macOS, Windows or Linux. The local setup page uses HTTP. The web proxy needs explicit permission to forward plain HTTP requests on port 80. With **TCP, UDP and ping** enabled, an approved client can also use CONNECT for SSH and other TCP services. PAC alone cannot route arbitrary app traffic.
 
 ## One HTTPS page, two TCP connections
 

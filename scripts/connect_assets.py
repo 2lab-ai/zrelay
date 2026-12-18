@@ -1,5 +1,6 @@
 """Package native Connect downloads and verify APK, app bundle and split contents."""
 import argparse
+import json
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -10,6 +11,15 @@ ROOT = "assets/connect/"
 NAMES = tuple(f"zRelay-Connect-{target}.zip" for target in TARGETS)
 ENTRIES = {ROOT + name + suffix for name in NAMES for suffix in ("", ".sha256")}
 GUIDES = (Path("docs/CONNECT.md"), Path("docs/PROXY-SETUP.md"), Path("docs/PROXY-SETUP.ko.md"))
+
+# Pinned to the signed release listed at https://www.wintun.net/.
+WINTUN = {
+    "archive": "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51",
+    "windows-amd64": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce",
+    "windows-arm64": "f7ba89005544be9d85231a9e0d5f23b2d15b3311667e2dad0debd344918a3f80",
+    "license": "183adac21e7d96c508c8fd34d394b7b6708bc81564ad1bad61ab66143a008cd2",
+}
+LAUNCHER = Path(__file__).with_name("zRelay.command").read_bytes()
 
 
 def require(ok, message):
@@ -42,19 +52,67 @@ def checksum(path):
     return (sha256(path.read_bytes()).hexdigest() + "  " + path.name + "\n").encode("ascii")
 
 
+def go_licenses(work):
+    text = [(work / "GO-LICENSE.txt").read_bytes()]
+    # go mod download -json emits consecutive objects, one per pinned module.
+    modules = (work / "modules.json").read_text().strip()
+    decoder = json.JSONDecoder()
+    while modules:
+        mod, end = decoder.raw_decode(modules)
+        modules = modules[end:].lstrip()
+        root = Path(mod["Dir"])
+        label = mod["Path"] + " " + mod["Version"]
+        text.append(label.encode())
+        if mod["Path"] in ("golang.zx2c4.com/wintun", "golang.zx2c4.com/wireguard"):
+            text.append(b"Copyright (C) 2017-2025 WireGuard LLC. All Rights Reserved.")
+        license_file = root / "LICENSE"
+        if not license_file.is_file():
+            license_file = root / "COPYING"
+        text.append(license_file.read_bytes())
+        for name in ("NOTICE", "PATENTS"):
+            if (root / name).is_file():
+                text.append((root / name).read_bytes())
+    return b"\n\n".join(text)
+
+
+def check_driver(target, dll, license_text):
+    check_header(target, dll)
+    require(sha256(dll).hexdigest() == WINTUN[target], "wrong Wintun DLL for " + target)
+    require(sha256(license_text).hexdigest() == WINTUN["license"], "wrong Wintun license")
+
+
+def drivers(work):
+    raw = (work / "wintun.zip").read_bytes()
+    require(sha256(raw).hexdigest() == WINTUN["archive"], "wrong Wintun download")
+    files = {}
+    with zipfile.ZipFile(BytesIO(raw)) as archive:
+        license_text = archive.read("wintun/LICENSE.txt")
+        for cpu in ("amd64", "arm64"):
+            target = "windows-" + cpu
+            dll = archive.read(f"wintun/bin/{cpu}/wintun.dll")
+            check_driver(target, dll, license_text)
+            files[target] = [("wintun.dll", dll), ("WINTUN-LICENSE.txt", license_text)]
+    return files
+
+
 def package(work, out):
-    docs = [Path("LICENSE"), *GUIDES, work / "GO-LICENSE.txt"]
+    docs = [(p.name, p.read_bytes()) for p in (Path("LICENSE"), *GUIDES)]
+    docs.append(("GO-LICENSE.txt", go_licenses(work)))
+    extras = drivers(work)
     for target in TARGETS:
         name = executable(target)
         binary = (work / (target + Path(name).suffix)).read_bytes()
         check_header(target, binary)
         path = out / f"zRelay-Connect-{target}.zip"
+        files = [(name, binary)] + docs + extras.get(target, [])
+        if target.startswith("macos-"):
+            files.append(("zRelay.command", LAUNCHER))
         with zipfile.ZipFile(path, "w") as archive:
             # Stable timestamp, permissions and order for identical inputs.
-            for filename, data in [(name, binary)] + [(p.name, p.read_bytes()) for p in docs]:
+            for filename, data in files:
                 item = zipfile.ZipInfo(filename)
                 item.create_system = 3
-                item.external_attr = (0o100755 if filename == name else 0o100644) << 16
+                item.external_attr = (0o100755 if filename in (name, "zRelay.command") else 0o100644) << 16
                 archive.writestr(item, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
         path.with_suffix(".zip.sha256").write_bytes(checksum(path))
         print("Packaged", path.name, path.stat().st_size, "bytes")
@@ -96,11 +154,22 @@ def verify_contents(app, prefix="", out=None):
         require(app.read(key + ".sha256") == expected, "checksum mismatch for " + key)
         name = executable(target)
         with zipfile.ZipFile(BytesIO(data)) as archive:
-            require(archive.namelist() == [name, "LICENSE", *(p.name for p in GUIDES), "GO-LICENSE.txt"]
+            expected_files = [name, "LICENSE", *(p.name for p in GUIDES), "GO-LICENSE.txt"]
+            if target.startswith("windows-"):
+                expected_files.extend(("wintun.dll", "WINTUN-LICENSE.txt"))
+            if target.startswith("macos-"):
+                expected_files.append("zRelay.command")
+            require(archive.namelist() == expected_files
                     and sum(i.file_size for i in archive.infolist()) <= 64 * 1024 * 1024
                     and archive.testzip() is None and archive.getinfo(name).external_attr >> 16 == 0o100755,
                     "invalid contents or permissions in " + key)
             check_header(target, archive.read(name))
+            if target.startswith("windows-"):
+                check_driver(target, archive.read("wintun.dll"), archive.read("WINTUN-LICENSE.txt"))
+            if target.startswith("macos-"):
+                require(archive.read("zRelay.command") == LAUNCHER and
+                        archive.getinfo("zRelay.command").external_attr >> 16 == 0o100755,
+                        "invalid macOS launcher")
 
 
 def verify(apk, out):

@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -70,6 +71,7 @@ public final class LocalProxy implements Closeable {
     // Resolve first, then check the grant again immediately before sending.
     interface EchoResolver { Echo resolve(String host) throws IOException; }
     interface Echo { long ping() throws IOException; }
+    static final class EchoReplyFailure extends IOException {}
 
     interface DatagramDialer {
         UdpEndpoint connect(String host, int port) throws IOException;
@@ -177,6 +179,7 @@ public final class LocalProxy implements Closeable {
     private final ServerSocket server;
     private final Thread listener;
     private ServerSocket wpadServer;
+    private Thread wpadListener;
     private final Semaphore wpadSlots = new Semaphore(2);
     private final String localAuthority;
     private final RelayPage page;
@@ -301,7 +304,8 @@ public final class LocalProxy implements Closeable {
         try {
             wpadServer = new ServerSocket(port, 4, server.getInetAddress());
             ServerSocket source = wpadServer;
-            thread(() -> accept(source), "zRelay-WPAD").start();
+            wpadListener = thread(() -> accept(source), "zRelay-WPAD");
+            wpadListener.start();
             return source.getLocalPort();
         } catch (IOException | SecurityException unavailable) {
             quietly(wpadServer);
@@ -341,14 +345,17 @@ public final class LocalProxy implements Closeable {
 
     @Override public void close() {
         discovery = null;
+        Thread wpad;
         synchronized (this) {
             quietly(server);
             quietly(wpadServer);
+            wpad = wpadListener;
         }
         // On some runtimes the listening descriptor survives until accept() unwinds.
         // Drain that race before returning the port to the next sharing session.
-        if (Thread.currentThread() != listener) {
-            try { listener.join(250); }
+        for (Thread accepting : new Thread[] {listener, wpad}) {
+            if (accepting == null || Thread.currentThread() == accepting) continue;
+            try { accepting.join(250); }
             catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
         }
         for (Session s : sessions) s.close();
@@ -467,14 +474,24 @@ public final class LocalProxy implements Closeable {
                 if (req.tunnel) {
                     committed = true;
                     back.write(ESTABLISHED);
+                    CountDownLatch uploaded = new CountDownLatch(1);
                     uploads.execute(() -> {
                         try {
                             pump(in, out, true, -1);
                             remote.shutdownOutput();
                         } catch (IOException | RuntimeException failed) {
                             close();
+                        } finally {
+                            uploaded.countDown();
                         }
                     });
+                    pump(remote.getInputStream(), back, false, -1);
+                    // A FIN ends one direction only. The idle timer, quota and
+                    // revocation still close both sockets and cancel any splice.
+                    if (!stopping && !gate.exhausted()) {
+                        client.shutdownOutput();
+                        uploaded.await();
+                    }
                 } else {
                     if (gate.reserve(req.header.length) != req.header.length) {
                         reply("403 Forbidden", korean ? "중계 한도가 부족합니다. 휴대전화에서 한도를 늘리세요."
@@ -486,9 +503,11 @@ public final class LocalProxy implements Closeable {
                     gate.bytes(ip, req.header.length, 0);
                     if (gate.exhausted()) return;
                     pump(in, out, true, req.length);
+                    pump(remote.getInputStream(), back, false, -1);
+                    if (!committed) reply("502 Bad Gateway", korean ? "서버에서 응답이 없습니다." : "No response from the server.");
                 }
-                pump(remote.getInputStream(), back, false, -1);
-                if (!committed) reply("502 Bad Gateway", korean ? "서버에서 응답이 없습니다." : "No response from the server.");
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
             } catch (BadRequest invalid) {
                 reply("400 Bad Request", korean ? "요청 형식과 허용된 프로토콜, 포트를 확인하세요."
                         : "Check the request format, enabled protocols and port.");
@@ -525,10 +544,11 @@ public final class LocalProxy implements Closeable {
                 long us;
                 try {
                     us = target.ping();
-                } catch (SocketTimeoutException timeout) {
+                } catch (SocketTimeoutException | EchoReplyFailure failure) {
                     gate.refundPacket(size);
                     gate.bytes(ip, size, 0);
                     progress.echo();
+                    if (failure instanceof EchoReplyFailure) throw failure;
                     progress.fail(Problem.NO_REPLY);
                     if (!stopping) reply("504 Gateway Timeout", korean ? "ICMP 응답 시간이 초과됐습니다." : "ICMP timeout");
                     return;

@@ -9,6 +9,7 @@ final class SharingNotice {
         return !accepted || !wifiPermissionGranted;
     }
     static int version(boolean discovery,boolean http,boolean extended){
+        if (discovery && extended) return http ? 602 : 600;
         return (discovery ? 220 : 200) + (http ? 2 : 0) + (extended ? 300 : 0);
     }
     String message(boolean nearby,boolean discovery,boolean http,boolean extended){
@@ -25,7 +26,10 @@ final class SharingNotice {
         if(extended)body+=tr("\n\nAll approved laptops can send ICMP Echo requests and use TCP and UDP ports 1–65535 on public hosts, even in the background. This includes 80 and 443 regardless of web settings. Servers see your public IP. zRelay adds no encryption.",
                 "\n\n승인한 모든 노트북이 백그라운드에서도 공인 주소로 ICMP Echo 요청을 보내고 TCP·UDP 1~65535번 포트를 사용할 수 있습니다. 웹 설정과 관계없이 80번과 443번도 포함됩니다. 서버에 회선의 공인 IP가 전달되며 zRelay는 데이터를 별도로 암호화하지 않습니다.");
         if(discovery)body+=tr("\n\nDiscovery shares an installation public key with devices on this Wi-Fi before approval. It also serves proxy settings via WPAD on local port 80 when available. Forwarding requires your approval.",
-                "\n\n자동 검색은 승인 전에도 이 Wi-Fi의 기기에 설치별 공개 키를 전송합니다. 로컬 80번 포트를 사용할 수 있으면 WPAD로 프록시 설정을 제공합니다. 웹 요청은 승인한 기기만 중계합니다.");
+                "\n\n자동 검색은 승인 전에도 이 Wi-Fi의 기기에 설치별 공개 키를 전송합니다. 로컬 80번 포트를 사용할 수 있으면 WPAD로 프록시 설정을 제공합니다. 승인한 기기의 요청만 중계합니다.");
+        if(discovery&&extended)body+=tr(
+                "\n\nAll apps lets Connect route laptop internet traffic through this phone after administrator approval on each connection. Cloudflare DNS (1.1.1.1 and 1.0.0.1) can see the names you look up.",
+                "\n\n모든 앱을 켜면 연결할 때마다 노트북에서 관리자 권한을 허용한 뒤 Connect가 인터넷 통신을 이 휴대전화로 보냅니다. Cloudflare DNS(1.1.1.1 및 1.0.0.1)는 조회한 도메인 이름을 볼 수 있습니다.");
         body+=tr("\n\nThe phone stores the last 10 service events for troubleshooting. It saves no browsing history. Tap Stop sharing to end the session.",
                 "\n\n문제 진단을 위해 최근 서비스 이벤트 10건을 휴대전화에 저장합니다. 방문 기록은 남기지 않습니다. ‘공유 종료’로 중지합니다.");
         return body;

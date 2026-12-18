@@ -161,7 +161,7 @@ func (c *connection) expired(now time.Time, system bool) bool {
 		return false
 	}
 	timeout := missingTimeout
-	if system {
+	if system || c.full {
 		timeout = systemTimeout
 	}
 	return elapsed(now, c.last, timeout)
@@ -194,6 +194,9 @@ func readInput(ctx context.Context) <-chan string {
 }
 
 func run() error {
+	if len(os.Args) == 4 && os.Args[1] == "--network-helper" {
+		return networkHelper(os.Args[2], os.Args[3])
+	}
 	lang := flag.String("lang", "en", msg("Language: en or ko", "언어: en 또는 ko"))
 	manual := flag.String("host", "", msg("Use the phone's private IPv4 address instead of automatic discovery", "자동 탐색이 안 될 때 휴대전화에 표시된 사설 IPv4 주소만 지정"))
 	system := flag.Bool("system", false, msg("Use the system proxy after confirmation", "시스템 프록시 사용 (사용자 확인 필요)"))
@@ -316,7 +319,7 @@ func run() error {
 			}
 		}
 	} else {
-		fmt.Println(msg("Only the separate browser window will use the proxy. It closes when disconnected.", "별도 브라우저 창에만 프록시를 적용합니다. 연결 해제 시 해당 창이 닫힙니다."))
+		fmt.Println(msg("Use All apps on your phone to connect the laptop, or leave it off for a separate browser.", "휴대전화에서 모든 앱을 켜면 노트북 전체에, 끄면 전용 브라우저에 적용됩니다."))
 	}
 	fmt.Println(msg("Start Wi-Fi on the phone and connect this laptop. Stay connected even if it says “No internet”.", "휴대전화에서 Wi-Fi를 열고 노트북을 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요."))
 	if pin == "" {
@@ -332,7 +335,16 @@ func run() error {
 	go m.discover(ctx, host, replies)
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
-	return m.watch(ctx, *system, path, pin, input, replies, check.C, activate)
+	connect := func(ctx context.Context, p phone, system bool) (func() error, error) {
+		if useAllApps(p, system, unattended) {
+			if err := register(ctx, p); err != nil {
+				return nil, registrationError{err}
+			}
+			return launchTunnel(ctx, p)
+		}
+		return activate(ctx, p, system)
+	}
+	return m.watch(ctx, *system, path, pin, input, replies, check.C, connect)
 }
 
 func (m *monitor) watch(ctx context.Context, system bool, path, pin string, input <-chan string,
@@ -514,7 +526,11 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 						fmt.Println(msg("Proxy setup failed. Press r + Enter to retry.", "프록시 설정 실패. 다시 시도하려면 r + Enter를 누르세요."), err)
 					}
 				} else {
-					fmt.Println(msg("Connection failed. Retrying…", "연결 실패. 다시 시도합니다."), err)
+					if q.full && !system && m.login == nil {
+						fmt.Println(msg("Approve this laptop on the phone. Checking again…", "휴대전화에서 이 노트북을 승인하세요. 다시 확인 중입니다."))
+					} else {
+						fmt.Println(msg("Connection failed. Retrying…", "연결 실패. 다시 시도합니다."), err)
+					}
 				}
 				fmt.Println(msg("Manual setup page", "수동 연결 주소"), q.origin())
 				continue
@@ -529,7 +545,9 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				continue
 			}
 			m.update(&active)
-			fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요."))
+			if !useAllApps(q.phone, system, m.login != nil) {
+				fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요."))
+			}
 			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())
 			if m.login == nil {
 				fmt.Println(msg("Press r + Enter to reconnect or q + Enter to quit.", "다시 연결하려면 r + Enter, 종료하려면 q + Enter."))

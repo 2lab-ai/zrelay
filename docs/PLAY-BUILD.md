@@ -10,7 +10,7 @@ To prepare an upload, set the same confirmed publisher and public contact in bot
 
 ## Local inputs
 
-Use a Linux x86-64 host with JDK 21, Go 1.22+, Python 3.9+, Bash and GNU core utilities. Put `javac`, `go` and `sha256sum` on your path. CI selects Go 1.27.5. The host regression tests also use a C compiler. Use the project SDK platform `android-37.0`, Build Tools `35.0.0` for D8 and lambda stubs, and NDK r28c `28.2.13676358`. Point `AAPT2` to a trusted, executable Google Maven AAPT2 supporting protobuf output. Use the standalone bundletool-all 1.18.3 JAR with support for `PAGE_ALIGNMENT_16K`. Record tool versions and file checksums on the approved host.
+Use a Linux x86-64 host with JDK 21, Go 1.23.1+, Python 3.9+, Bash, curl and GNU core utilities. Prepare the [Connect dependencies](BUILD.md#offline-connect-downloads) for an offline build. Put `javac`, `go` and `sha256sum` on your path. CI selects Go 1.27.5. The host regression tests also use a C compiler. Use the project SDK platform `android-37.0`, Build Tools `35.0.0` for D8 and lambda stubs, and NDK r28c `28.2.13676358`. Point `AAPT2` to a trusted, executable Google Maven AAPT2 supporting protobuf output. Use the standalone bundletool-all 1.18.3 JAR with support for `PAGE_ALIGNMENT_16K`. Record tool versions and file checksums on the approved host.
 
 Confirm the publisher and contact fields in both `app/src/main/assets/privacy-en.txt` and `privacy-ko.txt`. Verify that the public policy and support details match the release. These are zRelay release checks. They cannot verify ownership of an address, a published policy, or the developer account.
 

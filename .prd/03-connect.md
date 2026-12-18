@@ -4,7 +4,7 @@ A laptop can use the local setup page and configure the PAC URL or the HTTPS pro
 
 | Requirement | Acceptance |
 |---|---|
-| T4 · Automatic proxy | A fresh signed discovery reply from the paired phone starts an isolated browser. System mode requires explicit consent, a conflict check and rollback. |
+| T4 · Automatic proxy | An interactive session uses the signed All apps choice to request temporary routing after IP approval. Otherwise the default is an isolated browser. System mode requires explicit consent, a conflict check and rollback. |
 | T5 · Setup page | When enabled, open the page once per session. An unrelated peer cannot activate a paired browser. |
 | T6 · Settings | Validate and persist the network profile, protocol choices, time limit and data budget. Keep discovery and public HTTP forwarding off by default. |
 | T7 · Release | Create a GitHub Release on an explicit release request, such as a version tag. Check the APK, both macOS architectures, the Windows archive and their checksums. |
@@ -19,4 +19,4 @@ A laptop can use the local setup page and configure the PAC URL or the HTTPS pro
 
 ## Disconnection
 
-Close the isolated window after 90 seconds without signed proof. In system mode restore the proxy after 12 seconds without proof. End either session immediately if its local interface or address disappears. See [session continuity](04-continuity.md) for recovery and login behavior.
+Close the isolated window after 90 seconds without signed proof. In system mode restore the proxy after 12 seconds without proof. In All apps mode, check the signed phone and approval every three seconds and remove temporary routes and DNS on disconnect. End any session immediately if its local interface or address disappears. See [session continuity](04-continuity.md) for recovery and login behavior.

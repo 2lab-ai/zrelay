@@ -105,6 +105,9 @@ public final class ConnectDownloadsTest {
         String html = page.html("192.168.49.2", State.APPROVED);
         assert html.contains(ko ? "zRelay Connect 다운로드" : "Download zRelay Connect");
         assert html.contains(ko ? "프록시 자동 검색" : "Auto proxy discovery");
+        assert html.contains(ko ? "모든 앱" : "All apps");
+        assert html.contains(ko ? "관리자 권한" : "administrator access");
+        assert html.contains("Wintun") && html.contains("systemd-resolved");
         assert html.contains("navigator.userAgent") && html.contains("files.prepend(match)");
         assert HASH.equals(catalog.archive("macos", "arm64").sha256);
         assert html.contains(ko ? "Connect 다운로드 검증" : "Verify Connect download");

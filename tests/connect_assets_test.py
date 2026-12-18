@@ -1,12 +1,15 @@
 """Check APK, Play bundle and split archive integrity using in-memory header fixtures."""
+from hashlib import sha256
+import json
 import runpy
+import subprocess
 import sys
 import tempfile
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from connect_assets import ENTRIES, TARGETS, check_header, embed, package, verify, verify_bundle, verify_contents
+from connect_assets import WINTUN, ENTRIES, check_driver, drivers, TARGETS, check_header, embed, package, verify, verify_bundle, verify_contents
 from play_bundle import ASSETS, CONFIG, verify_assets
 
 
@@ -39,12 +42,48 @@ with tempfile.TemporaryDirectory() as work:
     out = work / "out"
     out.mkdir()
     (work / "GO-LICENSE.txt").write_text("test fixture")
+    (work / "COPYING").write_text("dependency license")
+    (work / "modules.json").write_text(json.dumps({"Dir": str(work), "Path": "fixture", "Version": "v1"}))
+
+    # Keep host tests offline. Real production pins must reject these synthetic files.
+    license_text = b"driver license"
+    with zipfile.ZipFile(work / "wintun.zip", "w") as z:
+        z.writestr("wintun/LICENSE.txt", license_text)
+        for cpu in ("amd64", "arm64"):
+            z.writestr(f"wintun/bin/{cpu}/wintun.dll", headers["windows-" + cpu])
+    rejects(drivers, work)
+    WINTUN["archive"] = sha256((work / "wintun.zip").read_bytes()).hexdigest()
+    rejects(drivers, work)
+    WINTUN["license"] = sha256(license_text).hexdigest()
+    for key in ("windows-amd64", "windows-arm64"):
+        WINTUN[key] = sha256(headers[key]).hexdigest()
+    rejects(check_driver, "windows-amd64", headers["windows-arm64"], license_text)
+    rejects(check_driver, "windows-amd64", headers["windows-amd64"] + b"changed", license_text)
+    rejects(check_driver, "windows-amd64", headers["windows-amd64"], b"other terms")
     for target, data in headers.items():
         for wrong in set(headers) - {target}:
             rejects(check_header, wrong, data)
         suffix = ".exe" if target.startswith("windows-") else ""
         (work / (target + suffix)).write_bytes(data)
     package(work, out)
+    for target in TARGETS:
+        with zipfile.ZipFile(out / f"zRelay-Connect-{target}.zip") as z:
+            assert b"dependency license" in z.read("GO-LICENSE.txt")
+            assert ("wintun.dll" in z.namelist()) == target.startswith("windows-")
+            assert ("WINTUN-LICENSE.txt" in z.namelist()) == target.startswith("windows-")
+            assert ("zRelay.command" in z.namelist()) == target.startswith("macos-")
+            if target == "macos-arm64":
+                # The caller's directory and shell metacharacters must not affect launching.
+                folder = work / "test space ' $(exit 1)"
+                folder.mkdir()
+                launcher = folder / "zRelay.command"
+                launcher.write_bytes(z.read("zRelay.command"))
+                launcher.chmod(0o755)
+                program = folder / "zRelay-Connect"
+                program.write_text('#!/bin/sh\necho "$PWD"\necho "$1"\n')
+                program.chmod(0o755)
+                lines = subprocess.check_output([launcher, "$HOME text"], cwd=out, text=True).splitlines()
+                assert lines == [str(folder.resolve()), "$HOME text"]
     apk = work / "test.apk"
     with zipfile.ZipFile(apk, "w") as z:
         z.writestr("classes.dex", b"untouched")

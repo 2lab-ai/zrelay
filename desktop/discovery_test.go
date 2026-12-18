@@ -50,14 +50,27 @@ func TestPhoneSignature(t *testing.T) {
 	src := &net.UDPAddr{IP: net.IPv4(192, 168, 169, 17), Port: discoveryPort}
 	parse := func(data string) (phone, bool) { return parseReply(data, src, sampleNetwork(), challenge) }
 	p, ok := parse(packet)
-	if !ok || p.pin != pin || p.session != sessionID || !p.open || p.origin() != "http://192.168.169.17:8877/" {
+	if !ok || p.pin != pin || p.session != sessionID || !p.open || p.full || p.origin() != "http://192.168.169.17:8877/" {
 		t.Fatalf("parse %#v", p)
 	}
 	closed, _ := signedReply(t, "0")
-	if c, ok := parse(closed); !ok || c.open {
+	if c, ok := parse(closed); !ok || c.open || c.full {
 		t.Fatal("no-page preference")
 	}
-	for _, test := range []string{packet + "\n", packet + " ", packet[:len(packet)-3], "", closed + " extra",
+	for _, flags := range []string{"2", "3"} {
+		raw, _ := signedReply(t, flags)
+		got, ok := parse(raw)
+		if !ok || !got.full || got.open != (flags == "3") {
+			t.Fatalf("wrong all-apps flags %s", flags)
+		}
+	}
+	for _, flags := range []string{"4", "-1", "02", "2x", ""} {
+		raw, _ := signedReply(t, flags)
+		if _, ok := parse(raw); ok {
+			t.Fatalf("accepted unknown signed flags %q", flags)
+		}
+	}
+	for _, test := range []string{strings.Replace(packet, " 1 ", " 3 ", 1), packet + "\n", packet + " ", packet[:len(packet)-3], "", closed + " extra",
 		strings.Replace(packet, " 1 ", " 0 ", 1), strings.Replace(packet, sessionID, challenge, 1),
 		strings.Replace(packet, "8877", "8878", 1), strings.Replace(packet, "8877", "0212", 1),
 		strings.Replace(packet, challenge, sessionID, 1), strings.Replace(packet, "ZR1", "ZR2", 1),
@@ -201,6 +214,11 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatal("duplicate or loss grace")
 	}
 	q := p
+	q.full = true
+	if c.refresh(observation{q, now}) {
+		t.Fatal("changed forwarding capability")
+	}
+	q = p
 	q.port++
 	if c.refresh(observation{q, now}) {
 		t.Fatal("new port")

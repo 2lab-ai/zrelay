@@ -6,12 +6,28 @@ base="$PWD"
 mkdir -p out
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-# Cross-compile from this checkout using the selected local standard library.
-export GOTOOLCHAIN=local GOWORK=off GOPROXY=off
+# Keep the selected local compiler and use only this checkout’s module graph.
+export GOTOOLCHAIN=local GOWORK=off
 if ! go version | grep -q '^go version go'; then
   echo 'A Go toolchain is required to build zRelay Connect.' >&2
   exit 1
 fi
+# Reject any download that needs a checksum or version outside the lockfiles.
+cp desktop/go.{mod,sum} "$work/"
+(
+  cd "$work"
+  go mod download -json > modules.json
+  go mod verify
+  cmp go.mod "$base/desktop/go.mod"
+  cmp go.sum "$base/desktop/go.sum"
+)
+if [[ -n "${WINTUN_ZIP:-}" ]]; then
+  cp -- "$WINTUN_ZIP" "$work/wintun.zip"
+else
+  curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+    --connect-timeout 15 --max-time 90 https://www.wintun.net/builds/wintun-0.14.1.zip -o "$work/wintun.zip"
+fi
+export GOPROXY=off
 bash scripts/test-discovery.sh
 bash scripts/test-transport.sh
 cd desktop

@@ -115,6 +115,7 @@ public final class MainActivity extends RelayScreen {
     RelaySettings savedSettings=RelaySettings.DEFAULT;
     TextView status,headline,subline,ssid,password,endpoint,amount,guideTitle,guide,capacity,error;
     Button start,reveal,settings,checksums;
+    Switch allApps;
     RadioGlyph icon;
     String rendered="",lastWifi="";
     boolean showPass=false,requesting=false;
@@ -131,7 +132,23 @@ public final class MainActivity extends RelayScreen {
         icon=new RadioGlyph();h.addView(icon,new LinearLayout.LayoutParams(dp(54),dp(38)));
         headline=text(hero,"",25,WHITE,true,9);
         subline=text(hero,"",14,0xffdedede,false,8);
+        allApps=new Switch(this);
+        allApps.setText(tr("All apps","모든 앱"));
+        allApps.setTextColor(WHITE);
+        allApps.setTextSize(16);
+        allApps.setSwitchPadding(dp(12));
+        allApps.setMinHeight(dp(48));
+        allApps.setGravity(Gravity.CENTER_VERTICAL);
+        int[][] states={{android.R.attr.state_checked},{}};
+        allApps.setTrackTintList(new ColorStateList(states,new int[]{WHITE,0xff737373}));
+        allApps.setThumbTintList(new ColorStateList(states,new int[]{0xff414141,WHITE}));
+        hero.addView(allApps,new LinearLayout.LayoutParams(-1,-2));
         start=button(hero,tr("Start Wi-Fi","Wi-Fi 열기"),WHITE,BLACK,v->toggle());
+        allApps.setOnCheckedChangeListener((view,enabled)->{
+            if(enabled==savedSettings.allApps()||RelayService.running!=null||requesting||!start.isEnabled())return;
+            savedSettings=RelaySettings.setAllApps(this,enabled);
+            render();
+        });
         error=text(content,"",14,ink,true,13);
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         settings=button(content,tr("App permissions","앱 권한 설정"),soft,ink,v->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
@@ -234,6 +251,9 @@ public final class MainActivity extends RelayScreen {
                 "Windows\n설정 → 네트워크 및 인터넷 → 프록시에서 설정 스크립트 사용을 켜고 PAC 주소를 입력하세요.\n\n"+
                 "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
                 "종료 후 원래 설정으로 복원하세요. PAC는 프록시 설정을 따르는 앱에만 적용됩니다.";
+        if(o.allApps())tip+=tr(
+                "\n\nAll apps\nRun Connect without options. Pair once, then approve the laptop IP and allow administrator access on each connection. Background login does not request this permission. Windows needs Wintun. Linux needs systemd-resolved.",
+                "\n\n모든 앱\nConnect를 옵션 없이 실행하세요. 처음에 한 번 페어링하고 연결할 때마다 노트북 IP와 관리자 권한을 승인하세요. 로그인 시 백그라운드 실행에서는 관리자 권한을 요청하지 않습니다. Windows에는 Wintun, Linux에는 systemd-resolved가 필요합니다.");
         if(o.extended)tip+=tr(
                 "\n\nTCP, UDP and ping\nRun Connect with -relay "+host+":"+o.port+" and one of -tcp, -udp or -ping. This works without discovery. Use -h for syntax. TCP apps can also use HTTP CONNECT at "+host+":"+o.port+".",
                 "\n\nTCP·UDP와 ping\nConnect 실행 시 -relay "+host+":"+o.port+" 뒤에 -tcp, -udp, -ping 중 하나를 지정하세요. 자동 검색은 필요하지 않습니다. 사용법은 -h로 확인하세요. TCP 앱은 "+host+":"+o.port+"에서 HTTP CONNECT도 사용할 수 있습니다.");
@@ -255,8 +275,9 @@ public final class MainActivity extends RelayScreen {
     }
     private void showNotice(RelaySettings options){
         String body=new SharingNotice(korean).message(Build.VERSION.SDK_INT>=33,options.discovery,options.http,options.extended);
-        new AlertDialog.Builder(this).setTitle(options.extended
-                ?tr("Allow TCP, UDP and ping?","TCP·UDP와 ping을 허용할까요?")
+        new AlertDialog.Builder(this).setTitle(options.allApps()
+                ?tr("Allow all laptop apps?","노트북의 모든 앱을 허용할까요?")
+                :options.extended?tr("Allow TCP, UDP and ping?","TCP·UDP와 ping을 허용할까요?")
                 :tr("Use your phone as a web proxy?","휴대전화를 웹 프록시로 사용하시겠어요?"))
                 .setMessage(body)
                 .setNegativeButton(tr("Cancel","취소"),null)
@@ -284,7 +305,7 @@ public final class MainActivity extends RelayScreen {
         try{
             RelayService.lastError="";
             startForegroundService(new Intent(this,RelayService.class).setAction(RelayService.START));
-            start.setEnabled(false);clock.postDelayed(()->{start.setEnabled(true);render();},750);
+            allApps.setEnabled(false);start.setEnabled(false);clock.postDelayed(()->{start.setEnabled(true);render();},750);
         }catch(RuntimeException ex){
             RelayService.lastError=tr("Could not start sharing. Check permissions while the app is open.","서비스를 시작하지 못했어요. 앱을 연 상태에서 권한을 확인하세요.");render();
         }
@@ -329,17 +350,22 @@ public final class MainActivity extends RelayScreen {
         boolean checking=ready&&r.checking();
         set(status,checking?tr("◌  Checking","◌  확인 중"):paused?tr("●  Paused","●  중계 일시정지"):on?(ready?tr("●  Sharing","●  공유 중"):tr("◌  Starting","◌  준비 중")):tr("○  Off","○  꺼짐"));
         RelaySettings o=current();
+        allApps.setVisibility(on?View.GONE:View.VISIBLE);
+        allApps.setEnabled(!on&&!requesting&&start.isEnabled());
+        allApps.setChecked(savedSettings.allApps());
         set(headline,checking?tr("Checking private Wi-Fi","전용 Wi-Fi 재확인 중"):paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):
+                o.allApps()?tr("Laptop internet","노트북 인터넷 공유"):
                 o.extended?tr("Laptop proxy","노트북 프록시"):tr("Laptop web proxy","노트북 웹 프록시"));
         set(wifiStatus,o.randomWifi?tr("Temporary credentials for this session","이번 공유에만 쓰는 임시 이름과 암호"):
                 tr("Saved name and password · reused next time","저장된 이름과 암호 · 다음 공유에도 유지"));
         boolean helper=ready?r.discoveryReady&&o.discovery:o.discovery;
         String connectionMode=helper?tr("Auto setup","자동 설정"):tr("Manual setup","수동 설정");
         set(subline,checking?tr("Waiting to verify the network before new connections.","Wi-Fi를 확인한 뒤 새 연결을 받을게요."):paused?tr("Add 1 GB below to resume sharing.","아래에서 1 GB를 추가하면 다시 연결할 수 있어요."):
+                !on&&o.allApps()?tr("Connect sets up TCP, UDP and ping.","Connect가 TCP·UDP와 ping을 자동 설정합니다."):
                 !on?connectionMode+"  ·  "+protocols(o):
                 !ready?tr("Waiting for the network address…","주소가 나타날 때까지 잠시 기다려 주세요."):
                 r.recovered&&r.clients().isEmpty()?tr("Wi-Fi restored. Approve each laptop again.","Wi-Fi를 복구했어요. 각 노트북을 다시 승인하세요."):
-                r.routeLabel());
+                (helper&&o.allApps()?tr("All apps  ·  ","모든 앱  ·  "):"")+r.routeLabel());
         set(start,!on?tr("Start Wi-Fi","Wi-Fi 열기"):ready?tr("Stop sharing","공유 종료"):tr("Cancel","취소"));
         info.setVisibility(ready?View.VISIBLE:View.GONE);summary.setVisibility(ready?View.VISIBLE:View.GONE);
         fingerprintBox.setVisibility(ready&&helper?View.VISIBLE:View.GONE);
@@ -358,7 +384,8 @@ public final class MainActivity extends RelayScreen {
                 "최근 앱에서 닫아도 공유는 계속됩니다. 끄려면 ‘공유 종료’를 누르세요. "+
                 (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
                 "공유가 허용된 회선에서만 사용하세요. 데이터 요금과 공유 한도가 적용될 수 있어요."));
-        set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Connect unavailable","Connect를 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
+        boolean full=helper&&o.extended;
+        set(guideTitle,full?tr("Connect all apps","모든 앱 연결하기"):helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Connect unavailable","Connect를 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
         String steps;
         if(!korean){
             steps=ready?"1   Join the Wi-Fi shown above. Stay connected even if it says “No internet.”":
@@ -366,8 +393,14 @@ public final class MainActivity extends RelayScreen {
                     "1   Turn on Wi-Fi and mobile data. Turn off the regular hotspot first. Other devices will disconnect.");
             if(helper){
                 steps+="\n\n2   Open the setup address on your laptop. Approve its IP here and download Connect directly from this phone.";
-                steps+="\n\n3   Verify the ZIP. Unzip and run Connect, then enter the code on first use. "+(o.openPage?"The setup page opens automatically.":"");
-                steps+="\n\nThe separate Chrome or Edge window closes on disconnect. Save your work first.";
+                steps+="\n\n3   Verify the ZIP. Unzip and run Connect, then enter the code on first use.";
+                if(full){
+                    steps+="\n\n4   Allow administrator access on the laptop each time. Connect routes public TCP, UDP and ping (ICMP Echo) automatically. It sets Cloudflare DNS (1.1.1.1 and 1.0.0.1).";
+                    steps+="\n\nWindows needs Wintun. Linux needs systemd-resolved. Run Connect yourself after login for All apps.";
+                }else{
+                    if(o.openPage)steps+=" The setup page opens automatically.";
+                    steps+="\n\nThe separate Chrome or Edge window closes on disconnect. Save your work first.";
+                }
             }else{
                 steps+="\n\n2   Open the phone’s setup address in a browser and approve the laptop IP here.";
                 steps+="\n\n3   Set "+protocols(o)+" to "+(ready?r.address:"the IP shown here")+" on port "+o.port+".";
@@ -378,14 +411,20 @@ public final class MainActivity extends RelayScreen {
                     "1   Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.");
             if(helper){
                 steps+="\n\n2   노트북에서 접속 주소를 여세요. 여기서 노트북 IP를 승인하고 노트북에서 Connect를 받으세요.";
-                steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. 첫 연결 때 위 코드를 입력하세요."+(o.openPage?" 연결 안내가 자동으로 열립니다.":"");
-                steps+="\n\n별도 Chrome 또는 Edge 창은 연결이 끊기면 닫힙니다. 먼저 작업을 저장하세요.";
+                steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. 첫 연결 때 위 코드를 입력하세요.";
+                if(full){
+                    steps+="\n\n4   연결할 때마다 노트북에서 관리자 권한을 허용하세요. Connect가 공인 주소로 향하는 TCP·UDP와 ping(ICMP Echo)을 자동으로 중계하고 Cloudflare DNS(1.1.1.1 및 1.0.0.1)를 설정합니다.";
+                    steps+="\n\nWindows에는 Wintun, Linux에는 systemd-resolved가 필요합니다. 로그인 후에는 Connect를 직접 실행하세요.";
+                }else{
+                    if(o.openPage)steps+=" 연결 안내가 자동으로 열립니다.";
+                    steps+="\n\n별도 Chrome 또는 Edge 창은 연결이 끊기면 닫힙니다. 먼저 작업을 저장하세요.";
+                }
             }else{
                 steps+="\n\n2   브라우저에서 "+(ready?"위 접속 주소를":"Wi-Fi를 연 뒤 표시되는 주소를")+" 열고 휴대전화에서 승인하세요.";
                 steps+="\n\n3   "+protocols(o)+" 프록시 서버에 "+(ready?r.address:"앱에 표시된 IP")+", 포트에 "+o.port+" 값을 입력하세요.";
             }
         }
-        if(ready && o.discovery){
+        if(ready && o.discovery && !full){
             steps+="\n\n"+(r.wpadListening()
                     ?tr("WPAD file available on port 80. Your network must point the laptop to this phone.",
                         "80번 포트에서 WPAD 파일을 제공합니다. 네트워크에서 이 휴대전화를 검색할 수 있도록 설정해야 합니다.")
@@ -393,8 +432,8 @@ public final class MainActivity extends RelayScreen {
                         "WPAD용 80번 포트를 사용할 수 없어요. 연결 안내 페이지의 PAC 주소를 입력할 수 있습니다."));
         }
         if(!o.discovery)steps+=tr(
-                "\n\nFor automatic browser setup with Connect, turn on Settings → Automatic setup → Auto proxy discovery before starting Wi-Fi. Download it on the laptop setup page.",
-                "\n\nConnect로 브라우저를 자동 설정하려면 Wi-Fi를 열기 전 설정 → 자동 연결 → 프록시 자동 검색을 켜세요. 파일은 노트북 접속 화면에서 받을 수 있어요.");
+                "\n\nTo share with all laptop apps, turn on All apps before starting Wi-Fi and run Connect on your laptop. For browser setup only, enable Auto proxy discovery in Settings and leave TCP, UDP and ping off.",
+                "\n\n노트북 전체에 공유하려면 Wi-Fi를 열기 전에 ‘모든 앱’을 켜고 노트북에서 Connect를 실행하세요. 브라우저만 자동 설정하려면 설정에서 ‘프록시 자동 검색’을 켜고 ‘TCP·UDP와 ping’을 끄세요.");
         checksums.setVisibility(ready&&r.catalog().available()?View.VISIBLE:View.GONE);
         set(guide,steps);
         if(!ready){
