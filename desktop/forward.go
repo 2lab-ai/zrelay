@@ -231,23 +231,63 @@ func (r relay) serveTCP(ctx context.Context, l *net.TCPListener, dest string) er
 			defer func() { <-slots }()
 			defer closeOnCancel(ctx, client)()
 			err := r.tunnel(ctx, "CONNECT", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
-				done := make(chan struct{})
-				go func() {
-					defer close(done)
-					io.Copy(remote, client)
-					remote.CloseWrite()
-				}()
-				_, err := io.Copy(client, in)
-				client.Close()
-				remote.Close()
-				<-done
-				return err
+				return bridgeTCP(client, remote, in)
 			})
 			if err != nil && ctx.Err() == nil {
 				fmt.Fprintln(os.Stderr, err)
 			}
 		}()
 	}
+}
+
+// Once the phone has sent FIN, an abandoned local stream has no inbound
+// traffic to wake it. Refresh the idle deadline while uploads are active.
+type tcpStream interface {
+	net.Conn
+	CloseWrite() error
+}
+type halfClosedUpload struct{ client, remote tcpStream }
+
+func (u halfClosedUpload) Read(p []byte) (int, error) {
+	deadline := time.Now().Add(180 * time.Second)
+	u.client.SetReadDeadline(deadline)
+	u.remote.SetWriteDeadline(deadline)
+	return u.client.Read(p)
+}
+
+// Forward a FIN without discarding the opposite stream. Cancellation closes
+// both sockets in the caller. A copy failure must also wake the other pump.
+func bridgeTCP(client, remote tcpStream, in *bufio.Reader) error {
+	finish := func(dst tcpStream, err error) error {
+		if err == nil {
+			err = dst.CloseWrite()
+		}
+		if err != nil {
+			client.Close()
+			remote.Close()
+		}
+		return err
+	}
+	uploaded := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(remote, client)
+		var timeout net.Error
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			_, err = io.Copy(remote, halfClosedUpload{client, remote})
+		}
+		uploaded <- finish(remote, err)
+	}()
+	_, err := io.Copy(client, in)
+	if err = finish(client, err); err == nil {
+		// Interrupt the read (never a pending write) to leave the fast
+		// socket-to-socket copy path and start tracking upload inactivity.
+		client.SetReadDeadline(time.Now())
+	}
+	upErr := <-uploaded
+	if err != nil {
+		return err
+	}
+	return upErr
 }
 
 const maxDatagram = 65507

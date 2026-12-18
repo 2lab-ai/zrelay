@@ -26,7 +26,7 @@ type observation struct {
 type phone struct {
 	host, session, pin string
 	port               int
-	open               bool
+	open, full         bool
 	link               linkID
 	liveness           bool
 }
@@ -34,7 +34,7 @@ type phone struct {
 func (p phone) origin() string { return fmt.Sprintf("http://%s:%d/", p.host, p.port) }
 
 func (p phone) sameSession(q phone) bool {
-	return p.host == q.host && p.port == q.port && p.session == q.session && p.pin == q.pin
+	return p.host == q.host && p.port == q.port && p.session == q.session && p.pin == q.pin && p.full == q.full
 }
 
 func private4(ip net.IP) bool { return ip.To4() != nil && ip.IsPrivate() }
@@ -61,7 +61,7 @@ func verifyStatement(packet string, source net.IP, local *net.IPNet, nonce strin
 	}
 	f := strings.Split(packet, " ")
 	if len(f) != 8 || f[0] != "ZR1" || f[1] != nonce || !hex32(nonce) || f[2] != source.String() ||
-		!hex32(f[4]) || (f[5] != "0" && f[5] != "1") {
+		!hex32(f[4]) || len(f[5]) != 1 || f[5][0] < '0' || f[5][0] > '3' {
 		return phone{}, false
 	}
 	port, err := strconv.Atoi(f[3])
@@ -89,7 +89,8 @@ func verifyStatement(packet string, source net.IP, local *net.IPNet, nonce strin
 		return phone{}, false
 	}
 	pin := sha256.Sum256(der)
-	return phone{host: f[2], port: port, session: f[4], open: f[5] == "1", pin: fmt.Sprintf("%X", pin)}, true
+	flags := f[5][0] - '0'
+	return phone{host: f[2], port: port, session: f[4], open: flags&1 != 0, full: flags&2 != 0, pin: fmt.Sprintf("%X", pin)}, true
 }
 
 func broadcast(local *net.IPNet) net.IP {

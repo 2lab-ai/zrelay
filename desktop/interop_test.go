@@ -18,14 +18,14 @@ func TestJavaDiscoveryProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
-	if len(lines) != 5 {
+	if len(lines) != 7 {
 		t.Fatalf("unexpected JVM fixture format, got %d lines", len(lines))
 	}
 	code, first, second, restarted, public := lines[0], lines[1], lines[2], lines[3], lines[4]
 	src := &net.UDPAddr{IP: net.IPv4(192, 168, 169, 17), Port: discoveryPort}
 	parse := func(data, nonce string) (phone, bool) { return parseReply(data, src, sampleNetwork(), nonce) }
 	a, ok := parse(first, challenge)
-	if !ok || !a.open || a.host != "192.168.169.17" || a.port != 8877 || !hex32(a.session) {
+	if !ok || !a.open || a.full || a.host != "192.168.169.17" || a.port != 8877 || !hex32(a.session) {
 		t.Fatal("could not verify JVM response or its endpoint")
 	}
 	if len(code) != 12 || parseCode(code) != a.pin[:12] || code != a.pin[:12] {
@@ -46,10 +46,16 @@ func TestJavaDiscoveryProof(t *testing.T) {
 		t.Fatal("second challenge did not preserve the same AP session")
 	}
 	c, ok := parse(restarted, challenge)
-	if !ok || c.open || c.pin != a.pin || c.session == a.session {
+	if !ok || c.open || c.full || c.pin != a.pin || c.session == a.session {
 		t.Fatal("wrong identity, preference, or new session")
 	}
-	for _, change := range [][2]string{{a.session, strings.Repeat("0", 32)}, {" 8877 ", " 8899 "}, {" 1 ", " 0 "}} {
+	for i, raw := range lines[5:] {
+		d, ok := parse(raw, challenge)
+		if !ok || !d.full || d.open != (i == 1) || d.pin != a.pin {
+			t.Fatalf("wrong Java all-apps flags for page preference %d", i)
+		}
+	}
+	for _, change := range [][2]string{{a.session, strings.Repeat("0", 32)}, {" 8877 ", " 8899 "}, {" 1 ", " 0 "}, {" 1 ", " 3 "}} {
 		if _, ok = parse(strings.Replace(first, change[0], change[1], 1), challenge); ok {
 			t.Fatal("accepted modified signed message")
 		}

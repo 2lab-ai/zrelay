@@ -4,7 +4,15 @@ The [MIT license](LICENSE) covers zRelay’s own code. The following components 
 
 ## zRelay Connect
 
-The desktop executables include the Go runtime and standard library. The [Go module](desktop/go.mod) declares no external modules. The [packaging script](scripts/desktop.sh) copies the license from the Go toolchain used for each build into the archive as `GO-LICENSE.txt`. Keep this notice with redistributed binaries.
+Each Connect ZIP includes `GO-LICENSE.txt` with the Go runtime, standard library and [pinned Go dependencies](desktop/go.mod). Keep these notices with redistributed binaries.
+
+| Component | License |
+|---|---|
+| Go, golang.org/x/net, golang.org/x/sys, golang.org/x/time | BSD 3-Clause |
+| gvisor.dev/gvisor, github.com/google/btree | Apache 2.0 |
+| golang.zx2c4.com/wireguard, golang.zx2c4.com/wireguard/windows, golang.zx2c4.com/wintun | MIT |
+
+The Windows ZIPs also include the unmodified [Wintun 0.14.1](https://www.wintun.net/) DLL from WireGuard LLC. Its separate Prebuilt Binaries License appears in `WINTUN-LICENSE.txt`. Keep the DLL and license alongside Connect.
 
 ## Android app
 

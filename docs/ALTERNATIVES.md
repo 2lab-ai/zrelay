@@ -1,6 +1,12 @@
 # Choosing a connection
 
-If your phone’s ordinary hotspot works, start there. It handles the laptop’s whole network connection. zRelay is for a narrower job. An approved laptop can [download Connect from the phone](PROXY-SETUP.md) over private Wi-Fi and open a browser with the proxy configured. A PAC URL or manual settings also work without installing a helper. You can approve each laptop IP on the phone and monitor its traffic. For SSH or a UDP application with a configurable address, use [local port forwarding](CONNECT.md#port-forwarding). The same optional mode lets the phone send an ICMP Echo request.
+Use Android’s ordinary hotspot if it suits your needs. zRelay lets you approve laptop IPs individually, monitor traffic and set a shared limit. [Get Connect from the phone](PROXY-SETUP.md) over private Wi-Fi and choose how much to route.
+
+| Goal | zRelay option |
+|---|---|
+| Connect apps without per-port settings | [All apps](CONNECT.md#all-apps) temporarily routes outbound public TCP, UDP and ICMP Echo through the phone. Each connection needs administrator approval. |
+| Use a browser without changing system routes | Use a dedicated browser window, PAC or manual web proxy settings. |
+| Use one SSH or UDP service | [Local port forwarding](CONNECT.md#port-forwarding) maps a loopback port to a public destination. |
 
 ## Related projects
 
@@ -11,7 +17,6 @@ If your phone’s ordinary hotspot works, start there. It handles the laptop’s
 | [hxmy proxy](https://github.com/wresource/hxmy-proxy) | SOCKS, PAC, detailed traffic rules and diagnostics | A shorter workflow for temporary use, session-only approval and a shared budget. |
 | [ISP Picker](https://github.com/danialrp/isp-picker) | Pick Chrome’s network path on a Mac, including Android over ADB | Wireless setup on macOS, Windows and Linux with phone-side approval, no ADB. |
 
-Comparison based on the linked project documentation on 2026-12-17. Full-device traffic, transparent routing for games, HTTP upgrades and chunked request bodies are outside zRelay’s scope. Use a system hotspot or a suitable tunnel when those are essential. The web proxy accepts HTTPS CONNECT on port 443 by default. HTTP on port 80 is optional. It blocks private upstream addresses.
-
+Comparison based on the linked project documentation on 2026-12-17. All apps adds no VPN encryption. zRelay does not forward arbitrary IP packets, traceroute, private destinations or inbound connections. The default web proxy accepts HTTPS CONNECT on port 443. Plain HTTP on port 80 is optional, with no HTTP upgrades or chunked request bodies.
 
 [English](../README.md) · [한국어](../README.ko.md) · [Setup](CONNECT.md)

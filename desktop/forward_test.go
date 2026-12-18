@@ -211,3 +211,31 @@ func TestCancelPendingPing(t *testing.T) {
 		t.Fatal("cancellation did not close handshake")
 	}
 }
+
+func TestForwardTCPServerFINFirst(t *testing.T) {
+	phone, l := localTCP(t), localTCP(t)
+	r := relay{addr: phone.Addr().String()}
+	startForward(t, func(ctx context.Context) error { return r.serveTCP(ctx, l, "example.org:65535") })
+	client, err := net.DialTCP("tcp4", nil, l.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	client.SetDeadline(time.Now().Add(3 * time.Second))
+	c := acceptRelay(t, phone, "CONNECT", "example.org:65535")
+	io.WriteString(c, "HTTP/1.1 200 Connection Established\r\n\r\nhello")
+	c.CloseWrite()
+	if b, err := io.ReadAll(client); err != nil || string(b) != "hello" {
+		t.Fatal(string(b), err)
+	}
+	final := bytes.Repeat([]byte("final"), 20000)
+	if _, err := client.Write(final); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(c); err != nil || !bytes.Equal(b, final) {
+		t.Fatalf("upload after server FIN: got %d bytes, %v", len(b), err)
+	}
+}

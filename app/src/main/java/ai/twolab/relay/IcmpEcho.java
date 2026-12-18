@@ -11,13 +11,17 @@ final class IcmpEcho {
     static long ping(long networkHandle, InetAddress address) throws IOException {
         try {
             System.loadLibrary("zrelay");
-            long micros = probe(networkHandle, address.getAddress());
-            if (micros == -2) throw new SocketTimeoutException("ICMP Echo timed out");
-            if (micros < 0) throw new IOException("ICMP Echo unavailable");
-            return micros;
+            return result(probe(networkHandle, address.getAddress()));
         } catch (LinkageError | SecurityException denied) {
             throw new IOException("ICMP Echo unavailable", denied);
         }
+    }
+
+    static long result(long micros) throws IOException {
+        if (micros == -2) throw new SocketTimeoutException("ICMP Echo timed out");
+        if (micros == -3) throw new LocalProxy.EchoReplyFailure();
+        if (micros < 0) throw new IOException("ICMP Echo unavailable");
+        return micros;
     }
 
     private static native long probe(long networkHandle, byte[] address);

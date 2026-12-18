@@ -1,15 +1,38 @@
 # Connect a laptop to zRelay
 
-[한국어 안내](#한국어) · [First connection](#first-connection) · [Optional browser setup](#optional-browser-setup) · [Start at login](#start-at-login) · [Screen lock test](#test-with-the-screen-locked)
+[한국어 안내](#한국어) · [First connection](#first-connection) · [All apps](#all-apps) · [Optional browser setup](#optional-browser-setup) · [Start at login](#start-at-login) · [Screen lock test](#test-with-the-screen-locked)
 
-Use an Android 11+ phone with internet access and a laptop browser. For an automatic browser window, [enable discovery](#optional-browser-setup) on the phone before starting Wi-Fi. For your current browser, follow the PAC steps below. Both start on the phone’s local setup page and work without an account.
+Use an Android 11+ phone with internet access. Before tapping **Start Wi-Fi**, choose **All apps** on the phone’s home screen to use your usual laptop apps. For web access only, leave it off and choose [a browser window](#optional-browser-setup) or [PAC](#web-proxy). Web proxy access is the default.
 
 ## First connection
 
 1. **Start sharing.** Turn on Wi-Fi and mobile data on the phone. Turn off the system hotspot. In zRelay, tap **Start Wi-Fi**. Read the disclosure and tap **Agree and start** to proceed. On Android 11–12, turn on Location services and allow precise location for Wi-Fi setup. On Android 13+, allow Nearby devices.
 2. **Join the private Wi-Fi.** Tap **Show** to see the password. Join the displayed network on your laptop. Stay connected even if it reports “No internet.”
 3. **Approve the laptop.** In the laptop browser, type the full local address shown under **Open on your laptop**, including `http://` and the port. Match the laptop IP on that page with the request on the phone. Tap **Allow** for that IP. Repeat for each trusted device and each new session.
-4. **Choose one method.** For [Connect](#optional-browser-setup), download the ZIP on this page. For PAC or manual setup, record the current laptop settings. Copy the PAC URL ending in `/proxy.pac` from the setup page and paste it into the field below. Alternatively, enter the displayed phone IP and port manually for HTTPS. Use one method at a time.
+4. **Choose one method.** For All apps or a dedicated browser window, [download and verify Connect](PROXY-SETUP.md#download-connect-from-the-phone) on this page. PAC and manual proxy settings work without Connect.
+
+## All apps
+
+Restore any proxy or PAC settings you changed for zRelay. This mode needs no proxy configuration. If you already started sharing, stop it, turn on **All apps** and restart. This enables **Auto proxy discovery** and **TCP, UDP and ping** together. Turning the home switch off restores your previous selection. Review the sharing notice when the scope changes.
+
+| Laptop | How to start after extracting the ZIP | Requirements |
+|---|---|---|
+| macOS | Open `zRelay.command` or run `./zRelay-Connect` | Approve the system prompt |
+| Windows | Run `.\zRelay-Connect.exe` in PowerShell | Windows 10 version 2004 or later. Keep the bundled Wintun files together and approve UAC. |
+| Linux | Run `./zRelay-Connect` | Enable IPv6. Have `pkexec`, `iproute2`, `resolvectl` and the local systemd-resolved DNS stub available. |
+
+1. Run Connect without flags and enter the 12-character pairing code on first use. It checks the phone’s signed reply. When discovery is on, devices on this Wi-Fi can request the app’s public key before approval.
+2. Approve the matching laptop IP on the phone for each sharing session. Allow administrator access on the laptop for each connection. Wait for **All apps connected** and leave Connect running. Background launch at login cannot approve network changes.
+3. Open a website or try your usual SSH client. Use `curl -I https://example.org` to check DNS and HTTPS, then `ping 1.1.1.1` to test ICMP Echo. In Windows PowerShell, run `curl.exe`. Some networks block Echo. If setup fails, check the prerequisites and conflicting VPN routes, then press `r` and Enter to retry.
+4. Press `q` and Enter to exit. Wait for Connect to remove its temporary routes and DNS settings, then tap **Stop sharing**. To revoke one laptop’s access, tap **Block** next to its IP.
+
+Connect uses a virtual interface (TUN) for public outbound IPv4 and IPv6 (`2000::/3`) TCP and UDP ports 1–65535, including 80 and 443, and ICMP Echo. It configures Cloudflare DNS (`1.1.1.1` and `1.0.0.1`). Apps with their own DNS settings and more specific routes can take a different path. This mode adds no VPN encryption. Use encrypted applications.
+
+The laptop’s ping payload stays local. Connect returns a reply only after the phone receives a matching Echo response. Raw IP forwarding, traceroute and inbound port opening are unsupported. [How it works](HOW-IT-WORKS.md#all-apps)
+
+## Web proxy
+
+Record the original proxy settings. Copy the URL ending in `/proxy.pac` from the setup page and paste it into the field below. Alternatively, enter the displayed phone IP and port manually for HTTPS. Use one method at a time.
 
 | System | Where to paste the PAC URL |
 |---|---|
@@ -37,13 +60,13 @@ From another terminal, try `ssh -p 2222 user@127.0.0.1` or `dig @127.0.0.1 -p 10
 
 The ping command runs once. It measures ICMPv4 or ICMPv6 Echo between the phone and the first eligible address, excluding laptop Wi-Fi and DNS. This does not change the system routing table or the laptop’s normal ping command. Android or a network may block Echo. HTTP 403 indicates a setting, approval or quota issue, 502 indicates an unavailable destination or socket, and 504 means no matching reply within two seconds. A timeout alone cannot establish that the server is down.
 
-Each forwarding command maps one IPv4 loopback port to one public destination. For an IPv6 destination use brackets, e.g. `1053=[2606:4700:4700::1111]:53`. UDP uses one local TCP tunnel per sender with a 90-second idle timeout, up to 64 senders. Each payload can be 0–65,507 bytes. Full queues drop packets. Loss on the Wi-Fi link can delay later packets. Applications that cannot target a local port may need their own proxy support.
+Each forwarding command maps one IPv4 loopback port to one public destination. For an IPv6 destination use brackets, e.g. `1053=[2606:4700:4700::1111]:53`. UDP uses one local TCP tunnel per sender with a 90-second idle timeout, up to 64 senders. Each payload can be 0–65,507 bytes. Full queues drop packets. Loss on the Wi-Fi link can delay later packets. For applications without a configurable local destination, use [All apps](#all-apps).
 
 ## Optional browser setup
 
 **zRelay Connect** sets the proxy in a temporary Chrome or Edge window on macOS, Windows and Linux. Linux also supports Chromium. It leaves system proxy settings alone. If you used PAC or manual setup, restore your original settings first.
 
-1. **Enable discovery.** In **Settings → Automatic setup**, turn on **Auto proxy discovery** and **Open the setup page**, then save. Restart sharing if it’s already running. Discovery is off by default. When enabled, devices on this Wi-Fi can request the installation’s public key before approval.
+1. **Enable discovery.** Turn off **Settings → Proxy → TCP, UDP and ping** for this browser-only mode. In **Settings → Automatic setup**, turn on **Auto proxy discovery** and **Open the setup page**, then save. Restart sharing if it’s already running. Discovery is off by default. When enabled, devices on this Wi-Fi can request the installation’s public key before approval.
 2. **Download from the phone.** Join the phone’s Wi-Fi, open its full local `http://` address and approve the matching laptop IP. Under **Download zRelay Connect**, confirm your OS and [choose the right processor](PROXY-SETUP.md#download-connect-from-the-phone). The phone serves the ZIP directly, even without internet. The local HTTP download is unencrypted. Check its SHA-256 using **Verify Connect download** on the phone or compare it with the [matching release](https://github.com/2lab-ai/zrelay/releases) through a trusted channel before running it.
 3. **Run Connect.** Extract the ZIP to a permanent folder, open a terminal there and run the command below. Desktop builds lack Apple notarization and a Windows publisher signature. If blocked, leave security protections on and use PAC.
 4. **Pair once.** Enter the 12-character code from the phone, then press Enter. Connect remembers the phone’s public key fingerprint and checks signed discovery replies. Keep Connect running. On later sessions, join the same Wi-Fi, check the IP on both screens and tap **Allow** on the phone.
@@ -58,7 +81,7 @@ Each forwarding command maps one IPv4 loopback port to one public destination. F
 
 ## Start at login
 
-**macOS and Windows only.** After pairing, type **`login on`** and press Enter **inside the running Connect terminal**. Use `login status` to check or `login off` to remove startup. These commands keep your current session open. They work in manual browser mode only.
+**Browser mode on macOS and Windows only.** For All apps, stop the login helper and run Connect yourself to approve the network change. After pairing, type **`login on`** and press Enter **inside the running Connect terminal**. Use `login status` to check or `login off` to remove startup. These commands keep your current session open. They work in manual browser mode only.
 
 At your next computer login, Connect waits for the paired phone’s Wi-Fi and opens the dedicated browser automatically. Keep the executable in place. Enable auto-join in laptop Wi-Fi settings if desired. You still approve each new sharing session on the phone.
 
@@ -100,7 +123,7 @@ If Android drops the group or its control channel, the running service can reope
 - Under **Proxy**, the default is 128 concurrent TCP connections across devices, adjustable from 16 to 192. One browser can use many connections. Retry a 503 after other transfers finish. Idle TCP tunnels close after 180 seconds independently of approval.
 - Connect tries signed HTTP checks after six seconds without UDP replies. On an unchanged link it waits up to 90 seconds after the last verified reply in browser mode or about 12 seconds in system mode. Losing the adapter or address can end the session sooner.
 
-**Save before disconnecting.** Press `q` then Enter to quit a manual session. Exiting or disconnecting closes the dedicated window and removes its temporary profile.
+**Save before disconnecting.** Press `q` then Enter to quit a manual session. In browser mode, exiting or disconnecting closes the dedicated window and removes its temporary profile.
 
 ## Web traffic
 
@@ -108,13 +131,13 @@ If Android drops the group or its control channel, the running service can reope
 
 | What changed | What to check |
 |---|---|
-| Requests stayed flat | Try a new site to avoid the cache or a reused tunnel. Check the PAC or manual settings. If you use Connect, switch to its dedicated window. |
+| Requests stayed flat | Try a new site to avoid the cache or a reused tunnel. Check the PAC or manual settings. In browser mode, switch to the dedicated window. For All apps, check that Connect is still running and the administrator prompt was accepted. |
 | DNS or Address | Lookup failed or no permitted public address remained. Check the active phone network, including VPN. |
 | TCP fail | The phone could not connect. Try the same site in the phone browser. |
 | No reply | The connection closed before any bytes came back. |
 | Reply increased | Some bytes came back, possibly only a TLS message. Check the page itself. |
 
-Counters include other tabs on that IP and omit destination names. Revocation or stopping sharing clears them. Approved laptops can read `/diagnostics` at the local setup address. Polling does not renew approval.
+Counters include other apps and tabs on that IP and omit destination names. Revocation or stopping sharing clears them. Approved laptops can read `/diagnostics` at the local setup address. Polling does not renew approval.
 
 ## Test with the screen locked
 
@@ -140,16 +163,39 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 ## 한국어
 
-[첫 연결](#첫-연결) · [전용 브라우저 자동 설정](#전용-브라우저-자동-설정) · [로그인 자동 실행](#로그인할-때-자동-실행하기) · [화면 잠금 진단](#화면-잠금-진단)
+[첫 연결](#첫-연결) · [모든 앱](#모든-앱) · [전용 브라우저 자동 설정](#전용-브라우저-자동-설정) · [로그인 자동 실행](#로그인할-때-자동-실행하기) · [화면 잠금 진단](#화면-잠금-진단)
 
-인터넷에 연결된 Android 11 이상 휴대폰과 노트북 브라우저를 준비하세요. 전용 브라우저 창을 자동으로 열려면 Wi-Fi를 시작하기 전에 [프록시 자동 검색](#전용-브라우저-자동-설정)을 켜세요. 사용 중인 브라우저에 바로 적용하려면 아래 PAC 설정을 따르세요. 두 방법 모두 휴대폰의 로컬 안내 페이지에서 시작하며 별도 계정이 필요 없습니다.
+인터넷에 연결된 Android 11 이상 휴대폰을 준비하세요. 평소 쓰던 노트북 앱을 그대로 연결하려면 **Wi-Fi 열기**를 누르기 전에 첫 화면에서 **모든 앱**을 켜세요. 기본값인 웹 프록시만 사용하려면 이 스위치를 끄고 [전용 브라우저](#전용-브라우저-자동-설정) 또는 [PAC](#웹-프록시)를 선택하세요.
 
 ### 첫 연결
 
 1. **공유를 시작하세요.** 휴대폰의 Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. 한국어로 바꾸려면 **Settings → Language → 한국어 → Save**를 선택하세요. **Wi-Fi 열기**를 누르고 안내를 읽은 뒤 **동의하고 시작**을 누르세요. Android 11·12에서는 위치 서비스를 켜고 Wi-Fi 설정을 위한 정확한 위치 권한을, Android 13 이상에서는 주변 기기 권한을 허용하세요.
 2. **전용 Wi-Fi에 연결하세요.** 휴대폰에서 **보기**를 눌러 암호를 확인하고 표시된 네트워크에 노트북을 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요.
 3. **노트북을 승인하세요.** 휴대폰의 **노트북 접속 주소**를 `http://`와 포트 번호까지 노트북 브라우저에 입력하세요. 안내 페이지에 표시된 노트북 IP와 휴대폰에 뜬 IP가 일치하면 **승인**을 누르세요. 공유를 시작할 때마다 신뢰하는 기기를 한 대씩 승인하세요.
-4. **한 가지 방법을 선택하세요.** [Connect](#전용-브라우저-자동-설정)를 쓰려면 이 페이지에서 ZIP을 받으세요. PAC나 수동 설정을 쓰려면 노트북의 원래 설정을 기록해 두세요. 안내 페이지에서 `/proxy.pac`로 끝나는 PAC 주소를 복사해 아래 경로에 입력하세요. 수동 설정을 선택했다면 HTTPS 프록시 서버에 휴대폰의 IP와 포트를 입력하세요. 두 방법을 동시에 켜지 마세요.
+4. **연결 방법을 선택하세요.** 모든 앱과 전용 브라우저는 안내 페이지에서 [Connect를 받아 검증](PROXY-SETUP.ko.md#휴대폰에서-connect-받기)하세요. PAC와 수동 프록시는 Connect 없이 사용할 수 있습니다.
+
+### 모든 앱
+
+zRelay용으로 바꾼 프록시나 PAC 설정을 먼저 원래대로 돌리세요. 이 모드에서는 프록시를 설정할 필요가 없습니다. 공유 중이라면 종료한 뒤 **모든 앱**을 켜고 다시 시작하세요. 이 스위치는 **프록시 자동 검색**과 **TCP·UDP와 ping**을 함께 켭니다. 끄면 앞서 선택한 설정으로 돌아갑니다. 공유 범위가 바뀌면 안내를 확인하고 다시 동의하세요.
+
+| 노트북 | ZIP 압축을 푼 뒤 실행하는 방법 | 준비 사항 |
+|---|---|---|
+| macOS | `zRelay.command`를 열거나 `./zRelay-Connect` 실행 | 시스템 권한 요청 승인 |
+| Windows | PowerShell에서 `.\zRelay-Connect.exe` 실행 | Windows 10 버전 2004 이상. 동봉한 Wintun 파일과 실행 파일을 같은 폴더에 두고 사용자 계정 컨트롤(UAC) 요청을 승인하세요. |
+| Linux | `./zRelay-Connect` 실행 | IPv6를 켜고 `pkexec`, `iproute2`, `resolvectl`, systemd-resolved의 로컬 DNS 스텁을 준비하세요. |
+
+1. Connect를 옵션 없이 실행하고 처음 한 번 휴대폰의 12자리 페어링 코드를 입력하세요. Connect가 휴대폰 응답의 서명을 확인합니다. 자동 검색을 켜면 전용 Wi-Fi의 기기가 승인 전에도 앱의 공개 키를 요청할 수 있습니다.
+2. 공유를 새로 시작할 때마다 폰에서 노트북 IP를 승인하세요. 연결할 때마다 노트북에서 관리자 권한을 허용하세요. **모든 앱 연결 완료**가 뜨면 Connect를 켜 두세요. 로그인 시 백그라운드 실행에서는 네트워크 설정 변경을 자동 승인하지 않습니다.
+3. 새 웹사이트를 열거나 평소 쓰던 SSH로 접속하세요. `curl -I https://example.org`로 DNS와 HTTPS를, `ping 1.1.1.1`로 ICMP Echo를 확인할 수 있습니다. Windows PowerShell에서는 `curl.exe`를 사용하세요. 일부 회선은 Echo를 차단합니다. 설정이 실패하면 위 준비 사항과 VPN 경로 충돌을 확인하고 `r`과 Enter를 눌러 재시도하세요.
+4. 종료할 때는 `q`와 Enter를 누르세요. Connect가 임시 경로와 DNS 설정을 정리하면 폰에서 **공유 종료**를 누르세요. 노트북 한 대만 끊으려면 해당 IP 옆의 **차단**을 누르세요.
+
+Connect는 가상 인터페이스(TUN)를 통해 공인 IPv4 및 IPv6(`2000::/3`) 목적지로 나가는 TCP·UDP 1~65535번 포트와 ICMP Echo를 전달합니다. 웹 설정과 관계없이 80번과 443번도 포함합니다. Cloudflare DNS(`1.1.1.1`, `1.0.0.1`)를 설정하며, 앱 자체 DNS 설정이나 더 구체적인 경로가 우선할 수 있습니다. VPN 암호화를 추가하지 않으므로 자체 암호화를 지원하는 앱을 사용하세요.
+
+노트북에서 보낸 ping의 데이터는 노트북에 남습니다. 폰이 실제 대상에서 일치하는 Echo 응답을 받은 경우에만 Connect가 응답합니다. 원시 IP 패킷 전달, traceroute, 외부에서 들어오는 포트 개방은 지원하지 않습니다. [연결 원리](HOW-IT-WORKS.ko.md#모든-앱)
+
+### 웹 프록시
+
+원래 프록시 설정을 기록한 뒤 안내 페이지에서 `/proxy.pac`로 끝나는 PAC 주소를 복사해 아래 경로에 입력하세요. 수동 설정을 선택했다면 HTTPS 프록시 서버에 휴대폰의 IP와 포트를 입력하세요. 한 번에 한 가지 방법만 쓰세요.
 
 | 운영체제 | PAC 주소를 입력할 위치 |
 |---|---|
@@ -177,13 +223,13 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 ping은 휴대폰에서 허용된 첫 주소로 ICMPv4 또는 ICMPv6 Echo를 한 번 보냅니다. 왕복 시간에는 노트북 Wi-Fi와 DNS 조회 시간이 포함되지 않습니다. 시스템 경로와 기본 ping 명령은 바뀌지 않습니다. HTTP 403은 설정·승인·한도, 502는 목적지나 소켓 사용 불가, 504는 2초 안에 일치하는 응답을 받지 못했다는 뜻입니다. 단말이나 통신망이 Echo를 차단할 수 있으므로 시간 초과만으로 서버 장애를 판단할 수 없습니다.
 
-전달 명령 하나당 127.0.0.1의 한 포트와 공인 목적지 하나를 연결합니다. IPv6는 `1053=[2606:4700:4700::1111]:53`처럼 대괄호로 묶으세요. UDP는 송신자별로 로컬 TCP 터널을 열며 90초간 사용하지 않으면 닫힙니다. 최대 64개 송신자와 0~65,507바이트 메시지를 지원합니다. 대기열이 가득 차면 패킷을 버립니다. Wi-Fi에서 손실이 발생하면 후속 패킷도 지연될 수 있습니다. 로컬 포트를 지정할 수 없는 앱에는 별도 프록시 지원이 필요할 수 있습니다.
+전달 명령 하나당 127.0.0.1의 한 포트와 공인 목적지 하나를 연결합니다. IPv6는 `1053=[2606:4700:4700::1111]:53`처럼 대괄호로 묶으세요. UDP는 송신자별로 로컬 TCP 터널을 열며 90초간 사용하지 않으면 닫힙니다. 최대 64개 송신자와 0~65,507바이트 메시지를 지원합니다. 대기열이 가득 차면 패킷을 버립니다. Wi-Fi에서 손실이 발생하면 후속 패킷도 지연될 수 있습니다. 로컬 포트를 지정할 수 없는 앱에는 [모든 앱](#모든-앱)을 사용하세요.
 
 ### 전용 브라우저 자동 설정
 
 **zRelay Connect**는 macOS, Windows, Linux에서 Chrome 또는 Edge 전용 창에 프록시를 설정합니다. Linux에서는 Chromium도 지원합니다. 임시 브라우저 프로필을 사용하고 시스템 프록시 설정은 유지합니다. PAC나 수동 설정을 사용했다면 원래 설정으로 복원한 뒤 전환하세요.
 
-1. **자동 검색을 켜세요.** 휴대폰의 **설정 → 자동 연결**에서 **프록시 자동 검색**과 **연결 안내 자동 열기**를 켜고 저장하세요. 이미 공유 중이라면 다시 시작하세요. 자동 검색은 기본으로 꺼져 있습니다. 켜면 이 Wi-Fi에 연결된 기기가 승인 전에도 앱 설치별 공개 키를 요청할 수 있습니다.
+1. **자동 검색을 켜세요.** 브라우저 전용으로 쓸 때는 **설정 → 프록시 → TCP·UDP와 ping**을 끄세요. 휴대폰의 **설정 → 자동 연결**에서 **프록시 자동 검색**과 **연결 안내 자동 열기**를 켜고 저장하세요. 이미 공유 중이라면 다시 시작하세요. 자동 검색은 기본으로 꺼져 있습니다. 켜면 이 Wi-Fi에 연결된 기기가 승인 전에도 앱 설치별 공개 키를 요청할 수 있습니다.
 2. **휴대폰에서 파일을 받으세요.** 전용 Wi-Fi에 연결한 뒤 폰에 표시된 `http://` 주소를 열고 노트북 IP를 확인해 승인하세요. **zRelay Connect 다운로드**에서 운영체제를 확인하고 [프로세서를 선택](PROXY-SETUP.ko.md#휴대폰에서-connect-받기)하세요. 인터넷 없이도 휴대폰에서 ZIP을 바로 받을 수 있습니다. 로컬 HTTP 다운로드는 암호화되지 않으므로 압축을 풀기 전에 폰의 **Connect 다운로드 검증**에서 해시를 확인하거나 별도로 신뢰할 수 있는 경로에서 [해당 릴리스](https://github.com/2lab-ai/zrelay/releases)의 SHA-256을 확인해 대조하세요.
 3. **Connect를 실행하세요.** 계속 사용할 폴더에 압축을 풀고 그 폴더에서 터미널을 열어 아래 명령을 실행하세요. 노트북용 파일에는 Apple 공증과 Windows 게시자 서명이 없습니다. 실행이 차단되면 보안 설정을 유지하고 PAC를 사용하세요.
 4. **처음 한 번 등록하세요.** 휴대폰에 표시된 12자리 코드를 입력하고 Enter를 누르세요. Connect는 휴대폰의 공개 키 지문을 저장하고 검색 응답의 서명을 확인합니다. Connect를 켜 두세요. 다음 공유부터는 같은 Wi-Fi에 연결한 뒤 두 화면의 IP가 일치하면 폰에서 **승인**을 누르세요.
@@ -198,7 +244,7 @@ ping은 휴대폰에서 허용된 첫 주소로 ICMPv4 또는 ICMPv6 Echo를 한
 
 ### 로그인할 때 자동 실행하기
 
-**macOS와 Windows에서만 지원합니다.** 페어링한 뒤 **실행 중인 Connect 터미널**에 **`login on`**을 입력하고 Enter를 누르세요. `login status`로 확인하고 `login off`로 해제하세요. 세 명령 모두 현재 창을 유지하며, 터미널에서 일반 브라우저 모드로 직접 실행했을 때만 작동합니다.
+**macOS와 Windows의 브라우저 모드에서만 지원합니다.** 모든 앱을 사용하려면 로그인 도우미를 종료하고 직접 Connect를 실행해 네트워크 설정 변경을 승인하세요. 페어링한 뒤 **실행 중인 Connect 터미널**에 **`login on`**을 입력하고 Enter를 누르세요. `login status`로 확인하고 `login off`로 해제하세요. 세 명령 모두 현재 창을 유지하며, 터미널에서 일반 브라우저 모드로 직접 실행했을 때만 작동합니다.
 
 다음 로그인부터 Connect가 등록한 휴대폰의 Wi-Fi를 기다렸다가 전용 브라우저를 엽니다. 실행 파일을 옮기지 마세요. 노트북에서 Wi-Fi 자동 연결도 켜 두면 편합니다. 공유를 다시 시작하면 IP를 새로 승인해야 합니다.
 
@@ -221,7 +267,7 @@ Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 
 - **프록시 → 동시 TCP 연결**은 모든 기기가 함께 쓰며 기본 128개, 조정 범위는 16~192개입니다. 한 브라우저도 여러 연결을 씁니다. 503이 뜨면 다른 전송이 끝난 뒤 재시도하세요. 180초간 쓰지 않은 터널은 승인 상태와 별도로 닫힙니다.
 - UDP 응답이 6초간 없으면 Connect가 서명된 HTTP 응답을 확인합니다. 어댑터와 IP가 유지되면 마지막 확인 후 전용 창은 최대 90초, 시스템 프록시 모드는 약 12초 기다립니다. 어댑터나 IP가 바뀌면 더 일찍 종료될 수 있습니다.
 
-**연결을 끊기 전에 저장하세요.** 수동 실행 중 `q`와 Enter로 종료합니다. 종료하거나 연결이 끊기면 전용 창이 닫히고 임시 프로필이 삭제됩니다.
+**연결을 끊기 전에 저장하세요.** 수동 실행 중 `q`와 Enter로 종료합니다. 브라우저 모드에서는 종료하거나 연결이 끊기면 전용 창이 닫히고 임시 프로필이 삭제됩니다.
 
 ### 승인했는데 사이트가 안 열릴 때
 
@@ -229,13 +275,13 @@ Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 
 
 | 변화 | 확인할 내용 |
 |---|---|
-| 요청 수 그대로 | 캐시나 기존 터널을 쓰고 있을 수 있습니다. 프록시 설정을 확인하고 다른 사이트를 열어 보세요. Connect를 쓴다면 전용 창을 사용하세요. |
+| 요청 수 그대로 | 캐시나 기존 터널을 쓰고 있을 수 있습니다. 프록시 설정을 확인하고 다른 사이트를 열어 보세요. 브라우저 모드라면 전용 창을 사용하세요. 모든 앱 모드라면 Connect 실행 상태와 관리자 권한 승인을 확인하세요. |
 | DNS 또는 허용 주소 없음 | 도메인 조회에 실패했거나 허용된 공개 주소가 없습니다. 폰의 연결망과 VPN을 확인하세요. |
 | TCP 연결 실패 | 폰에서 목적지에 연결하지 못했습니다. 폰 브라우저로 같은 사이트를 열어 보세요. |
 | 연결 후 응답 없음 | 연결 후 아무 데이터도 받기 전에 닫혔습니다. |
 | 응답 증가 | TLS 협상 메시지만 받은 상태일 수도 있습니다. 실제 페이지도 확인하세요. |
 
-같은 IP의 다른 탭도 합산되며 방문 주소는 저장하지 않습니다. 차단하거나 공유를 종료하면 통계가 초기화됩니다. 승인된 노트북에서 안내 주소의 `/diagnostics`로 같은 정보를 볼 수 있습니다. 조회로 승인 기간이 늘어나지는 않습니다.
+같은 IP의 다른 앱과 탭도 합산되며 방문 주소는 저장하지 않습니다. 차단하거나 공유를 종료하면 통계가 초기화됩니다. 승인된 노트북에서 안내 주소의 `/diagnostics`로 같은 정보를 볼 수 있습니다. 조회로 승인 기간이 늘어나지는 않습니다.
 
 ### 화면 잠금 진단
 

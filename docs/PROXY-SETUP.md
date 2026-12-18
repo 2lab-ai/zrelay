@@ -6,14 +6,14 @@
 
 ## Download Connect from the phone
 
-1. In zRelay, open **Settings → Automatic setup**. Turn on **Auto proxy discovery** and **Open the setup page**, then tap **Save**. Tap **Start Wi-Fi**. If you changed settings during a session, restart sharing.
+1. On the phone, turn on **All apps** and tap **Start Wi-Fi**. For a dedicated browser only, leave **TCP, UDP and ping** off and turn on **Settings → Automatic setup → Auto proxy discovery** instead. Restart sharing if you change modes.
 2. Join the displayed network on the laptop. Stay connected if it says “No internet.” Enter the full `http://` address shown on the phone, including the port.
 3. Match the laptop IP on both screens and tap **Allow** on the phone. The download requires approval. Only approve devices you trust.
 4. Under **Download zRelay Connect**, check the suggested operating system and select the processor. A browser on Apple silicon can report Intel. Use **About This Mac** to check.
 
-| Laptop | ZIP to choose | Run in the extracted folder |
+| Laptop | ZIP to choose | Launch from the extracted folder |
 |---|---|---|
-| Mac | `macos-arm64` for Apple silicon, `macos-amd64` for Intel | `./zRelay-Connect` |
+| Mac | `macos-arm64` for Apple silicon, `macos-amd64` for Intel | Open `zRelay.command` or run `./zRelay-Connect` |
 | Windows | `windows-amd64` for x64, `windows-arm64` for Arm | `.\zRelay-Connect.exe` in PowerShell |
 | Linux | `linux-amd64` for x86_64, `linux-arm64` for aarch64 | `./zRelay-Connect` |
 
@@ -23,11 +23,12 @@ The phone app includes all six ZIPs. It serves the selected file over private Wi
 
 ## Pair once
 
-Run the command above in a terminal. Enter the phone’s **12-character pairing code** at the prompt. Connect remembers the phone’s public key fingerprint and checks signed replies on your local network. Discovery lets devices on this Wi-Fi request the installation’s public key before approval.
+Restore any PAC or proxy settings you changed for zRelay. Start Connect without flags. Enter the phone’s **12-character pairing code** at the prompt. Connect remembers the public key fingerprint and verifies the phone’s signed mode selection. With discovery enabled, devices on this Wi-Fi can request the installation’s public key before approval.
 
-Keep Connect running. Its default mode opens a separate Chrome or Edge window, with Chromium also available on Linux. Use that window for browsing. On each new sharing session, check and approve the laptop IP again. Save your work before disconnecting because the temporary window closes with the session.
+- **[All apps](CONNECT.md#all-apps).** Approve administrator access each time. Wait for **All apps connected** and open your usual apps. Connect temporarily sets routes and Cloudflare DNS (`1.1.1.1` and `1.0.0.1`). Windows 10 version 2004 or later needs the included `wintun.dll` next to the executable. Approve UAC. Linux needs IPv6, `pkexec`, `iproute2`, `resolvectl` and the systemd-resolved DNS stub.
+- **[Browser only](CONNECT.md#optional-browser-setup).** Use the separate Chrome or Edge window. Linux also supports Chromium. Save work before disconnecting because this window closes with the session. On Mac and Windows you can [open the browser at login](CONNECT.md#start-at-login). Background startup does not request administrator access for All apps.
 
-In the terminal, press `r` then Enter to reconnect or `q` then Enter to quit. If Connect cannot find the phone, rerun it with `-host` followed by the phone’s displayed private IPv4 address. On Mac and Windows you can also [start Connect at login](CONNECT.md#start-at-login).
+Keep Connect running. In each new sharing session, check and approve the laptop IP again. Press `r` then Enter to retry or `q` then Enter to quit and let Connect clean up. If Connect cannot find the phone, run the executable with `-host` followed by the displayed private IPv4 address.
 
 ## Use a PAC URL
 

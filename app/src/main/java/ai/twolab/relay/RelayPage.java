@@ -198,8 +198,11 @@ final class RelayPage {
                 + "</p><div id=\"platforms\">"
                 + platform(downloads, "macos", "macOS") + platform(downloads, "windows", "Windows")
                 + platform(downloads, "linux", "Linux") + "</div><p>"
-                + t("On your phone, turn on <b>Auto proxy discovery</b> before starting Wi-Fi. Enter the phone’s pairing code in the terminal to open a dedicated browser window.",
-                    "휴대전화에서 <b>프록시 자동 검색</b>을 켜고 Wi-Fi를 시작하세요. 터미널에 휴대전화의 페어링 코드를 입력하면 전용 브라우저 창이 열려요.")
+                + t("Before starting Wi-Fi, turn on <b>All apps</b> on your phone. Run Connect, pair once with the code shown on the phone, and allow administrator access on each connection. Windows needs Wintun. Linux needs systemd-resolved.",
+                    "휴대전화에서 Wi-Fi를 열기 전에 <b>모든 앱</b>을 켜세요. Connect를 실행해 처음 한 번 휴대전화의 코드로 페어링하고, 연결할 때마다 관리자 권한을 허용하세요. Windows에는 Wintun, Linux에는 systemd-resolved가 필요합니다.")
+                + "</p><p>"
+                + t("For a separate browser only, turn on <b>Auto proxy discovery</b> and keep TCP, UDP and ping off.",
+                    "전용 브라우저만 사용하려면 <b>프록시 자동 검색</b>을 켜고 ‘TCP·UDP와 ping’을 끄세요.")
                 + "</p><p><small>"
                 + t("Local HTTP downloads are unencrypted. Before opening the ZIP, check its SHA-256 using <b>Verify Connect download</b> on the phone.",
                     "로컬 HTTP 다운로드는 암호화되지 않아요. 압축을 풀기 전에 휴대전화의 <b>Connect 다운로드 검증</b>에서 ZIP의 SHA-256을 대조하세요.")
@@ -270,8 +273,8 @@ final class RelayPage {
             + t("Your phone approved this laptop",
                 "휴대전화가 이 노트북을 승인했어요")
             + "</h1><p>"
-            + t("Set up the proxy below, then open a website to check your connection. With zRelay Connect, use the separate browser window.",
-                "아래에서 프록시를 설정한 뒤 웹사이트를 열어 확인하세요. zRelay Connect를 쓰면 전용 브라우저 창에서 확인하세요.")
+            + t("Run Connect or configure the web proxy below, then open a website to check your connection.",
+                "Connect를 실행하거나 아래 웹 프록시를 설정한 뒤 웹사이트를 열어 연결을 확인하세요.")
             + "</p></div><div data-show=\"blocked\"><span class=\"lamp\">"
             + t("Blocked",
                 "차단됨")

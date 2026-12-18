@@ -23,6 +23,10 @@ public final class SharingNoticeTest {
                 assert body.contains("443")==extended && body.contains("TCP")==extended;
                 assert body.contains("UDP")==extended && body.contains("ICMP Echo")==extended;
                 assert body.contains(ko?"1~65535":"1–65535")==extended;
+                boolean full=extended&&discovery;
+                assert body.contains(ko?"모든 앱":"All apps")==full;
+                assert body.contains(ko?"관리자":"administrator")==full;
+                assert body.contains("Cloudflare")==full && body.contains("1.1.1.1")==full && body.contains("1.0.0.1")==full;
                 assert body.contains(ko?"별도로 암호화":"adds no encryption")==extended;
                 assert body.contains(ko?"공유 종료":"Stop sharing") && body.contains("DNS");
                 assert body.contains(ko?"로컬 IP":"local IP");

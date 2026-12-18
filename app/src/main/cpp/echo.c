@@ -16,7 +16,7 @@
 #include <jni.h>
 #endif
 
-enum { ECHO_SIZE = 24, ECHO_ERROR = -1, ECHO_TIMEOUT = -2 };
+enum { ECHO_SIZE = 24, ECHO_ERROR = -1, ECHO_TIMEOUT = -2, ECHO_REPLY_ERROR = -3 };
 union endpoint {
     struct sockaddr sa;
     struct sockaddr_in v4;
@@ -50,30 +50,31 @@ static int64_t exchange(int fd, const union endpoint *dest, int timeout_ms) {
     if (start < 0 || sendto(fd, request, sizeof(request), 0, &dest->sa, len) != ECHO_SIZE)
         return ECHO_ERROR;
 
+    // After sendto succeeds, even a local receive failure costs one request.
     union endpoint local;
     socklen_t local_len = sizeof(local);
-    if (getsockname(fd, &local.sa, &local_len) || local_len != len) return ECHO_ERROR;
+    if (getsockname(fd, &local.sa, &local_len) || local_len != len) return ECHO_REPLY_ERROR;
     uint16_t id = v6 ? local.v6.sin6_port : local.v4.sin_port;
     struct pollfd p = {.fd = fd, .events = POLLIN};
     for (;;) {
         int64_t now = micros();
-        if (now < start) return ECHO_ERROR;
+        if (now < start) return ECHO_REPLY_ERROR;
         int64_t remaining = timeout_ms * 1000LL - (now - start);
         if (remaining <= 0) return ECHO_TIMEOUT;
         int n = poll(&p, 1, (int)((remaining + 999) / 1000));
         if (n < 0 && errno == EINTR) continue;
         if (n == 0) return ECHO_TIMEOUT;
-        if (n < 0 || !(p.revents & POLLIN)) return ECHO_ERROR;
+        if (n < 0 || !(p.revents & POLLIN)) return ECHO_REPLY_ERROR;
         union endpoint from;
         socklen_t from_len = sizeof(from);
         ssize_t count = recvfrom(fd, reply, sizeof(reply), MSG_DONTWAIT, &from.sa, &from_len);
         if (count < 0) {
             if (errno == EINTR || errno == EAGAIN) continue;
-            return ECHO_ERROR;
+            return ECHO_REPLY_ERROR;
         }
         if (from_len == len && matches(dest, &from, request, id, reply, count)) {
             int64_t elapsed = micros() - start;
-            if (elapsed < 0) return ECHO_ERROR;
+            if (elapsed < 0) return ECHO_REPLY_ERROR;
             return elapsed >= timeout_ms * 1000LL ? ECHO_TIMEOUT : elapsed;
         }
     }

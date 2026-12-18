@@ -1,0 +1,267 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"golang.zx2c4.com/wireguard/tun"
+)
+
+// Only the signed, paired discovery path can select All apps. A login task
+// must never summon administrator prompts on its own.
+func useAllApps(p phone, system, unattended bool) bool {
+	return p.full && !system && !unattended
+}
+
+func laptopApproved(ctx context.Context, p phone) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"status", nil)
+	if err != nil {
+		return false
+	}
+	client := http.Client{Timeout: 1800 * time.Millisecond, Transport: localTransport(net.ParseIP(p.link.address)),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32))
+	return err == nil && resp.StatusCode == 200 && string(body) == "approved"
+}
+
+var fullUnavailable = osError{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대전화 연결과 노트북 승인을 확인하세요."}
+var adminNeeded = osError{"Administrator access is required for All apps.", "모든 앱 연결에는 관리자 권한이 필요합니다."}
+
+// The UI remains unprivileged. The helper gets a single immutable request,
+// bound to the digest supplied at launch. No shell, paths or route instructions
+// are accepted on the local control connection.
+type networkRequest struct {
+	Phone, Local, Session, Pin, Nonce, Lang string
+	Index                                   int
+}
+
+func (v networkRequest) resolve(links linkTable) (phone, relay, error) {
+	if _, err := hex.DecodeString(v.Pin); err != nil {
+		return phone{}, relay{}, fullUnavailable
+	}
+	r, err := phoneRelay(v.Phone, links)
+	if err != nil || !hex32(v.Session) || !hex32(v.Nonce) || len(v.Pin) != 64 || v.Index <= 0 ||
+		(v.Lang != "en" && v.Lang != "ko") {
+		return phone{}, relay{}, fullUnavailable
+	}
+	host, ps, _ := net.SplitHostPort(v.Phone)
+	port, _ := strconv.Atoi(ps)
+	for id, n := range links {
+		if id.index == v.Index && id.address == v.Local && peerOn(n, net.ParseIP(host)) {
+			return phone{host: host, port: port, session: v.Session, pin: v.Pin, full: true, link: id}, r, nil
+		}
+	}
+	return phone{}, relay{}, fullUnavailable
+}
+
+func launchTunnel(ctx context.Context, p phone) (func() error, error) {
+	if !p.full || !laptopApproved(ctx, p) {
+		return nil, registrationError{fullUnavailable}
+	}
+	return startNetworkHelper(ctx, p, runElevated)
+}
+
+func startNetworkHelper(ctx context.Context, p phone, launch func(string, string, string) error) (func() error, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	token, err := challengeNonce()
+	if err != nil {
+		return nil, err
+	}
+	request, err := json.Marshal(networkRequest{net.JoinHostPort(p.host, strconv.Itoa(p.port)), p.link.address, p.session, p.pin, token, language, p.link.index})
+	if err != nil {
+		return nil, err
+	}
+	hash := fmt.Sprintf("%x", sha256.Sum256(request))
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		return nil, err
+	}
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	fmt.Println(msg("All apps · Allow temporary network routes and Cloudflare DNS (1.1.1.1, 1.0.0.1) in the administrator prompt.",
+		"모든 앱 · 임시 네트워크 경로와 Cloudflare DNS(1.1.1.1, 1.0.0.1)를 적용하려면 관리자 권한을 허용하세요."))
+	session, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() {
+		// Windows returns as soon as UAC starts the worker. On other systems
+		// the launcher waits for completion. The control socket owns its lifetime.
+		if err := launch(exe, port, hash); err != nil {
+			listener.Close()
+		}
+	}()
+	go func() {
+		defer listener.Close()
+		listener.SetDeadline(time.Now().Add(2 * time.Minute))
+		c, err := listener.AcceptTCP()
+		if err != nil {
+			if session.Err() == nil {
+				fmt.Fprintln(os.Stderr, adminNeeded, msg("Press r to retry.", "r을 입력해 다시 시도하세요."))
+			}
+			done <- nil
+			return
+		}
+		listener.Close()
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		in := bufio.NewReaderSize(c, 2048)
+		hello, err := in.ReadSlice('\n')
+		if err != nil || string(hello) != hash+"\n" || session.Err() != nil {
+			done <- errors.New("zRelay helper handshake")
+			return
+		}
+		if _, err := c.Write(append(request, '\n')); err != nil {
+			done <- err
+			return
+		}
+		c.SetDeadline(time.Time{})
+		stop := context.AfterFunc(session, func() { c.CloseWrite(); c.SetReadDeadline(time.Now().Add(20 * time.Second)) })
+		defer stop()
+		for {
+			msgline, err := in.ReadSlice('\n')
+			if err != nil {
+				if session.Err() == nil {
+					fmt.Fprintln(os.Stderr, msg("Network helper stopped. Press r to retry.", "네트워크 연결이 중단됐습니다. r을 입력해 다시 시도하세요."))
+				}
+				done <- errors.New(msg("Could not verify network cleanup.", "네트워크 설정 복구를 확인하지 못했습니다."))
+				return
+			}
+			switch string(msgline) {
+			case "ready\n":
+				fmt.Println(msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping"))
+			case "stopped\n":
+				fmt.Println(msg("All apps disconnected. Press r to reconnect.", "모든 앱 연결을 해제했습니다. 다시 연결하려면 r을 입력하세요."))
+				done <- nil
+				return
+			default:
+				fmt.Fprintf(os.Stderr, "zRelay · %q\n", string(msgline[:len(msgline)-1]))
+			}
+		}
+	}()
+	return func() error { cancel(); listener.Close(); return <-done }, nil
+}
+
+func networkHelper(port, hash string) error {
+	if portNumber(port) == 0 || len(hash) != 64 || !hex32(hash[:32]) || !hex32(hash[32:]) {
+		return os.ErrInvalid
+	}
+	c, err := net.DialTimeout("tcp4", "127.0.0.1:"+port, 3*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(4 * time.Second))
+	if _, err = fmt.Fprintln(c, hash); err != nil {
+		return err
+	}
+	in := bufio.NewReaderSize(c, 2048)
+	data, err := in.ReadSlice('\n')
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data[:len(data)-1])) != hash {
+		return os.ErrInvalid
+	}
+	var v networkRequest
+	if json.Unmarshal(data, &v) != nil {
+		return os.ErrInvalid
+	}
+	c.SetDeadline(time.Time{})
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+	go func() { in.ReadByte(); cancel() }()
+	p, r, err := v.resolve(networks())
+	if err == nil {
+		language = v.Lang
+		err = serveNetwork(ctx, p, r, c)
+	}
+	if err != nil {
+		fmt.Fprintln(c, err)
+	}
+	fmt.Fprintln(c, "stopped")
+	return err
+}
+
+func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer) (result error) {
+	// Re-check the signed identity and authorization after the OS prompt.
+	valid := func() bool {
+		links := networks()
+		return ctx.Err() == nil && links.contains(p) && httpProof(ctx, p, links[p.link]) && laptopApproved(ctx, p)
+	}
+	if !valid() {
+		return fullUnavailable
+	}
+	name, err := deviceName()
+	if err != nil {
+		return err
+	}
+	if name != "utun" {
+		if _, err := net.InterfaceByName(name); err == nil {
+			return errors.New("zRelay adapter already exists")
+		}
+	}
+	device, err := tun.CreateTUN(name, tunnelMTU)
+	if err != nil {
+		return fmt.Errorf("TUN: %w", err)
+	}
+	defer device.Close()
+	name, err = device.Name()
+	if err != nil {
+		return err
+	}
+	go func() {
+		for range device.Events() {
+		}
+	}()
+	if !valid() {
+		return fullUnavailable
+	}
+	session, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() { ended <- runPackets(session, device, r) }()
+	restore, err := setupRoutes(name, p)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		cancel()
+		result = errors.Join(result, restore())
+	}()
+	if !valid() {
+		return fullUnavailable
+	}
+	if _, err := fmt.Fprintln(control, "ready"); err != nil {
+		return err
+	}
+	tick := time.NewTicker(3 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-ended:
+			return err
+		case <-tick.C:
+			if !valid() {
+				return fullUnavailable
+			}
+		}
+	}
+}

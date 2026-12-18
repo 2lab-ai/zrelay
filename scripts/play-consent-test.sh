@@ -84,6 +84,28 @@ public final class SettingsConsentTest {
     public static void main(String[] args) throws Exception {
         int pairs=0;
         assert !RelaySettings.DEFAULT.extended && !RelaySettings.load(new Context()).extended;
+        for(int mode=0;mode<8;mode++) {
+            Context app=new Context();
+            RelaySettings initial=settings(mode,true);
+            initial.save(app);
+            initial.acceptNotice(app);
+            long generation=RelaySettings.revision(app);
+            RelaySettings.markReady(app,generation,3,5L);
+            RelaySettings full=RelaySettings.setAllApps(app,true);
+            assert full.allApps() && full.discovery && full.extended;
+            assert full.http==initial.http && full.https==initial.https && full.korean && full.openPage;
+            if(!initial.allApps()) {
+                assert !full.noticeAccepted(app);
+                assert !app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
+                assert RelaySettings.revision(app)==generation+1;
+            }
+            full.acceptNotice(app);
+            assert RelaySettings.setAllApps(app,true).noticeAccepted(app);
+            RelaySettings restored=RelaySettings.setAllApps(app,false);
+            assert !restored.noticeAccepted(app) && !restored.allApps();
+            assert restored.discovery==initial.discovery;
+            assert restored.extended==(initial.extended&&!initial.discovery);
+        }
         for(int old=0;old<8;old++) for(int next=0;next<8;next++) {
             android.os.Build.VERSION.SDK_INT=32;
             Context app=new Context();

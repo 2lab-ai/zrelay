@@ -175,9 +175,34 @@ final class RelaySettings {
         }
     }
 
+    boolean allApps() { return discovery && extended; }
+
+    private static SharedPreferences.Editor editSettings(Context context) {
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                .edit().remove(BOOT).remove(READY).putLong(REV, revision(context) + 1);
+    }
+
+    // The home switch combines two advanced settings. Turning it off restores
+    // the previous selection without touching the saved Wi-Fi or pairing key.
+    static RelaySettings setAllApps(Context context, boolean enabled) {
+        RelaySettings current = load(context);
+        if (current.allApps() == enabled) return current;
+        SharedPreferences.Editor edit = editSettings(context).remove("sharingNotice");
+        if (enabled) {
+            edit.putBoolean("restoreDiscovery", current.discovery).putBoolean("restoreExtended", current.extended)
+                    .putBoolean("discovery", true).putBoolean("extended", true);
+        } else {
+            SharedPreferences p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+            edit.putBoolean("discovery", p.getBoolean("restoreDiscovery", true))
+                    .putBoolean("extended", p.getBoolean("restoreExtended", false))
+                    .remove("restoreDiscovery").remove("restoreExtended");
+        }
+        edit.apply();
+        return load(context);
+    }
+
     void save(Context context) throws GeneralSecurityException, IOException {
-        SharedPreferences.Editor edit = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-                .edit().remove(BOOT).remove(READY).putLong(REV, revision(context) + 1)
+        SharedPreferences.Editor edit = editSettings(context)
                 .putInt("port", port).putInt("maxSessions", maxSessions).putBoolean("splice", splice)
                 .putBoolean("extended", extended)
                 .putInt("idle", idleMinutes).putInt("stop", stopMinutes)
@@ -185,6 +210,7 @@ final class RelaySettings {
                 .putBoolean("discovery", discovery).putBoolean("page", openPage)
                 .putBoolean("http", http).putBoolean("https", https).putBoolean("korean", korean)
                 .putBoolean("keepAwake", keepAwake).putBoolean("randomWifi", randomWifi);
+        if (!allApps()) edit.remove("restoreDiscovery").remove("restoreExtended");
         // A saved change to any optional data flow invalidates the previous choice.
         // Restoring that mode before sharing again must not revive the old consent.
         if (!noticeAccepted(context)) edit.remove("sharingNotice");

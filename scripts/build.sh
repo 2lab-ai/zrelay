@@ -29,7 +29,7 @@ if [[ "$mode" != sign ]]; then
     src="$app/java/ai/twolab/relay"
     mkdir -p "$work"/{tests,classes,generated,dex}
     javac -encoding UTF-8 --release 8 -d "$work/tests" \
-      "$src"/{SharingNotice,ConnectDownloads,LocalProxy,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,ConnectDownloadsTest,LocalProxyTest,UdpRelayTest,EchoRelayTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
+      "$src"/{SharingNotice,ConnectDownloads,LocalProxy,IcmpEcho,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,ConnectDownloadsTest,LocalProxyTest,UdpRelayTest,EchoRelayTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
     for test in SharingNoticeTest PlayPortalTest ConnectDownloadsTest LocalProxyTest UdpRelayTest EchoRelayTest KernelPathTest RelayComparisonTest MultiDeviceTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
       java -ea -cp "$work/tests" "ai.twolab.relay.$test"
     done

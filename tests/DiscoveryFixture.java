@@ -18,7 +18,7 @@ public final class DiscoveryFixture {
         KeyPair phone = generator.generateKeyPair();
         String first = "0123456789abcdef0123456789abcdef";
         String second = "aaaa0000aaaa0000aaaa0000aaaa0000";
-        DiscoveryProof active = new DiscoveryProof(phone, "192.168.169.17", 8877, true);
+        DiscoveryProof active = new DiscoveryProof(phone, "192.168.169.17", 8877, true, false);
         for (String invalid : new String[]{first + "\n", first.substring(1), "X" + first.substring(1)}) {
             try {
                 sign(active, invalid);
@@ -30,7 +30,9 @@ public final class DiscoveryFixture {
         System.out.println(active.code);
         System.out.println(sign(active, first));
         System.out.println(sign(active, second));
-        System.out.println(sign(new DiscoveryProof(phone, "192.168.169.17", 8877, false), first));
-        System.out.println(sign(new DiscoveryProof(phone, "192.0.2.17", 8877, true), first));
+        System.out.println(sign(new DiscoveryProof(phone, "192.168.169.17", 8877, false, false), first));
+        System.out.println(sign(new DiscoveryProof(phone, "192.0.2.17", 8877, true, false), first));
+        for (boolean launch : new boolean[]{false, true})
+            System.out.println(sign(new DiscoveryProof(phone, "192.168.169.17", 8877, launch, true), first));
     }
 }
