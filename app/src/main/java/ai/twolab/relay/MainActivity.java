@@ -227,13 +227,16 @@ public final class MainActivity extends RelayScreen {
                 "Mac\nSystem Settings → Network → Wi-Fi → Details → Proxies. Turn on Automatic proxy configuration and enter the PAC URL.\n\n"+
                 "Windows\nSettings → Network & internet → Proxy. Enable Use setup script and enter the PAC URL.\n\n"+
                 "Manual entry\nUse "+host+" and port "+o.port+" for "+protocols(o)+".\n\n"+
-                "Restore your previous settings when done. UDP and apps that ignore the proxy are unsupported.":
+                "Restore your previous settings when done. PAC applies only to proxy-aware apps.":
                 "먼저 노트북을 전용 Wi-Fi에 연결하세요. 다음 주소를 브라우저에서 열고 휴대전화에서 같은 IP를 승인하세요.\n\n"+
                 root+"\n\nmacOS · Windows · Linux용 Connect\n이 주소에서 ZIP을 받아 ‘Connect 다운로드 검증’으로 SHA-256을 확인하세요. 페어링하려면 Wi-Fi를 시작하기 전에 설정에서 프록시 자동 검색을 켜세요.\n\n자동 프록시 구성(PAC)\n"+root+"proxy.pac\n\n"+
                 "Mac\n시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시에서 자동 프록시 구성에 위 PAC 주소를 입력하세요.\n\n"+
                 "Windows\n설정 → 네트워크 및 인터넷 → 프록시에서 설정 스크립트 사용을 켜고 PAC 주소를 입력하세요.\n\n"+
                 "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
-                "종료 후 원래 설정으로 복원하세요. 프록시를 무시하는 앱과 UDP는 지원하지 않습니다.";
+                "종료 후 원래 설정으로 복원하세요. PAC는 프록시 설정을 따르는 앱에만 적용됩니다.";
+        if(o.extended)tip+=tr(
+                "\n\nTCP apps\nUse an HTTP CONNECT client with "+host+":"+o.port+" as the proxy. Public ports 1–65535 are available.",
+                "\n\nTCP 앱\nHTTP CONNECT를 지원하는 앱에서 프록시를 "+host+":"+o.port+"로 설정하세요. 공인 주소의 1~65535번 포트에 연결할 수 있습니다.");
         if(o.discovery)tip+=tr(
                 "\n\nzRelay Connect options for macOS and Windows\nAfter pairing, run Connect with -autostart enable for startup at next login. Use -autostart disable to remove it.\n\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
                 "\n\nmacOS와 Windows용 zRelay Connect 실행 옵션\n최초 등록 후 Connect에 -autostart enable 옵션을 주면 다음 로그인부터 자동 실행됩니다. 해제는 -autostart disable입니다.\n\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
@@ -251,8 +254,10 @@ public final class MainActivity extends RelayScreen {
         requestAccess();
     }
     private void showNotice(RelaySettings options){
-        String body=new SharingNotice(korean).message(Build.VERSION.SDK_INT>=33,options.discovery,options.http);
-        new AlertDialog.Builder(this).setTitle(tr("Use your phone as a web proxy?","휴대전화를 웹 프록시로 사용하시겠어요?"))
+        String body=new SharingNotice(korean).message(Build.VERSION.SDK_INT>=33,options.discovery,options.http,options.extended);
+        new AlertDialog.Builder(this).setTitle(options.extended
+                ?tr("Allow all TCP ports?","모든 TCP 포트를 허용할까요?")
+                :tr("Use your phone as a web proxy?","휴대전화를 웹 프록시로 사용하시겠어요?"))
                 .setMessage(body)
                 .setNegativeButton(tr("Cancel","취소"),null)
                 .setNeutralButton(tr("Privacy","처리방침"),(d,w)->openPrivacy())
@@ -323,8 +328,9 @@ public final class MainActivity extends RelayScreen {
         boolean paused=ready&&left==0;
         boolean checking=ready&&r.checking();
         set(status,checking?tr("◌  Checking","◌  확인 중"):paused?tr("●  Paused","●  중계 일시정지"):on?(ready?tr("●  Sharing","●  공유 중"):tr("◌  Starting","◌  준비 중")):tr("○  Off","○  꺼짐"));
-        set(headline,checking?tr("Checking private Wi-Fi","전용 Wi-Fi 재확인 중"):paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):tr("Laptop web proxy","노트북 웹 프록시"));
         RelaySettings o=current();
+        set(headline,checking?tr("Checking private Wi-Fi","전용 Wi-Fi 재확인 중"):paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):
+                o.extended?tr("Laptop proxy","노트북 프록시"):tr("Laptop web proxy","노트북 웹 프록시"));
         set(wifiStatus,o.randomWifi?tr("Temporary credentials for this session","이번 공유에만 쓰는 임시 이름과 암호"):
                 tr("Saved name and password · reused next time","저장된 이름과 암호 · 다음 공유에도 유지"));
         boolean helper=ready?r.discoveryReady&&o.discovery:o.discovery;
@@ -339,6 +345,7 @@ public final class MainActivity extends RelayScreen {
         fingerprintBox.setVisibility(ready&&helper?View.VISIBLE:View.GONE);
         set(fingerprint,ready&&helper&&r.fingerprint!=null?r.fingerprint:"");
         String mode=o.randomWifi?tr("Temporary Wi-Fi","임시 Wi-Fi"):tr("Saved Wi-Fi","고정 Wi-Fi");
+        if(o.extended)mode+=tr(" · All TCP ports"," · 모든 TCP 포트");
         if(o.keepAwake)mode+=tr(" · Keep sharing when locked"," · 잠금 중 공유 유지");
         set(footer,mode+"\n"+(!korean?
                 (o.idleMinutes==0?"Approvals last until revoked or sharing ends. ":
@@ -417,6 +424,8 @@ public final class MainActivity extends RelayScreen {
                 boolean waiting=c.state==NetworkPolicy.PENDING;
                 LinearLayout card=block(waiting?pending:devices,surface,10);
                 if(waiting)text(card,tr("Match this IP on your laptop","노트북 화면의 IP와 비교하세요"),13,muted,false,0);
+                if(o.extended&&c.state!=NetworkPolicy.ALLOWED)
+                    text(card,tr("Approval allows all TCP ports.","승인하면 모든 TCP 포트를 허용합니다."),13,ink,true,4);
                 text(card,c.ip,waiting?21:17,ink,true,waiting?5:0);
                 if(!waiting)counters.put(c.ip,text(card,"",13,muted,false,4));
                 LinearLayout actions=row(card,false,9);
