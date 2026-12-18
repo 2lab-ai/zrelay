@@ -24,7 +24,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$tmp"/{classes,dex}
 src=app/src/main/java/ai/twolab/relay
-javac --release 8 -Xlint:-options -encoding UTF-8 -d "$tmp/classes" "$src"/{LocalProxy,RelayPage}.java bench/RelayBench.java
+javac --release 8 -Xlint:-options -encoding UTF-8 -d "$tmp/classes" "$src"/{ConnectDownloads,LocalProxy,RelayPage}.java bench/RelayBench.java
 # The harness is the only code pushed. All relay classes come from the installed APK.
 "$sdk/build-tools/35.0.0/d8" --min-api 30 --lib "$sdk/platforms/android-37.0/android.jar" \
     --output "$tmp/dex" "$tmp"/classes/ai/twolab/relay/RelayBench*.class

@@ -7,6 +7,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.AssetFileDescriptor;
+import android.content.res.AssetManager;
 import android.net.wifi.p2p.WifiP2pManager;
 import android.content.pm.ServiceInfo;
 import android.net.*;
@@ -445,6 +447,17 @@ public final class RelayService extends Service {
         }catch(SecurityException ex){finish(tr("Grant Nearby devices permission. On Android 11 or 12, enable precise location and location services.","주변 기기 권한을 허용하세요. Android 11·12에서는 위치 서비스도 켜야 합니다."));}
         catch(RuntimeException ex){finish(tr("Stop other hotspots or reset your custom Wi-Fi settings, then retry.","다른 핫스팟을 닫고 다시 시도하세요."));}
     }
+    private ConnectDownloads connectDownloads(){
+        AssetManager assets=getAssets();
+        return new ConnectDownloads(new ConnectDownloads.Source(){
+            @Override public long length(String asset)throws IOException{
+                try(AssetFileDescriptor fd=assets.openFd(asset)){return fd.getLength();}
+            }
+            @Override public InputStream open(String asset)throws IOException{
+                return assets.open(asset,AssetManager.ACCESS_STREAMING);
+            }
+        });
+    }
     private void locate(){
         final int token=generation();
         if(stopped.get())return;
@@ -465,7 +478,8 @@ public final class RelayService extends Service {
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
-                        options.splice && budget.unmetered() ? KernelRelay.available() : null);
+                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads());
+                if(options.discovery)listener.startWpad(80);
                 final LocalProxy server=listener;
                 ui.post(()->{
                     if(!health.current(token)){policy.close();server.close();return;}
@@ -511,6 +525,7 @@ public final class RelayService extends Service {
             });
         }catch(Exception ignored){ /* The explicit proxy and PAC still work. */ }
     }
+    boolean wpadListening(){return proxy!=null && proxy.wpadListening();}
     String routeLabel(){
         Network n=cm.getActiveNetwork();
         NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);

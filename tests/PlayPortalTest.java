@@ -11,6 +11,7 @@ public final class PlayPortalTest {
                 String html=web.html("192.168.49.102",state);
                 assert html.contains("http://192.168.49.1:8787/proxy.pac");
                 assert html.contains("<details open") && !html.contains("github.com");
+                assert !html.contains("/connect/") && !html.contains("id=\"connect\"");
                 assert html.contains(ko?"자동 프록시 구성 주소와 수동 설정":"PAC address and manual setup");
                 assert html.contains("id=\"webTest\"")==https;
                 assert web.csp().contains("connect-src 'self'") && web.csp().contains("frame-ancestors 'none'");

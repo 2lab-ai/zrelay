@@ -23,6 +23,7 @@ public final class LocalProxyTest {
     private static final AtomicLong up = new AtomicLong(), down = new AtomicLong();
     private static final AtomicInteger registrations = new AtomicInteger(), checks = new AtomicInteger();
     private static volatile boolean approved;
+    private static volatile boolean admitLocal = true;
     private static volatile boolean exhausted;
     private static volatile int remaining = -1;
 
@@ -102,6 +103,50 @@ public final class LocalProxyTest {
         status(port, request, 404);
         check(before == registrations.get() && allowed == checks.get() && dialed == dials.get(),
                 "Liveness probe changed client state or reached the upstream");
+    }
+
+    private static int testWpad(LocalProxy proxy) throws IOException {
+        int port = proxy.port(), before = registrations.get(), allowed = checks.get(), dialed = dials.get();
+        String pac = status(port, local(port, "/proxy.pac"), 200);
+        String alias = local(port, "/wpad.dat");
+        check(pac.equals(status(port, alias, 200)), "Configured port must serve the same PAC");
+        check(pac.contains("Content-Type: application/x-ns-proxy-autoconfig" + EOL)
+                && pac.contains("Cache-Control: no-store" + EOL), "Unexpected PAC headers");
+        status(port, alias.replace(LOCAL_IP, "wpad"), 400);
+        status(port, alias.replace("GET ", "POST "), 400);
+        check(!proxy.wpadListening(), "WPAD must be opt-in");
+        check(proxy.startWpad(port) == -1 && !proxy.wpadListening() && proxy.isListening(),
+                "A port conflict broke the proxy");
+        int wpad = proxy.startWpad(0);
+        check(wpad > 0 && proxy.wpadListening() && wpad == proxy.startWpad(0), "Expected a single WPAD listener");
+        String direct = local(wpad, "/wpad.dat");
+        String probe = direct.replace(LOCAL_IP + ":" + wpad, "wpad");
+        admitLocal = false;
+        try (Socket denied = request(wpad, probe)) { closed(denied); }
+        finally { admitLocal = true; }
+        exhausted = true;
+        try { check(pac.equals(status(wpad, probe, 200)), "Local WPAD used the forwarding budget"); }
+        finally { exhausted = false; }
+        for (String host : new String[]{"wpad", "WpAd.", "WPAD:" + wpad, LOCAL_IP, LOCAL_IP + ":" + wpad})
+            check(pac.equals(status(wpad, probe.replace("Host: wpad", "Host: " + host), 200)), "Wrong PAC");
+        String headers = pac.substring(0, pac.indexOf(EOL + EOL) + 4);
+        check(headers.equals(status(wpad, probe.replace("GET ", "HEAD "), 200)), "WPAD HEAD response");
+        for (String host : new String[]{"wpad.invalid", "wpad:" + port, "other.invalid", "127.0.0.2"})
+            status(wpad, probe.replace("Host: wpad", "Host: " + host), 400);
+        for (String path : new String[]{"/", "/diagnostics", "/status", "/proxy.pac", "/discover/probe",
+                "/wpad.dat?x", "http://wpad/wpad.dat", "//wpad/wpad.dat"})
+            status(wpad, local(wpad, path), 400);
+        status(wpad, probe.replace("GET ", "POST "), 400);
+        status(wpad, probe.replace(EOL + EOL, EOL + "Content-Length: 1" + EOL + EOL + "x"), 400);
+        status(wpad, "GET /wpad.dat HTTP/1.0" + EOL + EOL, 400);
+        approved = true;
+        try {
+            status(wpad, CONNECT, 400);
+            status(wpad, GET + EOL, 400);
+        } finally { approved = false; }
+        check(before == registrations.get() && allowed == checks.get() && dialed == dials.get(),
+                "WPAD must never register clients, trigger admission or dial upstream");
+        return wpad;
     }
 
     private static void testSetup(int port) throws IOException {
@@ -314,7 +359,7 @@ public final class LocalProxyTest {
     public static void main(String[] args) throws Exception {
         Inet4Address local = (Inet4Address)InetAddress.getByName(LOCAL_IP);
         LocalProxy.Gate gate = new LocalProxy.Gate() {
-            @Override public boolean local(String ip) { return LOCAL_IP.equals(ip); }
+            @Override public boolean local(String ip) { return admitLocal && LOCAL_IP.equals(ip); }
             @Override public LocalProxy.State status(String ip, boolean register) {
                 if (register) registrations.incrementAndGet();
                 return approved ? LocalProxy.State.APPROVED : LocalProxy.State.PENDING;
@@ -365,11 +410,13 @@ public final class LocalProxyTest {
                 }
             }
             approved = false;
-            Socket stalled;
+            Socket stalled, wpadStalled;
+            int wpad;
             try (LocalProxy proxy = new LocalProxy(local, 0, gate, dialer)) {
                 port = proxy.port();
                 String setup = "GET / HTTP/1.1\r\nHost: " + LOCAL_IP + ":" + port + "\r\n\r\n";
                 testDiscovery(proxy);
+                wpad = testWpad(proxy);
                 testSetup(port);
                 testBoundaries(port);
                 status(port, CONNECT, 403);
@@ -385,9 +432,15 @@ public final class LocalProxyTest {
                 status(port, GET.replace("test.invalid", "fail.invalid") + EOL, 502);
                 testTruncation(port, upstream);
                 stalled = request(port, "GET ");
+                wpadStalled = request(wpad, "GET ");
                 status(port, setup, 200);
             }
             try { closed(stalled); } finally { stalled.close(); }
+            try { closed(wpadStalled); } finally { wpadStalled.close(); }
+            try {
+                request(wpad, "").close();
+                throw new AssertionError("WPAD remained open after close()");
+            } catch (IOException expected) { }
             try {
                 request(port, "").close();
                 throw new AssertionError("Server remained open after close()");
@@ -421,6 +474,6 @@ public final class LocalProxyTest {
             capacity(local, gate, dialer, upstream, LocalProxy.MIN_SESSIONS);
             capacity(local, gate, dialer, upstream, 0);
         }
-        System.out.println("LocalProxyTest PASS: discovery, portal, PAC, languages, protocols, quota, approvals, HTTP, CONNECT, usage and shutdown");
+        System.out.println("LocalProxyTest PASS: discovery, portal, PAC, WPAD, languages, protocols, quota, approvals, HTTP, CONNECT, usage and shutdown");
     }
 }

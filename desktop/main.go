@@ -208,6 +208,9 @@ func run() error {
 		flag.Usage()
 		return errors.New(msg("Check the selected options.", "옵션 조합을 확인하세요."))
 	}
+	if (*system || *restore) && len(osDriver().slots()) == 0 {
+		return unsupportedSystem
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return err
@@ -305,14 +308,14 @@ func run() error {
 			}
 		}
 	} else {
-		fmt.Println(msg("Only the dedicated Chrome or Edge window will use the proxy. It closes when disconnected.", "Chrome 또는 Edge의 별도 창에만 프록시를 적용합니다. 연결 해제 시 해당 창이 닫힙니다."))
+		fmt.Println(msg("Only the separate browser window will use the proxy. It closes when disconnected.", "별도 브라우저 창에만 프록시를 적용합니다. 연결 해제 시 해당 창이 닫힙니다."))
 	}
 	fmt.Println(msg("Start Wi-Fi on the phone and connect this laptop. Stay connected even if it says “No internet”.", "휴대전화에서 Wi-Fi를 열고 노트북을 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요."))
 	if pin == "" {
 		fmt.Println(msg("To pair once, enter the 12-character code shown on the phone and press Enter.", "최초 연결을 위해 휴대전화에 표시된 12자리 연결 코드를 입력한 후 Enter를 누르세요."))
 	}
 	replies := make(chan observation, 16)
-	m := &monitor{links: networks}
+	m := &monitor{links: networks, wake: make(chan struct{}, 1)}
 	if unattended {
 		m.login = &cfg
 	} else if !*system {
@@ -381,6 +384,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 				lastTry = time.Time{}
 				failed = phone{}
+				m.rediscover()
 				fmt.Println(msg("Reconnecting…", "다시 연결합니다."))
 			default:
 				if pin != "" {
@@ -392,6 +396,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if entered == "" {
 					fmt.Println(msg("Check the code. It has 12 characters from 0–9 and A–F.", "숫자와 A~F로 구성된 12자리 코드를 확인하세요."))
 				} else {
+					m.rediscover()
 					fmt.Println(msg("Waiting for a reply from your phone…", "휴대전화 응답을 확인 중입니다."))
 				}
 			}
@@ -406,6 +411,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					}
 					lastTry = time.Time{}
 					failed = phone{}
+					m.rediscover()
 					continue
 				}
 			}
@@ -417,6 +423,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if err := stop(); err != nil {
 					return err
 				}
+				m.rediscover()
 				fmt.Println(msg("Disconnected. Proxy stopped. Reconnecting when the phone returns.", "연결이 끊겨 프록시 사용을 종료했습니다. 다시 연결되면 자동으로 시작합니다."))
 			}
 		case q := <-replies:

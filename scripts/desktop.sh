@@ -6,25 +6,25 @@ base="$PWD"
 mkdir -p out
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
+# Cross-compile from this checkout using the selected local standard library.
+export GOTOOLCHAIN=local GOWORK=off GOPROXY=off
+if ! go version | grep -q '^go version go'; then
+  echo 'A Go toolchain is required to build zRelay Connect.' >&2
+  exit 1
+fi
 bash scripts/test-discovery.sh
 cd desktop
 go test -count=1 ./...
 go vet ./...
-for target in darwin-arm64 darwin-amd64 windows-amd64; do
+cp "$(go env GOROOT)/LICENSE" "$work/GO-LICENSE.txt"
+for target in {darwin,windows,linux}-{amd64,arm64}; do
   platform="${target%-*}"
   arch="${target#*-}"
   alias="${target/darwin/macos}"
-  bin=zRelay-Connect
-  if [[ "$platform" == windows ]]; then bin+=.exe; fi
-  dir="$work/$alias"
-  mkdir -p "$dir"
+  if [[ "$platform" == windows ]]; then alias+=.exe; fi
   export GOOS="$platform" GOARCH="$arch" CGO_ENABLED=0
   go vet ./...
-  go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$dir/$bin" .
-  cp "$base/LICENSE" "$base/docs/CONNECT.md" "$dir"
-  cp "$(go env GOROOT)/LICENSE" "$dir/GO-LICENSE.txt"
-  archive="zRelay-Connect-$alias.zip"
-  (cd "$dir"; zip -X -q "$work/$archive" "$bin" LICENSE GO-LICENSE.txt CONNECT.md)
-  mv "$work/$archive" "$base/out/"
-  (cd "$base/out"; sha256sum "$archive" > "$archive.sha256"; sha256sum -c "$archive.sha256")
+  go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$work/$alias" .
 done
+cd "$base"
+python3 -B scripts/connect_assets.py package "$work"

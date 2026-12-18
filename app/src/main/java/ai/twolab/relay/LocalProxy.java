@@ -140,8 +140,13 @@ public final class LocalProxy implements Closeable {
     private final Dialer dialer;
     private final ServerSocket server;
     private final Thread listener;
+    private ServerSocket wpadServer;
+    private final Semaphore wpadSlots = new Semaphore(2);
     private final String localAuthority;
     private final RelayPage page;
+    private final ConnectDownloads downloads;
+    private final Semaphore downloadSlots = new Semaphore(4);
+    private final byte[] pac;
     private volatile DiscoveryResponder discovery;
     private final boolean http, https, korean;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
@@ -173,6 +178,11 @@ public final class LocalProxy implements Closeable {
 
     LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions, Kernel kernel) throws IOException {
+        this(bind, port, gate, dialer, http, https, korean, maxSessions, kernel, ConnectDownloads.NONE);
+    }
+
+    LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
+            boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads) throws IOException {
         if (maxSessions < MIN_SESSIONS || maxSessions > MAX_SESSIONS)
             throw new IllegalArgumentException("Invalid forwarding capacity");
         if (!http && !https) throw new IllegalArgumentException("Enable at least one protocol");
@@ -186,17 +196,19 @@ public final class LocalProxy implements Closeable {
         this.http = http;
         this.https = https;
         this.korean = korean;
+        this.downloads = downloads;
         forwards = new Semaphore(maxSessions);
         // Local setup and signed checks can run at full forwarding capacity. A closed
         // tunnel's upload worker may still be exiting when a new one takes its place.
         workers = pool("zRelay-client", maxSessions + HEADROOM);
         uploads = pool("zRelay-up", maxSessions + HEADROOM);
-        listener = thread(this::accept, "zRelay-listener");
         server = new ServerSocket();
+        listener = thread(() -> accept(server), "zRelay-listener");
         try {
             server.bind(new InetSocketAddress(bind, port), maxSessions + HEADROOM);
             localAuthority = bind.getHostAddress() + ":" + server.getLocalPort();
-            page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean);
+            page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean, downloads);
+            pac = page.pac().getBytes(StandardCharsets.UTF_8);
             timer.scheduleAtFixedRate(() -> {
                 long now = System.nanoTime();
                 // Local setup, PAC and status never acquire a remote socket.
@@ -229,12 +241,40 @@ public final class LocalProxy implements Closeable {
 
     public void setDiscoveryResponder(DiscoveryResponder responder) { discovery = responder; }
 
-    private void accept() {
+    // On the private Wi-Fi interface only. Android can reserve TCP 80 or deny
+    // the bind. In either case Connect and the explicit PAC URL stay available.
+    synchronized boolean wpadListening() {
+        return wpadServer != null && !wpadServer.isClosed();
+    }
+
+    synchronized int startWpad(int port) {
+        if (server.isClosed()) return -1;
+        if (wpadListening()) return wpadServer.getLocalPort();
+        if (!server.getInetAddress().isSiteLocalAddress() && !server.getInetAddress().isLoopbackAddress())
+            return -1;
         try {
-            while (!server.isClosed()) {
-                Session s = new Session(server.accept());
+            wpadServer = new ServerSocket(port, 4, server.getInetAddress());
+            ServerSocket source = wpadServer;
+            thread(() -> accept(source), "zRelay-WPAD").start();
+            return source.getLocalPort();
+        } catch (IOException | SecurityException unavailable) {
+            quietly(wpadServer);
+            return -1;
+        }
+    }
+
+    private void accept(ServerSocket source) {
+        int wpadPort = source == server ? 0 : source.getLocalPort();
+        try {
+            while (!source.isClosed()) {
+                Socket client = source.accept();
+                if (wpadPort != 0 && !wpadSlots.tryAcquire()) {
+                    quietly(client);
+                    continue;
+                }
+                Session s = new Session(client, wpadPort);
                 sessions.add(s);
-                if (server.isClosed()) s.close();
+                if (server.isClosed() || source.isClosed()) s.close();
                 else try {
                     workers.execute(s);
                 } catch (RejectedExecutionException busy) {
@@ -242,7 +282,8 @@ public final class LocalProxy implements Closeable {
                 }
             }
         } catch (IOException failed) {
-            if (!server.isClosed()) close();
+            if (source != server) quietly(source);
+            else if (!server.isClosed()) close();
         }
     }
 
@@ -254,7 +295,10 @@ public final class LocalProxy implements Closeable {
 
     @Override public void close() {
         discovery = null;
-        quietly(server);
+        synchronized (this) {
+            quietly(server);
+            quietly(wpadServer);
+        }
         // On some runtimes the listening descriptor survives until accept() unwinds.
         // Drain that race before returning the port to the next sharing session.
         if (Thread.currentThread() != listener) {
@@ -274,9 +318,10 @@ public final class LocalProxy implements Closeable {
 
     private final class Session implements Runnable, Closeable {
         final Socket client;
+        final int wpadPort;
         final String ip;
         volatile Socket remote;
-        volatile long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(HEADER_SECONDS);
+        volatile long deadline;
         boolean committed, replied;
         volatile boolean sent;
         Progress progress;
@@ -285,8 +330,10 @@ public final class LocalProxy implements Closeable {
         private Pipe upPipe, downPipe;
         private volatile boolean stopping;
 
-        Session(Socket client) {
+        Session(Socket client, int wpadPort) {
             this.client = client;
+            this.wpadPort = wpadPort;
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(wpadPort == 0 ? HEADER_SECONDS : 3);
             ip = client.getInetAddress().getHostAddress();
         }
 
@@ -295,6 +342,7 @@ public final class LocalProxy implements Closeable {
         @Override public synchronized void close() {
             if (!stopping) {
                 stopping = true;
+                if (wpadPort != 0) wpadSlots.release();
                 if (upPipe != null) upPipe.cancel();
                 if (downPipe != null) downPipe.cancel();
             }
@@ -309,7 +357,7 @@ public final class LocalProxy implements Closeable {
                 if (!gate.local(ip, client.getPort())) return;
                 client.setTcpNoDelay(true);
                 ClientStream in = new ClientStream(client.getInputStream());
-                Request req = parse(in.readHeader(), localAuthority);
+                Request req = parse(in.readHeader(), localAuthority, wpadPort);
                 // Admission may have paused while this peer was sending the header.
                 if (!gate.local(ip, client.getPort())) return;
                 if (req.localPath != null) {
@@ -531,8 +579,9 @@ public final class LocalProxy implements Closeable {
                 return;
             }
             switch (req.localPath) {
+                case "/wpad.dat":
                 case "/proxy.pac":
-                    send("200 OK", "application/x-ns-proxy-autoconfig", page.pac(), req.head);
+                    sendBytes("200 OK", "application/x-ns-proxy-autoconfig", pac, req.head);
                     break;
                 case "/diagnostics":
                     if (state(false) != State.APPROVED) {
@@ -549,7 +598,38 @@ public final class LocalProxy implements Closeable {
                     send("200 OK", "text/html; charset=utf-8", page.html(ip, state(!req.head)), req.head);
                     break;
                 default:
-                    send("404 Not Found", "text/plain; charset=utf-8", "zRelay", req.head);
+                    ConnectDownloads.File file = downloads.find(req.localPath);
+                    if (file == null) send("404 Not Found", "text/plain; charset=utf-8", "zRelay", req.head);
+                    else download(file, req.head);
+            }
+        }
+
+        private void download(ConnectDownloads.File file, boolean head) {
+            if (state(false) != State.APPROVED) {
+                send("403 Forbidden", "text/plain; charset=utf-8",
+                        korean ? "휴대전화에서 승인하세요." : "Approval required", head);
+                return;
+            }
+            // Reserve workers for setup and status. Local transfers never spend the web budget.
+            if (!downloadSlots.tryAcquire()) {
+                send("503 Service Unavailable", "text/plain; charset=utf-8", "zRelay", head);
+                return;
+            }
+            try (InputStream in = head ? null : file.open()) {
+                OutputStream out = headers("200 OK", file.type, file.size, file.name);
+                if (head) return;
+                byte[] buffer = new byte[(int)Math.min(BULK_BUFFER, file.size)];
+                for (long left = file.size; left > 0;) {
+                    int n = in.read(buffer, 0, (int)Math.min(buffer.length, left));
+                    if (n <= 0 || stopping || state(false) != State.APPROVED) return;
+                    out.write(buffer, 0, n);
+                    left -= n;
+                    deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(HEADER_SECONDS);
+                }
+            } catch (IOException unavailable) {
+                if (!committed) send("503 Service Unavailable", "text/plain; charset=utf-8", "zRelay", head);
+            } finally {
+                downloadSlots.release();
             }
         }
 
@@ -557,15 +637,22 @@ public final class LocalProxy implements Closeable {
             sendBytes(status, type, body.getBytes(StandardCharsets.UTF_8), head);
         }
 
+        private OutputStream headers(String status, String type, long length, String attachment) throws IOException {
+            committed = true;
+            OutputStream out = client.getOutputStream();
+            out.write(latin("HTTP/1.1 " + status + "\r\nConnection: close\r\nCache-Control: no-store\r\n"
+                    + "X-DNS-Prefetch-Control: off\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
+                    + "Referrer-Policy: no-referrer\r\nContent-Security-Policy: " + page.csp() + "\r\n"
+                    + (attachment == null ? "" : "Cross-Origin-Resource-Policy: same-origin\r\n"
+                            + "Content-Disposition: attachment; filename=\"" + attachment + "\"\r\n")
+                    + "Content-Type: " + type + "\r\nContent-Length: " + length + "\r\n\r\n"));
+            return out;
+        }
+
         private void sendBytes(String status, String type, byte[] content, boolean head) {
             if (committed || client.isClosed()) return;
-            committed = true;
             try {
-                OutputStream out = client.getOutputStream();
-                out.write(latin("HTTP/1.1 " + status + "\r\nConnection: close\r\nCache-Control: no-store\r\n"
-                        + "X-DNS-Prefetch-Control: off\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
-                        + "Referrer-Policy: no-referrer\r\nContent-Security-Policy: " + page.csp() + "\r\n"
-                        + "Content-Type: " + type + "\r\nContent-Length: " + content.length + "\r\n\r\n"));
+                OutputStream out = headers(status, type, content.length, null);
                 if (!head) out.write(content);
             } catch (IOException ignored) { }
         }
@@ -619,7 +706,7 @@ public final class LocalProxy implements Closeable {
         }
     }
 
-    private static Request parse(String head, String localAuthority) throws BadRequest {
+    private static Request parse(String head, String localAuthority, int wpadPort) throws BadRequest {
         String[] lines = LINES.split(head);
         if (lines.length == 0 || lines.length > 101) throw new BadRequest();
         for (String line : lines) if (line.indexOf('\r') >= 0 || line.indexOf('\n') >= 0) throw new BadRequest();
@@ -666,7 +753,18 @@ public final class LocalProxy implements Closeable {
             }
         }
         if (hostField == null && "HTTP/1.1".equals(line[2])) throw new BadRequest();
-        if (localAuthority.equals(hostField)) {
+        // The dedicated listener serves only the origin-form WPAD request.
+        // Never expose the portal, accept a suffix domain or forward traffic here.
+        if (wpadPort != 0) {
+            if (!"/wpad.dat".equals(line[1]) || hostField == null) throw new BadRequest();
+            String suffix = ":" + wpadPort;
+            String host = hostField.endsWith(suffix)
+                    ? hostField.substring(0, hostField.length() - suffix.length()) : hostField;
+            if (!"wpad".equalsIgnoreCase(host) && !"wpad.".equalsIgnoreCase(host)
+                    && !localAuthority.substring(0, localAuthority.indexOf(':')).equals(host))
+                throw new BadRequest();
+        }
+        if (wpadPort != 0 || localAuthority.equals(hostField)) {
             req.head = "HEAD".equals(line[0]);
             if ((!req.head && !"GET".equals(line[0])) || req.length != 0) throw new BadRequest();
             String target = line[1], base = "http://" + localAuthority;

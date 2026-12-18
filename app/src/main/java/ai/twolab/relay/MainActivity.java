@@ -326,7 +326,7 @@ public final class MainActivity extends RelayScreen {
                 "최근 앱에서 닫아도 공유는 계속됩니다. 끄려면 ‘공유 종료’를 누르세요. "+
                 (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
                 "공유가 허용된 회선에서만 사용하세요. 데이터 요금과 공유 한도가 적용될 수 있어요."));
-        set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Auto setup unavailable","자동 연결을 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
+        set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Connect unavailable","Connect를 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
         String steps;
         if(!korean){
             steps=ready?"1   Join the Wi-Fi shown above. Stay connected even if it says “No internet.”":
@@ -354,6 +354,13 @@ public final class MainActivity extends RelayScreen {
                 steps+="\n\n2   브라우저에서 "+(ready?"위 접속 주소를":"Wi-Fi를 연 뒤 표시되는 주소를")+" 열고 휴대전화에서 승인하세요.";
                 steps+="\n\n3   "+protocols(o)+" 프록시 서버에 "+(ready?r.address:"앱에 표시된 IP")+", 포트에 "+o.port+" 값을 입력하세요.";
             }
+        }
+        if(ready && o.discovery){
+            steps+="\n\n"+(r.wpadListening()
+                    ?tr("WPAD file available on port 80. Your network must point the laptop to this phone.",
+                        "80번 포트에서 WPAD 파일을 제공합니다. 네트워크에서 이 휴대전화를 검색할 수 있도록 설정해야 합니다.")
+                    :tr("WPAD port 80 unavailable. You can enter the PAC URL from the setup page.",
+                        "WPAD용 80번 포트를 사용할 수 없어요. 연결 안내 페이지의 PAC 주소를 입력할 수 있습니다."));
         }
         set(guide,steps);
         if(!ready){

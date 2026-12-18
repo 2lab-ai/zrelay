@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only standard Android SDK tools and the JDK. Build and signing can run as separate CI steps.
+# Direct APK with offline Connect downloads. Build and signing can run as separate CI steps.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -29,8 +29,8 @@ if [[ "$mode" != sign ]]; then
     src="$app/java/ai/twolab/relay"
     mkdir -p "$work"/{tests,classes,generated,dex}
     javac -encoding UTF-8 --release 8 -d "$work/tests" \
-      "$src"/{SharingNotice,LocalProxy,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,LocalProxyTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
-    for test in SharingNoticeTest PlayPortalTest LocalProxyTest KernelPathTest RelayComparisonTest MultiDeviceTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
+      "$src"/{SharingNotice,ConnectDownloads,LocalProxy,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,ConnectDownloadsTest,LocalProxyTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
+    for test in SharingNoticeTest PlayPortalTest ConnectDownloadsTest LocalProxyTest KernelPathTest RelayComparisonTest MultiDeviceTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
       java -ea -cp "$work/tests" "ai.twolab.relay.$test"
     done
 
@@ -40,6 +40,7 @@ if [[ "$mode" != sign ]]; then
       "$src"/{DirectGroup,LinkGuard}.java tests/direct/*.java
     java -ea -cp "$work/direct-test" ai.twolab.relay.DirectLab
     bash scripts/test-https.sh
+    bash scripts/desktop.sh
 
     version=()
     if [[ -n ${VERSION_CODE:-} ]]; then
@@ -68,7 +69,9 @@ if [[ "$mode" != sign ]]; then
     bash scripts/native.sh "$work"
     zip -q -j "$work/package.apk" "$work"/dex/*.dex
     (cd "$work" && zip -0 -q package.apk lib/*/libzrelay.so)
+    python3 -B scripts/connect_assets.py embed "$work/package.apk"
     "$tools/zipalign" -f -P 16 4 "$work/package.apk" out/unsigned.apk
+    python3 -B scripts/connect_assets.py verify out/unsigned.apk
   )
 fi
 if [[ "$mode" == assemble ]]; then exit 0; fi

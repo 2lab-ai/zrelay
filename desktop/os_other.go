@@ -2,16 +2,8 @@
 
 package main
 
-import (
-	"net"
-	"os"
-)
-
-func browserPaths() []string            { return nil }
-func closeBrowserProcess(p *os.Process) { _ = p.Kill() }
-func openPage(url string) error         { return unsupportedSystem }
-func gatewayCandidates() []net.IP       { return nil }
-func osDriver() proxyDriver             { return noSystem{} }
+func openPage(url string) error { return unsupportedSystem }
+func osDriver() proxyDriver     { return noSystem{} }
 
 type noSystem struct{}
 

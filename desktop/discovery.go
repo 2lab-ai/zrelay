@@ -127,6 +127,14 @@ func networks() linkTable {
 	return all
 }
 
+// Gateways are scoped to the adapter that supplied them. Two active adapters
+// can share the same private subnet without sharing their DHCP server.
+type gatewayTable map[int][]net.IP
+
+func (g gatewayTable) targets(link linkID, all linkTable) []net.IP {
+	return destinations(all[link], g[link.index], nil)[1:]
+}
+
 // Never search a subnet. A manual address disables broadcast and gateway lookup.
 func destinations(n *net.IPNet, gateways []net.IP, host net.IP) []net.IP {
 	if host != nil {
@@ -154,7 +162,7 @@ func destinations(n *net.IPNet, gateways []net.IP, host net.IP) []net.IP {
 }
 
 func probe(ctx context.Context, link linkID, targets []net.IP, own linkTable, replies chan<- observation) {
-	if len(targets) == 0 {
+	if len(targets) == 0 || ctx.Err() != nil {
 		return
 	}
 	local := own[link]
@@ -163,6 +171,16 @@ func probe(ctx context.Context, link linkID, targets []net.IP, own linkTable, re
 		return
 	}
 	defer conn.Close()
+	// A new pairing attempt can interrupt a pending read on any adapter.
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		select {
+		case <-ctx.Done():
+			conn.Close()
+		case <-finished:
+		}
+	}()
 	const timeout = 1250 * time.Millisecond
 	started := time.Now()
 	if err = conn.SetDeadline(started.Add(timeout)); err != nil {
@@ -170,6 +188,9 @@ func probe(ctx context.Context, link linkID, targets []net.IP, own linkTable, re
 	}
 	outstanding := map[string]net.IP{}
 	for _, dest := range targets {
+		if own.owns(dest) {
+			continue
+		}
 		nonce, err := challengeNonce()
 		if err != nil {
 			return
@@ -181,7 +202,7 @@ func probe(ctx context.Context, link linkID, targets []net.IP, own linkTable, re
 	var buffer [513]byte
 	for i := 0; i < 16 && len(outstanding) > 0 && ctx.Err() == nil; i++ {
 		count, src, err := conn.ReadFromUDP(buffer[:])
-		if err != nil || elapsed(time.Now(), started, timeout) {
+		if err != nil || ctx.Err() != nil || elapsed(time.Now(), started, timeout) {
 			return
 		}
 		if count < 37 || count == len(buffer) {
@@ -192,14 +213,7 @@ func probe(ctx context.Context, link linkID, targets []net.IP, own linkTable, re
 		if !ok || (!dest.Equal(broadcast(local)) && !dest.Equal(src.IP)) {
 			continue
 		}
-		self := false
-		for _, n := range own {
-			if n.IP.Equal(src.IP) {
-				self = true
-				break
-			}
-		}
-		if self {
+		if own.owns(src.IP) {
 			continue
 		}
 		if p, valid := parseReply(string(buffer[:count]), src, local, nonce); valid {
@@ -214,6 +228,14 @@ func probe(ctx context.Context, link linkID, targets []net.IP, own linkTable, re
 	}
 }
 
+// Coalesce commands without blocking the watcher on network I/O.
+func (m *monitor) rediscover() {
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
 // When paired, prefer direct probes on the original local link. Otherwise
 // broadcast immediately while OS-specific DHCP lookup runs in parallel.
 func (m *monitor) discover(ctx context.Context, host net.IP, replies chan<- observation) {
@@ -221,6 +243,7 @@ func (m *monitor) discover(ctx context.Context, host net.IP, replies chan<- obse
 	defer tick.Stop()
 	for ctx.Err() == nil {
 		all := m.links()
+		round, cancel := context.WithCancel(ctx)
 		var group sync.WaitGroup
 		start := func(link linkID, targets []net.IP) {
 			if len(targets) == 0 {
@@ -229,7 +252,7 @@ func (m *monitor) discover(ctx context.Context, host net.IP, replies chan<- obse
 			group.Add(1)
 			go func() {
 				defer group.Done()
-				probe(ctx, link, targets, all, replies)
+				probe(round, link, targets, all, replies)
 			}()
 		}
 		paired := m.paired(all, host)
@@ -242,7 +265,7 @@ func (m *monitor) discover(ctx context.Context, host net.IP, replies chan<- obse
 			}
 			if paired.needsProof(time.Now()) {
 				group.Add(1)
-				go func() { defer group.Done(); m.prove(ctx, *paired, replies) }()
+				go func() { defer group.Done(); m.prove(round, *paired, replies) }()
 			}
 		} else {
 			for link, n := range all {
@@ -250,19 +273,22 @@ func (m *monitor) discover(ctx context.Context, host net.IP, replies chan<- obse
 			}
 		}
 		if paired == nil && host == nil && len(all) > 0 {
-			gateways := gatewayCandidates()
-			if ctx.Err() != nil {
-				return
-			}
-			for link, n := range all {
-				start(link, destinations(n, gateways, nil)[1:])
-			}
+			group.Add(1)
+			go func() {
+				defer group.Done()
+				gateways := gatewayCandidates(round)
+				for link := range all {
+					start(link, gateways.targets(link, all))
+				}
+			}()
 		}
-		group.Wait()
 		select {
 		case <-ctx.Done():
-			return
 		case <-tick.C:
+		case <-m.wake:
+			tick.Reset(3 * time.Second)
 		}
+		cancel()
+		group.Wait()
 	}
 }

@@ -161,6 +161,11 @@ def module(work):
     (work / "bundle-config.json").write_text(json.dumps(CONFIG), encoding="utf-8")
 
 
+def verify_assets(entries):
+    assets = {n for n in entries if "assets" in n.split("/")[:-1] and not n.endswith("/")}
+    require(assets == {"base/assets/" + a for a in ASSETS}, "unexpected assets in Play bundle")
+
+
 def verify(path, xml, config, profile="release"):
     manifest(xml, profile)
     native = json.loads(config.read_text(encoding="utf-8"))["optimizations"]["uncompressNativeLibraries"]
@@ -170,6 +175,7 @@ def verify(path, xml, config, profile="release"):
         entries = set(bundle.namelist())
         require(len(entries) == len(bundle.namelist()) and bundle.testzip() is None,
                 "duplicate bundle entries or bad ZIP CRC")
+        verify_assets(entries)
         for name in ["BundleConfig.pb", "base/manifest/AndroidManifest.xml", "base/resources.pb",
                      "base/dex/classes.dex"] + ["base/assets/" + a for a in ASSETS]:
             require(bundle.getinfo(name).file_size, "empty bundle entry " + name)
