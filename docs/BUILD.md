@@ -30,7 +30,7 @@ The kernel path is enabled by default for eligible transfers. Compare both modes
 
 ## Automation
 
-GitHub Actions builds on pushes, pull requests and manual runs. Download zRelay-APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request such as a version tag. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. The release job compares asset digests with the local files.
+GitHub Actions builds on pushes, pull requests and manual runs. Download the unsigned APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request such as a version tag. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. Only an explicit push of a version tag can sign an APK and create a GitHub release. The release job compares asset digests with the local files.
 
 ## Signing
 
@@ -48,7 +48,7 @@ The Android APK signing step checks the pinned RSA-3072 certificate fingerprint,
 
 The repository secret `ZRELAY_ANDROID_SIGNING_IDENTITY` contains Base64 PKCS#8 DER and Base64 X.509 DER separated by one period. Only the signing step receives this input. Decoded files are temporary, and only the certificate fingerprint is pinned in source. Protect workflows, signing scripts, tags and write access. Keep private signing material in approved secret storage. The public certificate fingerprint cannot recover a lost key.
 
-Pull requests and local builds without an identity use a disposable signature and produce `zRelay-test.apk`. Local developers can provide a keystore through `ZRELAY_KEYSTORE_B64`, `ZRELAY_STORE_PASSWORD`, `ZRELAY_KEY_ALIAS` and optionally `ZRELAY_KEY_PASSWORD`. Desktop builds lack Apple notarization and a Windows publisher signature.
+Pull requests build an unsigned APK without access to the signing step. Local builds without an identity use a disposable signature and produce `zRelay-test.apk`. Local developers can provide a keystore through `ZRELAY_KEYSTORE_B64`, `ZRELAY_STORE_PASSWORD`, `ZRELAY_KEY_ALIAS` and optionally `ZRELAY_KEY_PASSWORD`. Desktop builds lack Apple notarization and a Windows publisher signature.
 
 Checksums verify download integrity against a trusted release. To verify a single archive on macOS, use `shasum -a 256 -c <archive>.sha256`. On Windows compare `Get-FileHash <archive> -Algorithm SHA256` with the published checksum.
 

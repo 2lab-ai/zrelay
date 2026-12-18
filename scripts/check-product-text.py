@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = {".prd/relay/ssot.md", ".prd/relay/loop.done.md"}
 SKIP_DIRS = {".git", ".gradle", ".idea", ".worktrees", "__pycache__", "build", "out", "vendor"}
 TEXT = {".md", ".txt", ".svg", ".xml", ".html", ".java", ".kt", ".go", ".cpp", ".h",
         ".c", ".s", ".py", ".sh", ".js", ".yml", ".yaml", ".properties", ".json", ".toml"}
@@ -22,7 +21,7 @@ def check(root):
     checked = 0
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root)
-        if set(rel.parts).intersection(SKIP_DIRS) or rel.as_posix() in ARCHIVE:
+        if set(rel.parts).intersection(SKIP_DIRS):
             continue
         if path.is_symlink() or not path.is_file() or path.suffix.lower() not in TEXT:
             continue

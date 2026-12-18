@@ -31,7 +31,7 @@ draft="Privacy\nDeveloper · [TODO_DEVELOPER_NAME]\nContact · [TODO_PRIVACY_EMA
 policy(draft, "sample", "qa")
 rejects(policy, draft, "sample", "release")
 complete=draft.replace(b"[TODO_DEVELOPER_NAME]", b"Test").replace(b"[TODO_PRIVACY_EMAIL]", b"qa@example.test")
-policy(complete, "sample", "release")
+assert policy(complete, "sample", "release") != policy(complete.replace(b"Test", b"Other"), "sample", "release")
 rejects(policy, complete.replace(b"Test", b""), "sample", "release")
 rejects(policy, complete.replace(b"qa@example.test", b"bad address"), "sample", "release")
 print("Play profiles PASS: QA/release isolation, SDK, permission inventory, location flag, FGS type, contact checks")

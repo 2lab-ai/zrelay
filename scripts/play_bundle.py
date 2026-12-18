@@ -79,10 +79,10 @@ def policy(data, name, profile="release"):
     publisher, email = [s.split("·", 1)[1].strip() for s in rows[1:3]]
     require(publisher and email, name + " needs publisher and privacy contact")
     if profile == "qa" and email == "[TODO_PRIVACY_EMAIL]":
-        return email
+        return (publisher, email)
     require("[TODO" not in text.upper() or profile == "qa", name + " needs publisher and privacy contact")
     require(re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email), name + " needs a privacy contact email")
-    return email
+    return (publisher, email)
 
 
 def source(profile="release"):
@@ -104,7 +104,7 @@ def source(profile="release"):
             problems.append(str(e))
     if problems:
         raise ValueError("\nBLOCKED ".join(problems))
-    require(len(contacts) == 1, "privacy emails do not match")
+    require(len(contacts) == 1, "privacy publisher or email does not match")
     print("Source metadata and required assets OK for " + profile)
 
 
@@ -170,7 +170,7 @@ def verify(path, xml, config, profile="release"):
             require(bundle.getinfo(name).file_size, "empty bundle entry " + name)
         contacts = {policy(bundle.read("base/assets/" + name), name, profile)
                     for name in ("privacy-en.txt", "privacy-ko.txt")}
-        require(len(contacts) == 1, "privacy emails do not match")
+        require(len(contacts) == 1, "privacy publisher or email does not match")
         require({n for n in entries if n.endswith(".so")} == {"base/" + n for n in LIBS},
                 "unexpected native library inventory")
         for name, abi in LIBS.items():

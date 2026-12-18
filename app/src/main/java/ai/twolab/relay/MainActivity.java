@@ -219,7 +219,7 @@ public final class MainActivity extends RelayScreen {
         if(r!=null){r.finish("");render();return;}
         if(requesting)return;
         RelaySettings options=RelaySettings.load(this);
-        if(!options.noticeAccepted(this)){
+        if(SharingNotice.required(options.noticeAccepted(this),hasWifiPermission())){
             showNotice(options);
             return;
         }
@@ -236,9 +236,15 @@ public final class MainActivity extends RelayScreen {
                     requestAccess();
                 }).show();
     }
+    private String wifiPermission(){
+        return Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION;
+    }
+    private boolean hasWifiPermission(){
+        return checkSelfPermission(wifiPermission())==PackageManager.PERMISSION_GRANTED;
+    }
     private void requestAccess(){
-        String required=Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION;
-        if(checkSelfPermission(required)!=PackageManager.PERMISSION_GRANTED){
+        if(!hasWifiPermission()){
+            String required=wifiPermission();
             requesting=true;
             if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{required,Manifest.permission.POST_NOTIFICATIONS},8);
             else requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,required},8);
@@ -256,8 +262,7 @@ public final class MainActivity extends RelayScreen {
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] grants){
         super.onRequestPermissionsResult(code,names,grants);requesting=false;
         if(code!=8)return;
-        String required=Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION;
-        if(checkSelfPermission(required)==PackageManager.PERMISSION_GRANTED)launch();
+        if(hasWifiPermission())launch();
         else{RelayService.lastError=Build.VERSION.SDK_INT>=33?tr("Allow the Nearby devices permission to start Wi-Fi.","Wi-Fi를 열려면 주변 기기 권한을 허용하세요."):tr("On Android 11 and 12, allow precise location permission and turn on location services.","Android 11·12에서 Wi-Fi를 열려면 정확한 위치 권한과 위치 서비스가 필요합니다.");render();}
     }
     @Override protected void onResume(){
@@ -315,12 +320,12 @@ public final class MainActivity extends RelayScreen {
                         "Approval expires after "+o.idleMinutes+" min of inactivity. ")+
                 "Swiping this app away keeps sharing on. Use Stop sharing to end it. "+
                 (o.stopMinutes==0?"":"Sharing stops after "+o.stopMinutes+" min. ")+
-                "Carrier limits may apply.":
+                "Use only where sharing is allowed. Data charges and carrier limits may apply.":
                 (o.idleMinutes==0?"차단하거나 공유를 종료할 때까지 IP 승인을 유지합니다. ":
                         o.idleMinutes+"분간 통신이 없으면 IP 승인이 만료됩니다. ")+
                 "최근 앱에서 닫아도 공유는 계속됩니다. 끄려면 ‘공유 종료’를 누르세요. "+
                 (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
-                "통신사 공유 한도가 적용될 수 있어요."));
+                "공유가 허용된 회선에서만 사용하세요. 데이터 요금과 공유 한도가 적용될 수 있어요."));
         set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Auto setup unavailable","자동 연결을 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
         String steps;
         if(!korean){

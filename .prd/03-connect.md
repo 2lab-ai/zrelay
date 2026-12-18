@@ -14,7 +14,7 @@ A laptop can use the local setup page and configure the PAC URL or the HTTPS pro
 | T11 · Client isolation | Approve more than twelve addresses on a test subnet. Verify independent revocation, optional idle expiry and overload protection. |
 | T12 · Screen lock | Keep the foreground service active while sharing. Bound the partial wake lock and release it at shutdown. Offer a link to system battery settings. |
 | T13 · Wi-Fi identity | Reuse the saved Wi-Fi Direct name and encrypted password until the owner changes them. Report unreadable credentials. Use a temporary hotspot only on request and preserve the saved profile. |
-| T14 · Access | Keep repository assets private. Runtime sharing must work without a GitHub account. |
+| T14 · Access | Runtime sharing must work without a GitHub account. |
 | T15 · Session checks | After six seconds without signed UDP replies, try a signed HTTP challenge for the same paired session and local link. HTTP challenges cannot pair a phone or start a session. |
 
 ## Disconnection

@@ -3,6 +3,10 @@ import java.util.HashSet;
 
 public final class SharingNoticeTest {
     public static void main(String[] args) {
+        assert SharingNotice.required(false,false);
+        assert SharingNotice.required(false,true);
+        assert SharingNotice.required(true,false);
+        assert !SharingNotice.required(true,true);
         HashSet<Integer> versions=new HashSet<>();
         for(int mask=0;mask<4;mask++){
             boolean discovery=(mask&1)!=0, http=(mask&2)!=0;
@@ -15,6 +19,8 @@ public final class SharingNoticeTest {
                 assert body.contains(ko?"일반 HTTP":"Plain HTTP")==http;
                 assert body.contains(ko?"공개 키":"public key")==discovery;
                 assert body.contains(ko?"공유 종료":"Stop sharing") && body.contains("DNS");
+                assert body.contains(ko?"로컬 IP":"local IP");
+                assert body.contains(ko?"10건":"10 service events");
                 assert body.contains(ko?"백그라운드":"background");
             }
         }

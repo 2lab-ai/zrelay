@@ -3,7 +3,7 @@ name: Build Android APK
 on:
   push:
     branches-ignore: ['play/verify-aab-*']
-    tags: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -65,21 +65,30 @@ jobs:
           export VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export VERSION_NAME="${GITHUB_REF_NAME#v}"
-          elif [[ "$GITHUB_REF" == refs/heads/main && "$(git log -1 --format=%s)" =~ ^Preview[[:space:]]v([0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+)$ ]]; then
-            export VERSION_NAME="${BASH_REMATCH[1]}"
           fi
           bash scripts/build.sh assemble
-      - name: Sign and verify
-        env:
-          ZRELAY_REQUIRE_SIGNING: ${{ github.repository == '2lab-ai/zrelay' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-          ZRELAY_ANDROID_SIGNING_IDENTITY: ${{ github.repository == '2lab-ai/zrelay' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.ZRELAY_ANDROID_SIGNING_IDENTITY || '' }}
+      - name: Check unsigned package
         run: |
-          bash scripts/build.sh sign
-          if [[ -f out/zRelay-test.apk ]]; then
-            echo 'Test build only. Signed with a temporary key.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-          cat out/zRelay*.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
+          test -s out/unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 out/unsigned.apk
+          (cd out && sha256sum unsigned.apk > unsigned.apk.sha256)
+      - name: Sign a version tag
+        if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.pull_request.head.repo.full_name
+        env:
+          ZRELAY_REQUIRE_SIGNING: 'true'
+          ZRELAY_ANDROID_SIGNING_IDENTITY: ${{ secrets.ZRELAY_ANDROID_SIGNING_IDENTITY }}
+        run: bash scripts/build.sh sign
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/v') || github.repository != '2lab-ai/zrelay'
+        with:
+          name: zRelay-unsigned-APK
+          path: |
+            out/unsigned.apk
+            out/unsigned.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         with:
           name: zRelay-APK
           path: |
@@ -105,7 +114,7 @@ jobs:
           retention-days: 14
 
   release:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Preview v')))
+    if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [build, native]
     permissions:
       contents: write
@@ -122,22 +131,13 @@ jobs:
       - name: Verify and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           test -f zRelay.apk && test ! -e zRelay-test.apk || exit 1
           sha256sum --check zRelay*.sha256
           test "$(find . -maxdepth 1 -name 'zRelay-Connect-*.zip' | wc -l)" = 3
-          args=()
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            tag=$GITHUB_REF_NAME
-            args+=(--verify-tag)
-          else
-            subject="${HEAD_MESSAGE%%$'\n'*}"
-            [[ "$subject" =~ ^Preview[[:space:]](v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+)$ ]] || exit 1
-            tag="${BASH_REMATCH[1]}"
-            args+=(--target "$GITHUB_SHA")
-          fi
-          if [[ "$tag" == *-* || -f zRelay-test.apk ]]; then args+=(--prerelease); fi
+          tag=$GITHUB_REF_NAME
+          args=(--verify-tag)
+          if [[ "$tag" == *-* ]]; then args+=(--prerelease); fi
           cat > release.md <<'NOTES'
           **Android 11+ · macOS Apple silicon / Intel · Windows x64**
 
