@@ -523,7 +523,9 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if _, ok := err.(registrationError); !ok {
 					// Do not repeat system prompts or relaunch a failing browser.
 					failed = q.phone
-					if m.full { return err }
+					if m.full {
+						return err
+					}
 					if m.login != nil {
 						fmt.Println(msg("Browser unavailable. Retrying in a minute.", "브라우저를 열지 못했습니다. 1분 뒤 다시 시도합니다."), err)
 					} else {

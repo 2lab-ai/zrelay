@@ -107,7 +107,7 @@ If Android drops the group or its control channel, the running service can reope
 - **Settings → Screen lock → Keep sharing when locked** is on by default and uses extra battery. If traffic stops, open **Battery settings** and allow unrestricted use for zRelay if available. Android may still limit background activity.
 - Closing the app from Recents keeps sharing active. If Android terminates it, recovery on the same boot requires saved Wi-Fi, unchanged settings, screen-off sharing enabled, no data limit and no stop timer. Approve each IP again after recovery. **Stop sharing** in the app or notification ends the session.
 - Under **Devices and timers**, set **Idle timeout** to 0 to keep approvals for the session. Revoke unused addresses because IPs can be reassigned. Check the stop timer and data limit separately. The data limit counts relayed uploads and downloads across all devices. Your carrier’s figures may differ.
-- Under **Proxy**, the default is 128 concurrent TCP connections across devices, adjustable from 16 to 192. One browser can use many connections. Retry a 503 after other transfers finish. Idle TCP tunnels close after 180 seconds independently of approval.
+- Under **Proxy**, the default is 128 concurrent TCP connections across devices, adjustable from 16 to 192. One browser can use many connections. Retry a 503 after other transfers finish. Idle connections on web ports close after 180 seconds. Other TCP ports, including SSH on port 22, allow two hours of inactivity. Approval expiry can end a connection sooner.
 - Connect tries signed HTTP checks after six seconds without UDP replies. On an unchanged link it waits up to 90 seconds after the last verified reply in browser mode or about 12 seconds in system mode. Losing the adapter or address can end the session sooner.
 
 **Save before disconnecting.** Press `q` then Enter to quit a manual session. Exiting or disconnecting closes the dedicated window and removes its temporary profile.
@@ -238,7 +238,7 @@ Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 
 - **화면 잠금 → 잠금 상태에서 공유 유지**는 기본으로 켜져 있고 배터리를 더 씁니다. 끊긴다면 **배터리 설정 열기**에서 zRelay를 찾아 제한 없는 사용을 허용하세요. Android 절전 정책에 따라 통신이 제한될 수 있습니다.
 - 최근 앱에서 닫아도 공유는 계속됩니다. 안드로이드가 앱을 종료해도 재부팅 전에는 복구될 수 있습니다. 저장된 Wi-Fi, 변경 없는 설정, 잠금 중 공유 유지가 필요하며 데이터 한도와 자동 종료는 꺼져 있어야 합니다. 복구 후 IP를 다시 승인하세요. 앱이나 알림의 **공유 종료**는 공유를 완전히 끝냅니다.
 - **기기와 시간 → 미사용 시 승인 만료**를 0으로 두면 공유 중 승인이 유지됩니다. IP가 재할당될 수 있으니 쓰지 않는 주소는 차단하세요. 자동 종료와 데이터 한도는 별개입니다. 데이터 한도는 모든 기기의 송수신량 합계로 계산해 통신사 집계와 다를 수 있습니다.
-- **프록시 → 동시 TCP 연결**은 모든 기기가 함께 쓰며 기본 128개, 조정 범위는 16~192개입니다. 한 브라우저도 여러 연결을 씁니다. 503이 뜨면 다른 전송이 끝난 뒤 재시도하세요. 180초간 쓰지 않은 터널은 승인 상태와 별도로 닫힙니다.
+- **프록시 → 동시 TCP 연결**은 모든 기기가 함께 쓰며 기본 128개, 조정 범위는 16~192개입니다. 한 브라우저도 여러 연결을 씁니다. 503이 뜨면 다른 전송이 끝난 뒤 재시도하세요. 웹 포트는 180초, SSH 22번을 포함한 나머지 TCP 포트는 2시간 동안 전송이 없으면 연결을 닫습니다. 기기 승인 만료 시간이 더 짧으면 그때 종료됩니다.
 - UDP 응답이 6초간 없으면 Connect가 서명된 HTTP 응답을 확인합니다. 어댑터와 IP가 유지되면 마지막 확인 후 전용 창은 최대 90초, 시스템 프록시 모드는 약 12초 기다립니다. 어댑터나 IP가 바뀌면 더 일찍 종료될 수 있습니다.
 
 **연결을 끊기 전에 저장하세요.** 수동 실행 중 `q`와 Enter로 종료합니다. 종료하거나 연결이 끊기면 전용 창이 닫히고 임시 프로필이 삭제됩니다.

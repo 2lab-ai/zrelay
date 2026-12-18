@@ -1,10 +1,10 @@
 # Build and release
 
-For an Android App Bundle, follow the [Google Play build guide](PLAY-BUILD.md). For a standalone APK or the optional zRelay Connect desktop helper, use the instructions below. The Android app uses Java and an NDK library for bulk transfers. Connect uses the Go standard library.
+For an Android App Bundle, follow the [Google Play build guide](PLAY-BUILD.md). For a standalone APK or the optional zRelay Connect desktop helper, use the instructions below. The Android app uses Java and an NDK library for bulk transfers. Connect uses Go, a user-space TCP/IP stack and a TUN adapter.
 
 ## Requirements
 
-On Linux x86-64 use JDK 21, Android command-line tools, Go 1.22+, Python 3.9+, Bash, zip, OpenSSL 3, curl and GNU coreutils. Set `JAVA_HOME` and `ANDROID_HOME`. Put Go and the JDK tools on your path. CI selects Go 1.27.5. Use an SDK manager that understands platform 37.0.
+On Linux x86-64 use JDK 21, Android command-line tools, Go 1.23.1+, Python 3.9+, Bash, zip, OpenSSL 3, curl and GNU coreutils. Set `JAVA_HOME` and `ANDROID_HOME`. Put Go and the JDK tools on your path. CI selects Go 1.27.5. Use an SDK manager that understands platform 37.0.
 
 ```bash
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;35.0.0' 'ndk;28.2.13676358'
@@ -16,7 +16,7 @@ The app runs on Android 11 and up (min SDK 30), targets SDK 36 and compiles with
 
 ## Offline Connect downloads
 
-The desktop script checks Java-to-Go discovery, runs the Go tests and vets each target. It writes six ZIPs and their SHA-256 files to `out/`. Each ZIP contains a native executable, the project and Go licenses, and the English and Korean setup guides.
+The desktop script downloads modules pinned by go.mod and go.sum and verifies the cache, then disables module downloads. It tests Java-to-Go discovery, TCP, UDP and echo, runs the Go tests and host vet checks and compiles all targets. It writes six ZIPs and their SHA-256 files to `out/`. Each ZIP contains a native executable, the project and Go licenses, and the English and Korean setup guides.
 
 | OS | Filename suffixes | Executable |
 |---|---|---|

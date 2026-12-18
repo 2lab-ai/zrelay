@@ -24,7 +24,13 @@ Both directions of a CONNECT tunnel and unbounded HTTP responses qualify. Fixed-
 
 The default limit is 128 simultaneous forwards across approved devices, adjustable from 16 to 192. One browser can open many connections. Eight extra workers leave room for setup and status requests. When the slots are full a forward receives HTTP 503 if a worker is free. If all workers are busy, the proxy closes the incoming socket.
 
-Each direction starts with an 8 KiB buffer. Up to 64 directions can hold 64 KiB buffers, a total of 4 MiB for those large buffers. Socket buffers, thread stacks and other allocations are additional. Idle TCP connections time out after 180 seconds. Device approvals have their own timer. The [capacity test](../tests/LocalProxyTest.java) checks 16 and 128 simultaneous tunnels, overload handling, bidirectional traffic, revocation and recovery.
+Each direction starts with an 8 KiB buffer. Up to 64 directions can hold 64 KiB buffers, a total of 4 MiB for those large buffers. Socket buffers, thread stacks and other allocations are additional. Idle TCP connections on ports 80 and 443 time out after 180 seconds. Other TCP ports have a two-hour idle timeout. Device approvals have their own timer. The [capacity test](../tests/LocalProxyTest.java) checks 16 and 128 simultaneous tunnels, overload handling, bidirectional traffic, revocation and recovery.
+
+## Full tunnel
+
+Connect uses one TCP connection per stream and reuses 32 KiB copy buffers. It sends datagrams over one connected UDP socket, with a bounded queue per flow. The Android selector reuses a direct byte buffer. DNS flows expire after five idle seconds, other UDP flows after one idle minute. Connect admits up to 64 simultaneous datagram flows per laptop, including pending echo requests. The phone admits 192 UDP flows across laptops and up to four concurrent echo workers.
+
+Run `cd desktop && go test -run '^$' -bench 'Benchmark(Stack|Tunnel)' -benchmem` for the per-packet costs. This measures local work only. Measure end-to-end throughput separately on a paired phone and laptop. The desktop TUN interface and user-space TCP/IP stack copy some payload data even when the Android kernel relay is active.
 
 ## Linux benchmark
 

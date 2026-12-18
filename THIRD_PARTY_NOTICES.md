@@ -4,7 +4,7 @@ The [MIT license](LICENSE) covers zRelay’s own code. The following components 
 
 ## zRelay Connect
 
-The desktop executables include the Go runtime and standard library. The [Go module](desktop/go.mod) declares no external modules. The [packaging script](scripts/desktop.sh) copies the license from the Go toolchain used for each build into the archive as `GO-LICENSE.txt`. Keep this notice with redistributed binaries.
+The desktop executables include the Go runtime and standard library. The [Go module](desktop/go.mod) pins the MetaCubeX fork of gVisor, Google B-tree, Go x/net, x/sys and x/time, the wireguard-go TUN adapter and the Go Wintun bindings. The [packaging script](scripts/desktop.sh) includes the toolchain and module licenses in each archive as `GO-LICENSE.txt`. The Windows driver DLL is obtained separately. The TUN adapter does not establish a WireGuard VPN. Keep this notice with redistributed binaries.
 
 ## Android app
 

@@ -13,7 +13,7 @@ import (
 // No TUN, privileges, network traffic or route changes in the host suite.
 type fakeTunnelPackets struct {
 	readCalls, closeCalls int
-	payload              []byte
+	payload               []byte
 }
 
 func (*fakeTunnelPackets) BatchSize() int { return 2 }

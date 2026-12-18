@@ -15,6 +15,7 @@ fi
 (cd desktop && go mod download && go mod verify)
 export GOPROXY=off
 bash scripts/test-discovery.sh
+bash scripts/test-tunnel.sh
 cd desktop
 go test -count=1 ./...
 go vet ./...

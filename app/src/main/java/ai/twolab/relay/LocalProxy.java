@@ -78,6 +78,7 @@ public final class LocalProxy implements Closeable {
     private static final int MAX_HEADER = 32768;
     private static final int HEADER_SECONDS = 15;
     private static final int IDLE_SECONDS = 180;
+    private static final int INTERACTIVE_IDLE_SECONDS = 2 * 60 * 60;
     private static final Pattern TOKEN = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
     private static final Pattern LINES = Pattern.compile("\r\n");
     private static final Pattern TARGET = Pattern.compile("[!-~]+");
@@ -353,6 +354,7 @@ public final class LocalProxy implements Closeable {
         final String ip;
         volatile Socket remote;
         volatile long deadline;
+        private int idleSeconds = IDLE_SECONDS;
         boolean committed, replied;
         volatile boolean sent;
         Progress progress;
@@ -368,7 +370,7 @@ public final class LocalProxy implements Closeable {
             ip = client.getInetAddress().getHostAddress();
         }
 
-        void touch() { deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(IDLE_SECONDS); }
+        void touch() { deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(idleSeconds); }
 
         @Override public synchronized void close() {
             if (!stopping) {
@@ -422,6 +424,10 @@ public final class LocalProxy implements Closeable {
                             : "All connections are in use. Try again shortly.");
                     return;
                 }
+                // Quiet terminals may be idle while the user reads. Keep the short
+                // web deadline for browsers and apply approval expiry independently.
+                if (fullTunnel && req.tunnel && req.destinationPort != 80 && req.destinationPort != 443)
+                    idleSeconds = INTERACTIVE_IDLE_SECONDS;
                 touch();
                 try {
                     remote = dialer.connect(req.host, req.destinationPort);

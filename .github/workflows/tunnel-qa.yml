@@ -48,3 +48,9 @@ jobs:
           go mod verify
           go list -m -f '{{.Path}} {{.Dir}}' all | tail -n +2 | while read -r name d; do echo "$name"; ls "$d" | grep -Ei 'license|copying|notice' || true; done
           go test -v -count=1 -timeout 75s -bench 'Benchmark(Stack|Tunnel)' -benchmem ./...
+      - name: Java and Connect on loopback
+        run: bash scripts/test-tunnel.sh
+      - name: Compare Java and kernel forwarding
+        run: JAVA_HOME="$JAVA_HOME_21_X64" bash bench/linux/run.sh ABBA 16 7
+      - name: TUN in a temporary network namespace
+        run: bash scripts/test-tun-isolated.sh

@@ -22,7 +22,7 @@ func TestMacTunnelService(t *testing.T) {
 func TestMacDNSSnapshot(t *testing.T) {
 	for input, expected := range map[string]string{
 		"There aren't any DNS Servers set on Wi-Fi.": "Empty",
-		"9.9.9.9\n2001:4860:4860::8888":             "9.9.9.9 2001:4860:4860::8888",
+		"9.9.9.9\n2001:4860:4860::8888":              "9.9.9.9 2001:4860:4860::8888",
 	} {
 		values, err := macDNSSnapshot(input, "Wi-Fi")
 		if err != nil || strings.Join(values, " ") != expected {
