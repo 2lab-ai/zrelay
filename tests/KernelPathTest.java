@@ -86,6 +86,9 @@ public final class KernelPathTest {
                     client.getOutputStream().write(a,700,a.length-700);
                     client.shutdownOutput();
                     expect(dst,a);
+                    // The last write can reach the receiver before upload
+                    // accounting. Its FIN follows both the count and pipe close.
+                    check(dst.getInputStream().read()==-1);
                     dst.getOutputStream().write(b);
                     dst.shutdownOutput();
                     expect(client,b);

@@ -200,7 +200,7 @@ func testIsolatedDatagram(t *testing.T, server *net.UDPConn) {
 
 func testIsolatedSSH(t *testing.T, server *net.TCPListener) {
 	t.Helper()
-	limit := time.Now().Add(6 * time.Second)
+	limit := time.Now().Add(12 * time.Second)
 	server.SetDeadline(limit)
 	client, err := net.DialTimeout("tcp4", isolatedPeer+":22", time.Until(limit))
 	if err != nil {
@@ -226,11 +226,33 @@ func testIsolatedSSH(t *testing.T, server *net.TCPListener) {
 	if _, err := io.WriteString(client, hello); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := io.ReadFull(peer, line[:len(hello)]); err != nil || string(line[:len(hello)]) != hello {
+		t.Fatal("SSH client identification", err)
+	}
+	// Span many TUN reads and Linux offload batches in both directions.
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 128*1024)
+	copyStream := func(dst, src net.Conn) {
+		t.Helper()
+		sent := make(chan error, 1)
+		go func() {
+			_, err := io.Copy(src, bytes.NewReader(payload))
+			sent <- err
+		}()
+		out := make([]byte, len(payload))
+		if n, err := io.ReadFull(dst, out); err != nil || !bytes.Equal(payload, out) {
+			t.Fatal("bulk TCP payload mismatch", n, err)
+		}
+		if err := <-sent; err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyStream(peer, client)
+	copyStream(client, peer)
 	if err := client.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := io.ReadAll(io.LimitReader(peer, 128)); err != nil || string(got) != hello {
+	if got, err := io.ReadAll(io.LimitReader(peer, 128)); err != nil || len(got) != 0 {
 		t.Fatal("SSH client identification or FIN", err)
 	}
-	t.Log("TCP port 22 via TUN, SSH identification in both directions and FIN")
+	t.Log("TCP port 22 via TUN, SSH identification, 2 MiB in each direction and FIN")
 }
