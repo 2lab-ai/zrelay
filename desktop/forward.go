@@ -20,15 +20,15 @@ import (
 )
 
 type relayOptions struct {
-	addr, tcp, udp string
-	invalid        bool
+	addr, tcp, udp, ping string
+	invalid              bool
 }
 
 func (o *relayOptions) selected() bool {
 	selected := false
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "relay", "tcp", "udp":
+		case "relay", "tcp", "udp", "ping":
 			selected = true
 			o.invalid = o.invalid || f.Value.String() == ""
 		case "lang":
@@ -84,12 +84,26 @@ func mapping(raw string) (int, string, error) {
 }
 
 func (o relayOptions) run(ctx context.Context) error {
-	if o.invalid || o.addr == "" || (o.tcp == "") == (o.udp == "") {
-		return errors.New(msg("Use -relay with either -tcp or -udp.", "-relay와 함께 -tcp 또는 -udp 하나를 지정하세요."))
+	modes := 0
+	for _, v := range []string{o.tcp, o.udp, o.ping} {
+		if v != "" {
+			modes++
+		}
+	}
+	if o.invalid || o.addr == "" || modes != 1 {
+		return errors.New(msg("Use -relay with one of -tcp, -udp or -ping.", "-relay와 함께 -tcp, -udp, -ping 중 하나를 지정하세요."))
 	}
 	r, err := phoneRelay(o.addr, networks())
 	if err != nil {
 		return err
+	}
+	if o.ping != "" {
+		rtt, err := r.ping(ctx, o.ping)
+		if err != nil {
+			return err
+		}
+		fmt.Printf(msg("ICMP Echo reply · phone RTT %.3f ms\n", "ICMP Echo 응답 · 휴대전화 기준 왕복 시간 %.3f ms\n"), float64(rtt)/float64(time.Millisecond))
+		return nil
 	}
 	port, dest, err := mapping(o.tcp + o.udp)
 	if err != nil {
@@ -126,7 +140,7 @@ func closeOnCancel(ctx context.Context, c io.Closer) func() {
 	return func() { close(done); c.Close() }
 }
 
-func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TCPConn, *bufio.Reader) error) error {
+func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TCPConn, *bufio.Reader, http.Header) error) error {
 	c, err := r.dial.DialContext(ctx, "tcp4", r.addr)
 	if err != nil {
 		return err
@@ -145,7 +159,15 @@ func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TC
 	if err != nil || resp.Proto != "HTTP/1.1" {
 		return errors.New(msg("Invalid relay response.", "잘못된 중계 응답입니다."))
 	}
-	if resp.StatusCode != 200 {
+	switch resp.StatusCode {
+	case 200:
+	case 403:
+		return errors.New(msg("HTTP 403: check device approval, relay settings and data limit.", "HTTP 403: 기기 승인, 중계 설정과 데이터 한도를 확인하세요."))
+	case 502:
+		return errors.New(msg("HTTP 502: destination or relay unavailable.", "HTTP 502: 목적지 또는 중계를 사용할 수 없습니다."))
+	case 504:
+		return errors.New(msg("HTTP 504: the phone timed out waiting for a reply.", "HTTP 504: 휴대전화의 응답 대기 시간이 지났습니다."))
+	default:
 		return fmt.Errorf("zRelay HTTP %d", resp.StatusCode)
 	}
 	if resp.ContentLength > 0 || len(resp.TransferEncoding) != 0 {
@@ -155,7 +177,24 @@ func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TC
 	if err = c.SetDeadline(time.Time{}); err != nil {
 		return err
 	}
-	return use(c.(*net.TCPConn), in)
+	return use(c.(*net.TCPConn), in, resp.Header)
+}
+
+func (r relay) ping(ctx context.Context, host string) (time.Duration, error) {
+	if !publicHost(host) {
+		return 0, errors.New(msg("Use -ping with a public IP or domain name.", "-ping 뒤에 공인 IP 또는 도메인 이름을 입력하세요."))
+	}
+	var rtt time.Duration
+	err := r.tunnel(ctx, "ZPING", net.JoinHostPort(host, "0"), func(_ *net.TCPConn, _ *bufio.Reader, h http.Header) error {
+		const key = "X-ZRelay-RTT-Us"
+		us, err := strconv.ParseUint(h.Get(key), 10, 32)
+		if err != nil || len(h.Values(key)) != 1 || us >= 2_000_000 {
+			return errors.New(msg("Invalid ICMP Echo response.", "잘못된 ICMP Echo 응답입니다."))
+		}
+		rtt = time.Duration(us) * time.Microsecond
+		return nil
+	})
+	return rtt, err
 }
 
 const maxPeers = 64
@@ -190,7 +229,7 @@ func (r relay) serveTCP(ctx context.Context, l *net.TCPListener, dest string) er
 			defer wg.Done()
 			defer func() { <-slots }()
 			defer closeOnCancel(ctx, client)()
-			err := r.tunnel(ctx, "CONNECT", dest, func(remote *net.TCPConn, in *bufio.Reader) error {
+			err := r.tunnel(ctx, "CONNECT", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
@@ -241,7 +280,7 @@ func (r relay) serveUDP(ctx context.Context, c *net.UDPConn, dest string) error 
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				err := r.tunnel(ctx, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader) error {
+				err := r.tunnel(ctx, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
 					return exchangeDatagrams(c, peer, queue, remote, in)
 				})
 				mu.Lock()

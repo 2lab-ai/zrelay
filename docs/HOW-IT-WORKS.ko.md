@@ -12,7 +12,7 @@
 | 휴대폰 | 노트북의 IP 패킷을 전달합니다. IPv4에서는 주소를 변환합니다. | 노트북과의 연결을 받고 사이트에 별도의 TCP 연결을 엽니다. |
 | 적용 범위 | 핫스팟을 인터넷 연결에 쓰는 앱 | 프록시 설정을 따르는 앱의 외부 HTTPS 연결(443번 포트) |
 
-안드로이드의 [테더링 문서](https://source.android.com/docs/core/ota/modular-system/tethering)에서 기본 핫스팟의 주소 변환 방식을 확인할 수 있습니다. zRelay는 [Wi-Fi Direct](../app/src/main/java/ai/twolab/relay/DirectGroup.java)로 노트북과 휴대폰을 연결합니다. 노트북에서는 PAC 주소를 사용하거나 프록시를 직접 설정합니다. 승인한 노트북에서는 인터넷 연결 전에도 전용 Wi-Fi로 [휴대폰에서 Connect를 받을 수 있습니다](PROXY-SETUP.ko.md). **프록시 자동 검색**을 켜면 Connect가 등록한 휴대폰의 응답 서명을 확인하고 macOS, Windows, Linux에서 [전용 브라우저 창에 프록시를 설정](../desktop/os_browser.go)합니다. 전용망의 안내 페이지는 HTTP로 열립니다. 외부 사이트에 일반 HTTP 80번 포트로 연결하려면 휴대폰에서 별도로 켜야 합니다. **모든 TCP·UDP 포트**를 켜면 승인된 노트북에서 CONNECT로 SSH 등 TCP 서비스에 연결할 수 있습니다. PAC만으로 모든 앱의 트래픽을 전달할 수는 없습니다.
+안드로이드의 [테더링 문서](https://source.android.com/docs/core/ota/modular-system/tethering)에서 기본 핫스팟의 주소 변환 방식을 확인할 수 있습니다. zRelay는 [Wi-Fi Direct](../app/src/main/java/ai/twolab/relay/DirectGroup.java)로 노트북과 휴대폰을 연결합니다. 노트북에서는 PAC 주소를 사용하거나 프록시를 직접 설정합니다. 승인한 노트북에서는 인터넷 연결 전에도 전용 Wi-Fi로 [휴대폰에서 Connect를 받을 수 있습니다](PROXY-SETUP.ko.md). **프록시 자동 검색**을 켜면 Connect가 등록한 휴대폰의 응답 서명을 확인하고 macOS, Windows, Linux에서 [전용 브라우저 창에 프록시를 설정](../desktop/os_browser.go)합니다. 전용망의 안내 페이지는 HTTP로 열립니다. 외부 사이트에 일반 HTTP 80번 포트로 연결하려면 휴대폰에서 별도로 켜야 합니다. **TCP·UDP와 ping**을 켜면 승인된 노트북에서 CONNECT로 SSH 등 TCP 서비스에 연결할 수 있습니다. PAC만으로 모든 앱의 트래픽을 전달할 수는 없습니다.
 
 ## HTTPS 페이지 하나를 열 때 생기는 두 개의 TCP 연결
 

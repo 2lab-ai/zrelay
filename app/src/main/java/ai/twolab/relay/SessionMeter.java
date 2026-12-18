@@ -30,6 +30,7 @@ final class SessionMeter implements LocalProxy.Gate {
         }while(!left.compareAndSet(value,value-n));
         return true;
     }
+    @Override public void refundPacket(int n){if(left.get()>=0)left.addAndGet(n);}
     @Override public boolean unmetered(){return left.get()<0;}
     @Override public boolean exhausted(){return left.get()==0;}
     long remaining(){return left.get();}
@@ -41,6 +42,6 @@ final class SessionMeter implements LocalProxy.Gate {
     }
     @Override public boolean local(String ip){return gate.local(ip);}
     @Override public LocalProxy.State status(String ip,boolean register){return gate.status(ip,register);}
-    @Override public boolean active(String ip){return !exhausted()&&gate.active(ip);}
+    @Override public boolean active(String ip){return gate.active(ip);}
     @Override public boolean allowed(String ip){return !exhausted()&&gate.allowed(ip);}
 }

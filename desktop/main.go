@@ -207,6 +207,7 @@ func run() error {
 	flag.StringVar(&forward.addr, "relay", "", msg("Manual forwarding via the phone's private IPv4:port (no pairing)", "휴대전화의 사설 IPv4:포트로 직접 전달 (페어링 없음)"))
 	flag.StringVar(&forward.tcp, "tcp", "", msg("With -relay, forward local TCP, e.g. 2222=example.org:22", "-relay와 함께 로컬 TCP 포트 전달, 예: 2222=example.org:22"))
 	flag.StringVar(&forward.udp, "udp", "", msg("With -relay, forward local UDP, e.g. 1053=1.1.1.1:53", "-relay와 함께 로컬 UDP 포트 전달, 예: 1053=1.1.1.1:53"))
+	flag.StringVar(&forward.ping, "ping", "", msg("With -relay, ask the phone for one ICMP Echo, e.g. -ping example.org", "-relay와 함께 휴대전화에서 ICMP Echo 한 번 전송, 예: -ping example.org"))
 	flag.Parse()
 	if !validLoginOptions(*login, *system, *restore, *forget, *manual) || (*lang != "ko" && *lang != "en") || flag.NArg() != 0 || (*forget && *restore) || ((*forget || *restore) && (*system || *manual != "")) {
 		flag.Usage()

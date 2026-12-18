@@ -483,7 +483,7 @@ public final class RelayService extends Service {
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
-                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram);
+                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo);
                 if(options.discovery)listener.startWpad(80);
                 final LocalProxy server=listener;
                 ui.post(()->{
@@ -574,6 +574,12 @@ public final class RelayService extends Service {
         Socket socket=connector.connect(ips,port,limit,n.getSocketFactory()::createSocket);
         if(socket!=null)return socket;
         throw new DialFailure(Problem.CONNECT);
+    }
+    private LocalProxy.Echo echo(String host)throws IOException{
+        if(!options.extended)throw new DialFailure(Problem.ADDRESS);
+        Network n=cm.getActiveNetwork();
+        InetAddress address=resolve(n,host)[0];
+        return ()->IcmpEcho.ping(n.getNetworkHandle(),address);
     }
     private LocalProxy.UdpEndpoint datagram(String host,int port)throws IOException{
         if(!options.extended||port<1||port>65535)throw new DialFailure(Problem.ADDRESS);

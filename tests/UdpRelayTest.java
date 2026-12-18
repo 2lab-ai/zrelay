@@ -81,7 +81,7 @@ public final class UdpRelayTest {
                          dials.incrementAndGet();
                          return new LocalProxy.UdpEndpoint(new DatagramSocket(0, bind),
                                  (InetSocketAddress)server.getLocalSocketAddress());
-                     })) {
+                     }, null)) {
             server.setSoTimeout(3000);
             open(relay, "peer.invalid:1", 403).close();
             gate.approved = true;
