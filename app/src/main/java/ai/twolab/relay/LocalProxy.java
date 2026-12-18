@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
-/** A single Wi-Fi session. Each client connection carries one HTTP request or one TLS tunnel. */
+/** A single Wi-Fi session. Each client connection carries one HTTP request or one TCP tunnel. */
 public final class LocalProxy implements Closeable {
     public enum State { PENDING, APPROVED, BLOCKED, EXPIRED, EXHAUSTED }
     public interface Gate {
@@ -38,6 +38,7 @@ public final class LocalProxy implements Closeable {
         void bytes(String ip, long up, long down);
         default boolean exhausted() { return false; }
         default int reserve(int n) { return n; }
+        default boolean reservePacket(int n) { return reserve(n) == n; }
         // Kernel forwarding cannot pre-reserve a chunk of unknown length.
         // Only an explicitly unmetered gate may opt in, for its entire lifetime.
         default boolean unmetered() { return false; }
@@ -65,6 +66,11 @@ public final class LocalProxy implements Closeable {
         byte[] reply(byte[] request) throws Exception;
     }
 
+    interface Datagrams extends Closeable {
+        String token(String ip);
+        void disconnect(String ip);
+    }
+
     // Forwarding capacity is shared across IPs. It never limits who can be approved.
     static final int MIN_SESSIONS = 16, DEFAULT_SESSIONS = 128, MAX_SESSIONS = 192;
     private static final int HEADROOM = 8;
@@ -78,6 +84,7 @@ public final class LocalProxy implements Closeable {
     private static final Pattern LENGTH = Pattern.compile("[0-9]{1,19}");
     private static final Pattern METHODS = Pattern.compile("GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS");
     private static final Pattern DISCOVERY_PATH = Pattern.compile("/discover/[0-9a-f]{32}");
+    private static final Pattern TUNNEL_TOKEN = Pattern.compile("[0-9a-f]{32}");
     private static final byte[] ESTABLISHED = latin("HTTP/1.1 200 Connection Established\r\n\r\n");
 
     enum Problem { OFFLINE, DNS, ADDRESS, CONNECT, BUSY, NO_REPLY }
@@ -141,6 +148,7 @@ public final class LocalProxy implements Closeable {
     private final ServerSocket server;
     private final Thread listener;
     private ServerSocket wpadServer;
+    private Thread wpadListener;
     private final Semaphore wpadSlots = new Semaphore(2);
     private final String localAuthority;
     private final RelayPage page;
@@ -148,7 +156,8 @@ public final class LocalProxy implements Closeable {
     private final Semaphore downloadSlots = new Semaphore(4);
     private final byte[] pac;
     private volatile DiscoveryResponder discovery;
-    private final boolean http, https, korean;
+    private final boolean http, https, korean, fullTunnel;
+    private volatile Datagrams datagrams;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor workers, uploads;
     private final Semaphore forwards;
@@ -183,6 +192,11 @@ public final class LocalProxy implements Closeable {
 
     LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads) throws IOException {
+        this(bind, port, gate, dialer, http, https, korean, maxSessions, kernel, downloads, false);
+    }
+
+    LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
+            boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads, boolean fullTunnel) throws IOException {
         if (maxSessions < MIN_SESSIONS || maxSessions > MAX_SESSIONS)
             throw new IllegalArgumentException("Invalid forwarding capacity");
         if (!http && !https) throw new IllegalArgumentException("Enable at least one protocol");
@@ -195,6 +209,7 @@ public final class LocalProxy implements Closeable {
         this.dialer = dialer;
         this.http = http;
         this.https = https;
+        this.fullTunnel = fullTunnel;
         this.korean = korean;
         this.downloads = downloads;
         forwards = new Semaphore(maxSessions);
@@ -207,7 +222,7 @@ public final class LocalProxy implements Closeable {
         try {
             server.bind(new InetSocketAddress(bind, port), maxSessions + HEADROOM);
             localAuthority = bind.getHostAddress() + ":" + server.getLocalPort();
-            page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean, downloads);
+            page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean, downloads, fullTunnel);
             pac = page.pac().getBytes(StandardCharsets.UTF_8);
             timer.scheduleAtFixedRate(() -> {
                 long now = System.nanoTime();
@@ -241,6 +256,14 @@ public final class LocalProxy implements Closeable {
 
     public void setDiscoveryResponder(DiscoveryResponder responder) { discovery = responder; }
 
+    synchronized void setTunnelDatagrams(Datagrams relay) throws IOException {
+        if (!fullTunnel || server.isClosed() || datagrams != null) {
+            quietly(relay);
+            throw new IOException("Tunnel unavailable");
+        }
+        datagrams = relay;
+    }
+
     // On the private Wi-Fi interface only. Android can reserve TCP 80 or deny
     // the bind. In either case Connect and the explicit PAC URL stay available.
     synchronized boolean wpadListening() {
@@ -255,7 +278,8 @@ public final class LocalProxy implements Closeable {
         try {
             wpadServer = new ServerSocket(port, 4, server.getInetAddress());
             ServerSocket source = wpadServer;
-            thread(() -> accept(source), "zRelay-WPAD").start();
+            wpadListener = thread(() -> accept(source), "zRelay-WPAD");
+            wpadListener.start();
             return source.getLocalPort();
         } catch (IOException | SecurityException unavailable) {
             quietly(wpadServer);
@@ -289,21 +313,28 @@ public final class LocalProxy implements Closeable {
 
     /** The caller revokes permission in Gate first, then closes that peer's active sockets. */
     public void disconnect(String ip) {
+        Datagrams relay = datagrams;
+        if (relay != null) relay.disconnect(ip);
         counts.remove(ip);
         for (Session s : sessions) if (s.ip.equals(ip)) s.close();
     }
 
     @Override public void close() {
         discovery = null;
+        Datagrams relay;
         synchronized (this) {
             quietly(server);
             quietly(wpadServer);
+            relay = datagrams;
+            datagrams = null;
         }
+        quietly(relay);
         // On some runtimes the listening descriptor survives until accept() unwinds.
         // Drain that race before returning the port to the next sharing session.
-        if (Thread.currentThread() != listener) {
-            try { listener.join(250); }
-            catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+        for (Thread acceptor : new Thread[]{listener, wpadListener}) {
+            if (acceptor == null || Thread.currentThread() == acceptor) continue;
+            try { acceptor.join(250); }
+            catch (InterruptedException ex) { Thread.currentThread().interrupt(); break; }
         }
         for (Session s : sessions) s.close();
         workers.shutdownNow();
@@ -357,14 +388,14 @@ public final class LocalProxy implements Closeable {
                 if (!gate.local(ip, client.getPort())) return;
                 client.setTcpNoDelay(true);
                 ClientStream in = new ClientStream(client.getInputStream());
-                Request req = parse(in.readHeader(), localAuthority, wpadPort);
+                Request req = parse(in.readHeader(), localAuthority, wpadPort, fullTunnel);
                 // Admission may have paused while this peer was sending the header.
                 if (!gate.local(ip, client.getPort())) return;
                 if (req.localPath != null) {
                     serveLocal(req);
                     return;
                 }
-                if (req.tunnel ? !https : !http) {
+                if (req.tunnel ? !(https || fullTunnel) : !http) {
                     reply("403 Forbidden", korean ? "휴대전화에서 이 방식의 웹 연결을 꺼 두었습니다."
                             : "This protocol is disabled on the phone.");
                     return;
@@ -393,7 +424,7 @@ public final class LocalProxy implements Closeable {
                 }
                 touch();
                 try {
-                    remote = dialer.connect(req.host, req.tunnel ? 443 : 80);
+                    remote = dialer.connect(req.host, req.destinationPort);
                     progress.connect();
                 } catch (IOException | RuntimeException ex) {
                     progress.fail(ex instanceof DialFailure ? ((DialFailure)ex).problem
@@ -430,8 +461,8 @@ public final class LocalProxy implements Closeable {
                 pump(remote.getInputStream(), back, false, -1);
                 if (!committed) reply("502 Bad Gateway", korean ? "서버에서 응답이 없습니다." : "No response from the server.");
             } catch (BadRequest invalid) {
-                reply("400 Bad Request", korean ? "HTTP 80, HTTPS 443 웹 요청만 지원합니다."
-                        : "Use HTTP on port 80 or HTTPS on port 443.");
+                reply("400 Bad Request", korean ? "잘못된 요청 또는 지원하지 않는 포트입니다."
+                        : "Invalid request or unsupported port.");
             } catch (IOException | RuntimeException failed) {
                 if (!committed) reply("502 Bad Gateway", korean ? "연결할 수 없습니다. 주소와 모바일 데이터를 확인하세요."
                         : "Connection failed. Check the address and mobile data.");
@@ -579,6 +610,17 @@ public final class LocalProxy implements Closeable {
                 return;
             }
             switch (req.localPath) {
+                case "/tunnel":
+                    Datagrams relay = datagrams;
+                    String token = fullTunnel && req.originGet && relay != null && state(false) == State.APPROVED
+                            ? relay.token(ip) : null;
+                    if (token == null || !TUNNEL_TOKEN.matcher(token).matches()
+                            || relay != datagrams || state(false) != State.APPROVED) {
+                        send("403 Forbidden", "text/plain; charset=us-ascii", "Tunnel unavailable", req.head);
+                    } else {
+                        send("200 OK", "text/plain; charset=us-ascii", "ZR1 " + token, false);
+                    }
+                    break;
                 case "/wpad.dat":
                 case "/proxy.pac":
                     sendBytes("200 OK", "application/x-ns-proxy-autoconfig", pac, req.head);
@@ -666,6 +708,7 @@ public final class LocalProxy implements Closeable {
 
     private static final class Request {
         boolean head, tunnel, originGet;
+        int destinationPort;
         String host, localPath;
         byte[] header;
         long length;
@@ -706,7 +749,7 @@ public final class LocalProxy implements Closeable {
         }
     }
 
-    private static Request parse(String head, String localAuthority, int wpadPort) throws BadRequest {
+    private static Request parse(String head, String localAuthority, int wpadPort, boolean fullTunnel) throws BadRequest {
         String[] lines = LINES.split(head);
         if (lines.length == 0 || lines.length > 101) throw new BadRequest();
         for (String line : lines) if (line.indexOf('\r') >= 0 || line.indexOf('\n') >= 0) throw new BadRequest();
@@ -781,13 +824,16 @@ public final class LocalProxy implements Closeable {
         if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null
                 || uri.getRawAuthority().endsWith(":")) throw new BadRequest();
         String host = uri.getHost();
-        int port = req.tunnel ? 443 : 80;
+        int port = req.tunnel ? uri.getPort() : 80;
+        if (port < 1 || port > 65535 || (req.tunnel && !fullTunnel && port != 443))
+            throw new BadRequest();
+        req.destinationPort = port;
         if (hostField != null && !host.equalsIgnoreCase(hostField)
                 && !(host + ":" + port).equalsIgnoreCase(hostField)) throw new BadRequest();
         req.host = host.startsWith("[") ? host.substring(1, host.length()-1) : host;
         if (req.host.indexOf('%') >= 0) throw new BadRequest();
         if (req.tunnel) {
-            if (req.length != 0 || uri.getPort() != port || !(host + ":443").equalsIgnoreCase(line[1]))
+            if (req.length != 0 || !(host + ":" + port).equalsIgnoreCase(line[1]))
                 throw new BadRequest();
             return req;
         }

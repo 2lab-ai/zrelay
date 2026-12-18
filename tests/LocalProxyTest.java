@@ -356,6 +356,97 @@ public final class LocalProxyTest {
         }
     }
 
+    private static void fullTunnel(Inet4Address local, LocalProxy.Gate gate, ServerSocket upstream) throws IOException {
+        class Packets implements LocalProxy.Datagrams {
+            int issued, disconnected, closed;
+            String cookie = "0123456789abcdef0123456789abcdef";
+            @Override public String token(String ip) {
+                check(LOCAL_IP.equals(ip), "Token requested for another address");
+                issued++;
+                return cookie;
+            }
+            @Override public void disconnect(String ip) {
+                check(LOCAL_IP.equals(ip), "Revoked a different address");
+                disconnected++;
+            }
+            @Override public void close() { closed++; }
+        }
+        Packets packets = new Packets();
+        AtomicInteger connection = new AtomicInteger();
+        String[] names = {"1.1.1.1", "test.invalid", "1.1.1.1", "2606:4700:4700::1111", "2606:4700:4700::1111"};
+        int[] ports = {1, 22, 80, 443, 65535};
+        LocalProxy.Dialer localOnly = (host, port) -> {
+            int index = connection.getAndIncrement();
+            check(index < ports.length && port == ports[index] && host.equals(names[index]), "Wrong TCP endpoint");
+            return new Socket(local, upstream.getLocalPort());
+        };
+        approved = true;
+        try (LocalProxy proxy = new LocalProxy(local, 0, gate, localOnly, false, true, false,
+                LocalProxy.MIN_SESSIONS, null, ConnectDownloads.NONE, true)) {
+            int p = proxy.port(), before = checks.get(), registered = registrations.get();
+            String info = local(p, "/tunnel");
+            status(p, info, 403);
+            proxy.setTunnelDatagrams(packets);
+            approved = false;
+            status(p, CONNECT.replace(":443", ":22"), 403);
+            int pendingChecks = checks.get();
+            status(p, info, 403);
+            approved = true;
+            exhausted = true;
+            status(p, info, 403);
+            status(p, CONNECT.replace(":443", ":22"), 403);
+            exhausted = false;
+            status(p, info.replace("GET ", "HEAD "), 403);
+            status(p, info.replace("GET ", "POST "), 400);
+            status(p, info.replace(LOCAL_IP, "other.invalid"), 400);
+            status(p, local(p, "http://" + LOCAL_IP + ":" + p + "/tunnel"), 403);
+            check(packets.issued == 0, "Unapproved request reached the token issuer");
+            String cookie = packets.cookie;
+            packets.cookie = null;
+            status(p, info, 403);
+            packets.cookie = "invalid";
+            status(p, info, 403);
+            packets.cookie = cookie;
+            for (int i = 0; i < 2; i++) {
+                String response = status(p, info, 200);
+                check(response.endsWith(EOL + EOL + "ZR1 " + cookie)
+                        && response.contains("Cache-Control: no-store") && !response.contains(LOCAL_IP),
+                        "Token response leaked an address, cached or malformed");
+            }
+            check(pendingChecks > before && checks.get() == pendingChecks && registrations.get() == registered,
+                    "Tunnel status changed approval or refreshed the idle timer");
+            status(p, GET + EOL, 403);
+            for (String invalid : new String[]{"0", "65536", "022", "-1", "22/x", "22?x", "22#x", "22:23"})
+                status(p, CONNECT.replace(":443", ":" + invalid), 400);
+            status(p, CONNECT.replace("test.invalid:443 HTTP", "test.invalid:22 HTTP"), 400);
+            check(connection.get() == 0, "Denied request reached an upstream");
+            String established = "HTTP/1.1 200 Connection Established" + EOL + EOL;
+            for (int i = 0; i < ports.length; i++) {
+                String authority = (names[i].contains(":") ? "[" + names[i] + "]" : names[i]) + ":" + ports[i];
+                String header = CONNECT.replace("test.invalid:443", authority);
+                try (Socket c = request(p, header + "abc"); Socket u = upstream.accept()) {
+                    u.setSoTimeout(3500);
+                    check(established.equals(read(c, established.length())), "Full tunnel handshake");
+                    check(read(u, 3).equals("abc"), "Early bytes lost");
+                    send(u, "xyz");
+                    check(read(c, 3).equals("xyz"), "Full tunnel reply lost");
+                    if (i == ports.length - 1) {
+                        approved = false;
+                        proxy.disconnect(LOCAL_IP);
+                        closed(c);
+                        closed(u);
+                    }
+                }
+            }
+            status(p, info, 403);
+            check(packets.disconnected == 1 && packets.issued == 4, "Packet revocation failed");
+        } finally {
+            approved = true;
+            exhausted = false;
+        }
+        check(packets.closed == 1 && connection.get() == ports.length, "Incomplete tunnel shutdown");
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address local = (Inet4Address)InetAddress.getByName(LOCAL_IP);
         LocalProxy.Gate gate = new LocalProxy.Gate() {
@@ -399,6 +490,7 @@ public final class LocalProxyTest {
             for (boolean http : new boolean[]{false,true}) {
                 try (LocalProxy proxy = new LocalProxy(local, 0, gate, dialer, http, !http, true)) {
                     int p = proxy.port();
+                    status(p, local(p, "/tunnel"), 403);
                     String pac = status(p, local(p, "/proxy.pac"), 200);
                     check(pac.contains("scheme === '" + (http ? "https" : "http") + "') return 'PROXY "
                             + LOCAL_IP + ":" + p + "'; // Disabled.") && !pac.contains("; DIRECT"),
@@ -473,7 +565,8 @@ public final class LocalProxyTest {
             check(LocalProxy.DEFAULT_SESSIONS > 48, "Default session limit regressed");
             capacity(local, gate, dialer, upstream, LocalProxy.MIN_SESSIONS);
             capacity(local, gate, dialer, upstream, 0);
+            fullTunnel(local, gate, upstream);
         }
-        System.out.println("LocalProxyTest PASS: discovery, portal, PAC, WPAD, languages, protocols, quota, approvals, HTTP, CONNECT, usage and shutdown");
+        System.out.println("LocalProxyTest PASS: discovery, portal, PAC, WPAD, languages, quota, approvals, HTTP, CONNECT, full tunnel, token checks, usage and shutdown");
     }
 }

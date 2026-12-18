@@ -12,7 +12,7 @@ final class RelayPage {
     private final String pac;
     private final String csp;
 
-    private final boolean korean;
+    private final boolean korean, fullTunnel;
 
     RelayPage(String host, int port, boolean http, boolean https) {
         this(host, port, http, https, false);
@@ -23,8 +23,14 @@ final class RelayPage {
     }
 
     RelayPage(String host, int port, boolean http, boolean https, boolean korean, ConnectDownloads downloads) {
+        this(host, port, http, https, korean, downloads, false);
+    }
+
+    RelayPage(String host, int port, boolean http, boolean https, boolean korean, ConnectDownloads downloads,
+            boolean fullTunnel) {
         this.korean = korean;
-        String protocols = http && https ? "HTTP · HTTPS" : http ? "HTTP" : "HTTPS";
+        this.fullTunnel = fullTunnel;
+        String protocols = fullTunnel ? "TCP · UDP" : http && https ? "HTTP · HTTPS" : http ? "HTTP" : "HTTPS";
         String script = downloads.available() ? SCRIPT + PLATFORM_SCRIPT : SCRIPT;
         csp = "default-src 'none'; connect-src 'self'; script-src 'sha256-"
                 + hash(script) + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
@@ -179,11 +185,19 @@ final class RelayPage {
                 ? choice(arm, t("Apple silicon · ARM64", "Apple 실리콘 · ARM64")) + choice(x64, "Intel · x64")
                 : choice(x64, "Intel / AMD · x64") + choice(arm, "ARM64");
         String command = os.equals("windows") ? ".\\zRelay-Connect.exe" : "./zRelay-Connect";
+        if (fullTunnel && !os.equals("windows")) command = "sudo " + command;
+        String requirements = "";
+        if (fullTunnel && os.equals("windows")) requirements = t(
+                " Use Administrator PowerShell. Place the official signed wintun.dll for your processor next to the EXE. The ZIP excludes this driver.",
+                " 관리자 PowerShell을 사용하세요. 프로세서에 맞는 공식 서명된 wintun.dll을 EXE 옆에 두세요. 드라이버는 별도로 필요합니다.");
+        if (fullTunnel && os.equals("linux")) requirements = t(
+                " Requires /dev/net/tun, iproute2 and resolvectl with systemd-resolved.",
+                " /dev/net/tun, iproute2, systemd-resolved 및 resolvectl이 필요합니다.");
         return "<details open data-os=\"" + os + "\"><summary>" + title
                 + "</summary><div class=\"choices\">" + choices + "</div><p>"
                 + t("Unzip, then run this in the extracted folder using a terminal.",
                     "압축을 풀고 해당 폴더에서 터미널을 열어 실행하세요.")
-                + " <code>" + command + t("", " -lang ko") + "</code></p></details>";
+                + requirements + " <code>" + command + (fullTunnel ? " -full" : "") + t("", " -lang ko") + "</code></p></details>";
     }
 
     private String downloadCard(ConnectDownloads downloads) {
@@ -198,8 +212,11 @@ final class RelayPage {
                 + "</p><div id=\"platforms\">"
                 + platform(downloads, "macos", "macOS") + platform(downloads, "windows", "Windows")
                 + platform(downloads, "linux", "Linux") + "</div><p>"
-                + t("On your phone, turn on <b>Auto proxy discovery</b> before starting Wi-Fi. Enter the phone’s pairing code in the terminal to open a dedicated browser window.",
-                    "휴대전화에서 <b>프록시 자동 검색</b>을 켜고 Wi-Fi를 시작하세요. 터미널에 휴대전화의 페어링 코드를 입력하면 전용 브라우저 창이 열려요.")
+                + (fullTunnel
+                    ? t("Full tunnel changes laptop routes and DNS. Run the verified program as administrator. Review the changes, type <b>yes</b> to accept and enter the phone’s pairing code when prompted.",
+                        "전체 터널은 노트북의 네트워크 경로와 DNS를 변경합니다. 검증한 프로그램을 관리자 권한으로 실행하세요. 변경 내용을 확인한 뒤 동의하면 <b>yes</b>를 입력하고 요청 시 휴대전화의 페어링 코드를 입력하세요.")
+                    : t("On your phone, turn on <b>Auto proxy discovery</b> before starting Wi-Fi. Enter the phone’s pairing code in the terminal to open a dedicated browser window.",
+                        "휴대전화에서 <b>프록시 자동 검색</b>을 켜고 Wi-Fi를 시작하세요. 터미널에 휴대전화의 페어링 코드를 입력하면 전용 브라우저 창이 열려요."))
                 + "</p><p><small>"
                 + t("Local HTTP downloads are unencrypted. Before opening the ZIP, check its SHA-256 using <b>Verify Connect download</b> on the phone.",
                     "로컬 HTTP 다운로드는 암호화되지 않아요. 압축을 풀기 전에 휴대전화의 <b>Connect 다운로드 검증</b>에서 ZIP의 SHA-256을 대조하세요.")
@@ -270,8 +287,11 @@ final class RelayPage {
             + t("Your phone approved this laptop",
                 "휴대전화가 이 노트북을 승인했어요")
             + "</h1><p>"
-            + t("Set up the proxy below, then open a website to check your connection. With zRelay Connect, use the separate browser window.",
-                "아래에서 프록시를 설정한 뒤 웹사이트를 열어 확인하세요. zRelay Connect를 쓰면 전용 브라우저 창에서 확인하세요.")
+            + (fullTunnel
+                ? t("Full tunnel is enabled on your phone. Use Connect with <b>-full</b> to route laptop apps. PAC and manual settings apply to compatible web apps only.",
+                    "휴대전화에서 전체 터널을 켰습니다. 노트북 앱의 통신을 중계하려면 Connect에 <b>-full</b> 옵션을 지정하세요. PAC와 수동 설정은 프록시를 지원하는 웹 앱에만 적용됩니다.")
+                : t("Set up the proxy below, then open a website to check your connection. With zRelay Connect, use the separate browser window.",
+                    "아래에서 프록시를 설정한 뒤 웹사이트를 열어 확인하세요. zRelay Connect를 쓰면 전용 브라우저 창에서 확인하세요."))
             + "</p></div><div data-show=\"blocked\"><span class=\"lamp\">"
             + t("Blocked",
                 "차단됨")

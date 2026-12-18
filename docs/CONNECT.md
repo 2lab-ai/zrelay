@@ -1,8 +1,10 @@
 # Connect a laptop to zRelay
 
-[한국어 안내](#한국어) · [First connection](#first-connection) · [Optional browser setup](#optional-browser-setup) · [Start at login](#start-at-login) · [Screen lock test](#test-with-the-screen-locked)
+[한국어 안내](#한국어) · [First connection](#first-connection) · [Optional browser setup](#optional-browser-setup) · [Full tunnel](#full-tunnel) · [Start at login](#start-at-login) · [Screen lock test](#test-with-the-screen-locked)
 
 Use an Android 11+ phone with internet access and a laptop browser. For an automatic browser window, [enable discovery](#optional-browser-setup) on the phone before starting Wi-Fi. For your current browser, follow the PAC steps below. Both start on the phone’s local setup page and work without an account.
+
+For Git over SSH, UDP or apps that ignore proxies, use [Full tunnel](#full-tunnel). It needs administrator access on the laptop. The web options below work without it.
 
 ## First connection
 
@@ -37,6 +39,32 @@ Open a fresh HTTPS site to check the connection. By default, zRelay forwards HTT
 **If the setup page stays closed**, check both switches and restart sharing after changing them. In Connect, press `r` then Enter to retry. If the window is open, type the phone’s address there. On Linux, check that Chrome, Chromium or Edge is available under `/usr/bin`.
 
 **The Mac’s Auto proxy discovery switch** searches for a configuration file through the network. zRelay serves `/wpad.dat` on local port 80 when available, but leaves network discovery settings unchanged. If the Mac cannot find it, [paste the PAC URL](PROXY-SETUP.md#use-a-pac-url) or use Connect. Both work without port 80.
+
+## Full tunnel
+
+Choose this for applications that ignore proxy settings, such as a Git client using SSH on TCP port 22. It changes routes and DNS on the laptop. Connect runs in a terminal and does not need a browser window for this mode.
+
+**Before you start**, exit any other Connect session and restore your usual proxy settings. Record your current DNS settings, including whether they are automatic. Verify the ZIP against **Verify Connect download** on the phone before extracting it. Use a trusted folder and a laptop where you may change network settings. Connect does not elevate itself.
+
+| Laptop | Requirements | Run from the extracted folder |
+|---|---|---|
+| macOS | Administrator access, system networking tools | `sudo ./zRelay-Connect -full` |
+| Linux | Root, `/dev/net/tun`, iproute2, systemd-resolved and `resolvectl` | `sudo ./zRelay-Connect -full` |
+| Windows | Administrator PowerShell and [Wintun](https://www.wintun.net/) | `.\zRelay-Connect.exe -full` |
+
+Windows needs the official `wintun.dll` signed by WireGuard LLC, matching the Connect executable’s architecture alongside the EXE. The ZIP does not include this DLL. If you cannot obtain it or security controls block execution, use the [web setup](#first-connection) instead.
+
+1. **Start sharing.** On the phone, enable **Settings → Proxy → Full tunnel** and save. It is off by default. Enabling it also enables discovery and HTTPS. Restart sharing if necessary, review the notice and join the private Wi-Fi.
+2. **Get Connect if needed.** If the laptop does not have Connect yet, open the phone’s local setup address and approve the matching laptop IP to [download the ZIP](PROXY-SETUP.md#download-connect-from-the-phone). Check the file before running it with elevated permissions.
+3. **Pair in the terminal.** Run the command above. Read the network changes, type `yes` to confirm, then enter the phone’s 12-character code when prompted. Connect pins the public key fingerprint and verifies signed discovery responses. An administrator account can have a separate pairing record.
+4. **Approve the laptop.** Compare its local IP with the pending request on the phone and tap **Allow** if needed. A paired phone still needs to authorize the IP for each session. Recheck every approved device because Full tunnel applies to all of them.
+5. **Check and stop.** Keep the terminal open while using the app. Test a public HTTPS site and a known Git remote. When done, press `q` then Enter or Ctrl+C. Let Connect restore routes and DNS before you stop sharing on the phone. After an interruption, check the active routes and DNS settings.
+
+**After a forced exit on macOS**, check [System Settings → Network → Wi-Fi → Details → DNS](https://support.apple.com/guide/mac-help/change-dns-settings-on-mac-mh14127/mac). Connect changes DNS on the Wi-Fi service. Restore the previous servers if they changed. If the service used automatic DNS, remove only the manual entry introduced by Connect. Linux and Windows apply DNS to the temporary adapter.
+
+**DNS and scope.** Connect sets `1.1.1.1` as the default resolver for the tunnel. Append `-dns` followed by a trusted public IPv4 resolver address to change it. Apps with their own DNS settings may choose another resolver. The relay accepts outbound TCP and UDP on ports 1–65535 to public internet addresses. It does not provide private network access or incoming port forwarding. Real IPv4 echo requests depend on Android, the network and the target. A ping timeout alone does not establish that web access failed.
+
+**Security.** The local link is private Wi-Fi without VPN encryption. The HTTP proxy switch does not block raw TCP port 80 or other cleartext protocols in this mode. Use HTTPS or SSH for sensitive traffic. Network policy, competing routes, driver availability or device restrictions may prevent a connection. Background applications can use mobile data.
 
 ## Start at login
 
@@ -122,9 +150,11 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 ## 한국어
 
-[첫 연결](#첫-연결) · [전용 브라우저 자동 설정](#전용-브라우저-자동-설정) · [로그인 자동 실행](#로그인할-때-자동-실행하기) · [화면 잠금 진단](#화면-잠금-진단)
+[첫 연결](#첫-연결) · [전용 브라우저 자동 설정](#전용-브라우저-자동-설정) · [전체 터널](#전체-터널) · [로그인 자동 실행](#로그인할-때-자동-실행하기) · [화면 잠금 진단](#화면-잠금-진단)
 
 인터넷에 연결된 Android 11 이상 휴대폰과 노트북 브라우저를 준비하세요. 전용 브라우저 창을 자동으로 열려면 Wi-Fi를 시작하기 전에 [프록시 자동 검색](#전용-브라우저-자동-설정)을 켜세요. 사용 중인 브라우저에 바로 적용하려면 아래 PAC 설정을 따르세요. 두 방법 모두 휴대폰의 로컬 안내 페이지에서 시작하며 별도 계정이 필요 없습니다.
+
+Git을 SSH로 쓰거나 UDP 또는 프록시를 무시하는 앱을 연결하려면 [전체 터널](#전체-터널)을 선택하세요. 노트북 관리자 권한이 필요합니다. 아래 웹 연결은 일반 권한으로도 작동합니다.
 
 ### 첫 연결
 
@@ -159,6 +189,32 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 **안내 페이지가 안 열리면** 자동 연결의 두 항목을 확인하고 설정을 바꿨다면 공유를 다시 시작하세요. Connect에서 `r`과 Enter로 재시도하거나 전용 창에 폰이 표시한 주소를 입력하세요. Linux에서는 Chrome, Chromium 또는 Edge를 `/usr/bin`에서 실행할 수 있는지 확인하세요.
 
 **Mac의 자동 프록시 인식**은 네트워크를 통해 설정 파일을 찾습니다. zRelay는 로컬 80번 포트를 쓸 수 있으면 `/wpad.dat`를 제공하지만 네트워크의 자동 검색 설정은 바꾸지 않습니다. Mac에서 파일을 찾지 못하면 [PAC 주소를 입력](PROXY-SETUP.ko.md#pac-주소로-연결하기)하거나 Connect를 사용하세요. 두 방법 모두 80번 포트 없이 작동합니다.
+
+### 전체 터널
+
+SSH 22번 포트로 Git을 쓰는 등 프록시 설정을 따르지 않는 앱을 연결할 때 사용하세요. 노트북의 경로와 DNS 설정이 바뀝니다. 이 모드는 전용 브라우저 창이 없어도 터미널에서 작동합니다.
+
+**시작 전**에 다른 Connect 세션을 종료하고 기존 프록시 설정을 복원하세요. 자동 할당 여부를 포함해 현재 DNS 설정도 기록하세요. 휴대폰의 **Connect 다운로드 검증**에서 ZIP 해시를 대조한 뒤 신뢰할 수 있는 폴더에 압축을 푸세요. 네트워크 설정을 변경할 수 있는 노트북에서만 실행하세요. Connect는 자동으로 관리자 권한을 얻지 않습니다.
+
+| 노트북 | 필요한 환경 | 압축을 푼 폴더에서 실행할 명령 |
+|---|---|---|
+| macOS | 관리자 권한과 기본 네트워크 도구 | `sudo ./zRelay-Connect -full -lang ko` |
+| Linux | 루트 권한, `/dev/net/tun`, iproute2, systemd-resolved, `resolvectl` | `sudo ./zRelay-Connect -full -lang ko` |
+| Windows | 관리자 PowerShell과 [Wintun](https://www.wintun.net/) | `.\zRelay-Connect.exe -full -lang ko` |
+
+Windows에서는 Connect 실행 파일의 아키텍처에 맞고 WireGuard LLC가 서명한 공식 `wintun.dll`을 EXE와 같은 폴더에 두세요. ZIP에 이 DLL은 들어 있지 않습니다. 파일을 구할 수 없거나 실행이 차단되면 [웹 연결](#첫-연결)을 사용하세요.
+
+1. **공유를 시작하세요.** 휴대폰의 **설정 → 프록시 → 전체 터널**을 켜고 저장하세요. 기본으로 꺼져 있으며 켜면 자동 검색과 HTTPS도 켜집니다. 이미 공유 중이라면 다시 시작하세요. 동의 안내를 확인하고 전용 Wi-Fi에 연결하세요.
+2. **필요하면 Connect를 받으세요.** 노트북에 Connect가 없다면 폰의 안내 주소를 열고 같은 IP를 승인해 [ZIP을 받으세요](PROXY-SETUP.ko.md#휴대폰에서-connect-받기). 관리자 권한으로 실행하기 전에 파일을 검증하세요.
+3. **터미널에서 등록하세요.** 위 명령을 실행해 네트워크 변경 사항을 확인한 뒤 `yes`를 입력하세요. 처음 등록할 때는 폰에 표시된 12자리 코드를 입력하세요. Connect는 휴대폰 공개 키 지문을 저장하고 검색 응답의 서명을 확인합니다. 관리자 계정과 일반 계정의 등록 기록은 다를 수 있습니다.
+4. **노트북을 승인하세요.** 폰의 승인 요청에 나온 IP가 노트북의 로컬 IP와 같은지 확인하고 승인 대기 중이면 **승인**을 누르세요. 등록한 휴대폰에서도 공유 세션마다 IP 승인이 필요합니다. 승인된 기기 모두에 전체 터널이 허용되므로 목록을 확인하세요.
+5. **연결을 확인하고 종료하세요.** 터미널을 열어 두고 공개 HTTPS 사이트와 평소 쓰는 Git 원격 저장소에 연결해 보세요. 끝나면 `q`를 입력하고 Enter를 누르거나 Ctrl+C를 누르세요. Connect가 경로와 DNS를 복원한 뒤 폰에서 공유를 종료하세요. 비정상 종료 후에는 경로와 DNS 설정을 확인하세요.
+
+**Mac에서 강제 종료한 경우**에는 [시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → DNS](https://support.apple.com/ko-kr/guide/mac-help/mh14127/mac)를 확인하세요. Connect가 Wi-Fi 서비스의 DNS를 변경하므로 기존 서버와 달라졌다면 복원하세요. 원래 자동 할당을 썼다면 Connect가 추가한 수동 항목만 지우세요. Linux와 Windows에서는 임시 어댑터에 DNS를 적용합니다.
+
+**DNS와 연결 범위.** Connect는 터널의 기본 DNS를 `1.1.1.1`로 설정합니다. 다른 서버를 쓰려면 실행 명령 끝에 `-dns`와 신뢰하는 DNS 서버의 공인 IPv4 주소를 차례로 붙이세요. 자체 DNS 설정을 쓰는 앱은 다른 서버를 선택할 수 있습니다. 공개 인터넷의 TCP·UDP 1~65535번 포트로 나가는 연결을 지원합니다. 사설망 접속과 외부에서 들어오는 포트 포워딩은 지원하지 않습니다. 실제 IPv4 핑 응답은 Android와 회선, 목적지의 정책에 따라 달라집니다. 핑이 실패해도 웹은 열릴 수 있습니다.
+
+**보안.** 전용 Wi-Fi 구간에 VPN 암호화가 추가되지는 않습니다. 웹용 HTTP 스위치를 꺼도 이 모드에서는 TCP 80번 포트와 다른 평문 통신이 허용됩니다. 민감한 통신에는 HTTPS나 SSH를 사용하세요. 회선 정책, 다른 네트워크 경로, 드라이버와 기기 제한으로 연결이 실패할 수 있습니다. 백그라운드 앱도 모바일 데이터를 사용할 수 있습니다.
 
 ### 로그인할 때 자동 실행하기
 

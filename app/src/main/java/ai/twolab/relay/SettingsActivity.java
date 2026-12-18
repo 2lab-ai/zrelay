@@ -24,7 +24,7 @@ import java.security.GeneralSecurityException;
 /** Edits a draft. Only the explicit save action changes the next reservation. */
 public final class SettingsActivity extends RelayScreen {
     private EditText port, idle, stop, budget, name, pass, maxSessions;
-    private Switch discovery, page, http, https, keepAwake, randomWifi, splice;
+    private Switch discovery, page, http, https, keepAwake, randomWifi, splice, fullTunnel;
     private TextView batteryStatus;
     private Button saveButton, cancelButton;
     private String savedName="";
@@ -99,6 +99,10 @@ public final class SettingsActivity extends RelayScreen {
                 "일반 HTTP는 전송 중 주소와 비밀번호, 페이지 내용이 노출될 수 있습니다. 필요한 경우에만 켜세요."),13,muted,false,6);
         http.setOnCheckedChangeListener((v,on)->allowOne(http,https,on));
         https.setOnCheckedChangeListener((v,on)->allowOne(https,http,on));
+        fullTunnel=option(network,tr("Full tunnel","전체 터널"),18);
+        text(network,tr("Every approved laptop can reach public TCP and UDP ports. The HTTP switch controls web proxy requests only. Full tunnel keeps HTTPS and discovery on. Run Connect with -full as administrator to route app traffic.",
+                "승인한 모든 노트북이 인터넷의 공개 TCP·UDP 포트에 연결할 수 있습니다. HTTP 스위치는 웹 프록시 요청에만 적용합니다. 전체 터널을 켜면 HTTPS와 자동 검색도 켜집니다. 앱 통신을 중계하려면 관리자 권한으로 Connect에 -full 옵션을 지정하세요."),13,muted,false,6);
+        fullTunnel.setOnCheckedChangeListener((v,on)->tunnelOptions(on));
         splice=option(network,tr("Kernel relay (splice)","커널 중계(splice)"),17);
         text(network,tr("Reduces copying during large transfers. zRelay uses the standard relay if you turn this off, set a session limit or use an unsupported device.",
                 "대용량 전송 시 데이터 복사를 줄입니다. 이 옵션을 끄거나 공유 한도를 설정하면 기본 방식으로 중계합니다. 미지원 기기에서도 기본 방식을 사용합니다."),13,muted,false,5);
@@ -363,6 +367,8 @@ public final class SettingsActivity extends RelayScreen {
         maxSessions.setText(String.valueOf(s.maxSessions));
         http.setChecked(s.http);
         https.setChecked(s.https);
+        fullTunnel.setChecked(s.fullTunnel);
+        tunnelOptions(s.fullTunnel);
         splice.setChecked(s.splice);
         budget.setText(String.valueOf(s.budgetMB));
         idle.setText(String.valueOf(s.idleMinutes));
@@ -370,6 +376,15 @@ public final class SettingsActivity extends RelayScreen {
         keepAwake.setChecked(s.keepAwake);
         randomWifi.setChecked(s.randomWifi);
         adjusting=false;
+    }
+
+    private void tunnelOptions(boolean on){
+        if(on){
+            discovery.setChecked(true);
+            https.setChecked(true);
+        }
+        discovery.setEnabled(!on);
+        https.setEnabled(!on);
     }
 
     private void allowOne(Switch toggled,Switch other,boolean enabled){
@@ -424,7 +439,7 @@ public final class SettingsActivity extends RelayScreen {
         if(!http.isChecked()&&!https.isChecked()){show(tr("Keep HTTP or HTTPS enabled.","HTTP와 HTTPS 중 하나 이상을 켜세요."));return;}
         RelaySettings draft=new RelaySettings(p,timeout,duration,cap,discovery.isChecked(),
                 page.isChecked(),http.isChecked(),https.isChecked(),language.getCheckedRadioButtonId()==13,
-                keepAwake.isChecked(),randomWifi.isChecked(),ssid,password,sessions,splice.isChecked());
+                keepAwake.isChecked(),randomWifi.isChecked(),ssid,password,sessions,splice.isChecked(),fullTunnel.isChecked());
         saveButton.setEnabled(false);
         cancelButton.setEnabled(false);
         new Thread(()->{

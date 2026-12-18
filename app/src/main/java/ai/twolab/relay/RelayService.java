@@ -483,7 +483,9 @@ public final class RelayService extends Service {
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
-                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads());
+                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.fullTunnel);
+                if(options.fullTunnel)listener.setTunnelDatagrams(
+                        new TunnelDatagrams(ep.ip,options.port,budget,new AndroidTunnelUplink(cm)));
                 if(options.discovery)listener.startWpad(80);
                 final LocalProxy server=listener;
                 ui.post(()->{
@@ -554,7 +556,8 @@ public final class RelayService extends Service {
     }
     String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
     private Socket dial(String host,int port) throws IOException{
-        if(stopped.get()||(port!=80&&port!=443)||host.length()>253||host.indexOf('%')>=0)throw new IOException("blocked");
+        if(stopped.get()||port<1||port>65535||(!options.fullTunnel&&port!=80&&port!=443)
+                ||host.length()>253||host.indexOf('%')>=0)throw new IOException("blocked");
         Network n=cm.getActiveNetwork();
         if(n==null)throw new DialFailure(Problem.OFFLINE);
         long limit=SystemClock.elapsedRealtime()+10000;

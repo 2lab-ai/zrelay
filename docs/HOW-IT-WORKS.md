@@ -12,7 +12,7 @@ Suppose a site opens on your phone while your laptop has lost internet access th
 | Phone | Forwards the laptop’s IP packets, using address translation for IPv4 | Accepts the local connection and opens a separate TCP connection to the website |
 | Reach | Applications using the hotspot as their network | Proxy-aware apps reaching public HTTPS sites on port 443 |
 
-Android documents [tethering and IPv4 address translation](https://source.android.com/docs/core/ota/modular-system/tethering). zRelay uses a [Wi-Fi Direct group](../app/src/main/java/ai/twolab/relay/DirectGroup.java) for the local link. Use the PAC URL or enter the proxy address manually. An approved laptop can [get Connect from the phone](PROXY-SETUP.md) over local Wi-Fi before it has internet access. With **Auto proxy discovery** enabled, Connect checks signed replies from the paired phone and [configures a separate browser window](../desktop/os_browser.go) on macOS, Windows or Linux. The local setup page uses HTTP. Forwarding plain HTTP to public sites on port 80 requires explicit opt-in. Apps that ignore the proxy, UDP games and SSH do not gain internet access through zRelay.
+Android documents [tethering and IPv4 address translation](https://source.android.com/docs/core/ota/modular-system/tethering). zRelay uses a [Wi-Fi Direct group](../app/src/main/java/ai/twolab/relay/DirectGroup.java) for the local link. Use the PAC URL or enter the proxy address manually. An approved laptop can [get Connect from the phone](PROXY-SETUP.md) over local Wi-Fi before it has internet access. With **Auto proxy discovery** enabled, Connect checks signed replies from the paired phone and [configures a separate browser window](../desktop/os_browser.go) on macOS, Windows or Linux. The local setup page uses HTTP. Forwarding plain HTTP to public sites on port 80 requires explicit opt-in. This web mode only handles proxy-aware traffic. For Git over SSH or applications that send UDP, use [Full tunnel](CONNECT.md#full-tunnel).
 
 ## One HTTPS page, two TCP connections
 
@@ -41,6 +41,19 @@ sequenceDiagram
 [LocalProxy](../app/src/main/java/ai/twolab/relay/LocalProxy.java) implements [HTTP CONNECT, RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6). The proxy sees the requested host and port. Once the tunnel opens, the browser verifies the website’s certificate and zRelay copies encrypted bytes in both directions. Plain HTTP lacks this protection.
 
 **Approved** means the phone authorized the laptop. **CONNECT 200** means the tunnel opened. The website’s HTTP status comes later. A **CONNECT 502** can point to a failed DNS lookup, no permitted address or a failed outbound connection. Check the laptop’s [request counters](CONNECT.md#web-traffic) to distinguish these cases.
+
+## What Full tunnel changes
+
+With **Settings → Proxy → Full tunnel** enabled, every approved IP can reach public TCP and UDP ports. Connect’s `-full` mode creates a virtual network interface on the laptop and changes routes and DNS. The administrator must confirm the change. The phone verifies the laptop’s approval, and Connect checks signed discovery replies against the paired phone’s public key.
+
+| Traffic | How it travels |
+|---|---|
+| TCP | [Connect](../desktop/tunnel_relay.go) opens an HTTP CONNECT stream to the phone for each destination. Public ports 1–65535 include SSH on 22. TLS and SSH remain end to end. The web HTTP switch does not block cleartext streams to port 80 in this mode. |
+| UDP | After approval, Connect requests a session token over local HTTP. The [phone](../app/src/main/java/ai/twolab/relay/TunnelDatagrams.java) checks the sender and token before relaying datagrams to a public address and port. Replies return to the initiating flow. |
+| DNS | The laptop’s configured resolver uses the tunnel. The default is [Cloudflare’s 1.1.1.1](https://developers.cloudflare.com/1.1.1.1/privacy/public-dns-resolver/). The `-dns` option accepts a different public IPv4 resolver. Applications can have separate DNS settings. |
+| IPv4 ping | [Android](../app/src/main/java/ai/twolab/relay/AndroidTunnelUplink.java) sends a real ICMP echo request with a `SOCK_DGRAM` ping socket. Phone policy, mobile networks or the target can prevent a reply. Other ICMP operations are outside this mode. |
+
+The relay rejects private internet destinations and provides no inbound port forwarding. A local network route on the laptop may still reach a local device directly. The tunnel depends on routing, available drivers and the phone’s upstream connection. A session token checks access without encrypting the payload. The private Wi-Fi link has no additional VPN encryption or guaranteed protection from traffic using another interface.
 
 ## Does it count against sharing data?
 

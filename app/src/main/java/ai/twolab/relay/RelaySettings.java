@@ -21,7 +21,7 @@ final class RelaySettings {
             false, true, false, true, false, true, false, "", "");
 
     final int port, idleMinutes, stopMinutes, budgetMB, maxSessions;
-    final boolean discovery, openPage, http, https, korean, keepAwake, randomWifi, splice;
+    final boolean discovery, openPage, http, https, korean, keepAwake, randomWifi, splice, fullTunnel;
     final String ssid, passphrase;
 
     RelaySettings(int port, int idleMinutes, int stopMinutes, int budgetMB,
@@ -35,19 +35,19 @@ final class RelaySettings {
                   boolean discovery, boolean openPage, boolean http, boolean https, boolean korean,
                   boolean keepAwake, boolean randomWifi, String ssid, String passphrase, int maxSessions) {
         this(port, idleMinutes, stopMinutes, budgetMB, discovery, openPage, http, https, korean,
-                keepAwake, randomWifi, ssid, passphrase, maxSessions, DEFAULT_SPLICE);
+                keepAwake, randomWifi, ssid, passphrase, maxSessions, DEFAULT_SPLICE, false);
     }
 
     RelaySettings(int port, int idleMinutes, int stopMinutes, int budgetMB,
                   boolean discovery, boolean openPage, boolean http, boolean https, boolean korean,
                   boolean keepAwake, boolean randomWifi, String ssid, String passphrase, int maxSessions,
-                  boolean splice) {
+                  boolean splice, boolean fullTunnel) {
         if (port < 1024 || port > 65535 || port == DISCOVERY_PORT
                 || idleMinutes < 0 || idleMinutes > 1440
                 || maxSessions < LocalProxy.MIN_SESSIONS || maxSessions > LocalProxy.MAX_SESSIONS
                 || stopMinutes < 0 || stopMinutes > 1440
                 || budgetMB < 0 || budgetMB > 999999
-                || !(http || https)
+                || !(http || https || fullTunnel)
                 || !validWifi(ssid, passphrase)) throw new IllegalArgumentException();
         this.port = port;
         this.maxSessions = maxSessions;
@@ -55,10 +55,11 @@ final class RelaySettings {
         this.idleMinutes = idleMinutes;
         this.stopMinutes = stopMinutes;
         this.budgetMB = budgetMB;
-        this.discovery = discovery;
+        this.fullTunnel = fullTunnel;
+        this.discovery = discovery || fullTunnel;
         this.openPage = openPage;
         this.http = http;
-        this.https = https;
+        this.https = https || fullTunnel;
         this.korean = korean;
         this.keepAwake = keepAwake;
         this.randomWifi = randomWifi;
@@ -85,14 +86,15 @@ final class RelaySettings {
                 p.getInt("budget", d.budgetMB), p.getBoolean("discovery", d.discovery), p.getBoolean("page", d.openPage),
                 p.getBoolean("http", d.http), p.getBoolean("https", d.https), p.getBoolean("korean", false),
                 p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "",
-                p.getInt("maxSessions", d.maxSessions), p.getBoolean("splice", d.splice));
+                p.getInt("maxSessions", d.maxSessions), p.getBoolean("splice", d.splice),
+                p.getBoolean("fullTunnel", d.fullTunnel));
     }
 
     // Store only a versioned consent choice, never the session or its traffic.
     // New optional data flows need fresh consent, even when no OS dialog is needed.
     private int noticeVersion() {
         // Android 13 changes both the permission and the disclosure shown.
-        return SharingNotice.version(discovery,http) + (android.os.Build.VERSION.SDK_INT >= 33 ? 10 : 0);
+        return SharingNotice.version(discovery,http,fullTunnel) + (android.os.Build.VERSION.SDK_INT >= 33 ? 10 : 0);
     }
 
     boolean noticeAccepted(Context context) {
@@ -169,7 +171,7 @@ final class RelaySettings {
                 if (!validWifi(name, password)) throw new GeneralSecurityException();
             }
             return new RelaySettings(port, idleMinutes, stopMinutes, budgetMB,
-                    discovery, openPage, http, https, korean, keepAwake, randomWifi, name, password, maxSessions, splice);
+                    discovery, openPage, http, https, korean, keepAwake, randomWifi, name, password, maxSessions, splice, fullTunnel);
         }
     }
 
@@ -180,9 +182,10 @@ final class RelaySettings {
                 .putInt("idle", idleMinutes).putInt("stop", stopMinutes)
                 .putInt("budget", budgetMB)
                 .putBoolean("discovery", discovery).putBoolean("page", openPage)
+                .putBoolean("fullTunnel", fullTunnel)
                 .putBoolean("http", http).putBoolean("https", https).putBoolean("korean", korean)
                 .putBoolean("keepAwake", keepAwake).putBoolean("randomWifi", randomWifi);
-        // A saved change to either optional data flow invalidates the previous choice.
+        // A saved change to an optional data flow invalidates the previous choice.
         // Restoring that mode before sharing again must not revive the old consent.
         if (!noticeAccepted(context)) edit.remove("sharingNotice");
         // Blank means keep the saved credentials, including on a general settings reset.

@@ -20,6 +20,19 @@ public final class SessionMeterTest {
         if(!meter.allowed("192.168.1.2")||meter.remaining()!=1_000_000_000L)throw new AssertionError();
         SessionMeter none=new SessionMeter(p,0);
         if(!none.unmetered()||meter.unmetered()||none.reserve(65536)!=65536||none.remaining()!=-1||none.exhausted())throw new AssertionError();
-        System.out.println("SessionMeter PASS: 24 clients, shared limit, extension, default unlimited");
+        SessionMeter packets=new SessionMeter(p,1);
+        if(!none.reservePacket(65000)||none.remaining()!=-1||packets.reservePacket(-1))throw new AssertionError();
+        ExecutorService writers=Executors.newFixedThreadPool(8);
+        AtomicLong spent=new AtomicLong();
+        for(int i=0;i<24;i++)writers.execute(()->{
+            while(packets.reservePacket(65507))spent.addAndGet(65507);
+        });
+        writers.shutdown();
+        if(!writers.awaitTermination(10,TimeUnit.SECONDS)||spent.get()!=15L*65507
+                ||packets.remaining()!=1_000_000L-spent.get())throw new AssertionError();
+        int last=(int)packets.remaining();
+        if(packets.reservePacket(last+1)||packets.reserve(last)!=last||!packets.exhausted()
+                ||packets.reservePacket(1))throw new AssertionError();
+        System.out.println("SessionMeter PASS: 24 clients, shared limit, indivisible packets, extension, default unlimited");
     }
 }

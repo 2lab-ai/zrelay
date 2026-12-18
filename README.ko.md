@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/icon.svg" width="68" alt=""></p>
 <h1 align="center">zRelay</h1>
-<p align="center"><strong>안드로이드 폰의 인터넷을 노트북 브라우저에서 쓰세요.</strong></p>
+<p align="center"><strong>안드로이드 폰의 인터넷을 노트북에서 쓰세요.</strong></p>
 <p align="center">
   <a href="README.md">English</a> · 한국어 &nbsp; / &nbsp;
   <a href="https://github.com/2lab-ai/zrelay/releases">다운로드</a> ·
@@ -13,9 +13,11 @@ GitHub에 버그를 제보하던 중 사무실 인터넷이 끊겼습니다. 첨
 
 ![노트북이 전용 Wi-Fi로 HTTPS 연결을 요청하면 휴대폰이 승인 여부를 확인하고 웹사이트에 연결합니다.](docs/route.ko.svg)
 
-## 연결하기
+Git을 SSH로 쓰거나 웹 프록시를 따르지 않는 앱이 필요하다면 [전체 터널](docs/CONNECT.md#전체-터널)을 선택하세요. 공개 인터넷의 TCP·UDP와 DNS 요청을 휴대폰으로 보냅니다. 노트북 관리자 권한이 필요합니다. 웹만 쓴다면 아래 기본 설정으로 시작하세요.
 
-인터넷에 연결된 Android 11 이상 휴대폰에 [zRelay.apk](https://github.com/2lab-ai/zrelay/releases)를 설치하세요. **노트북에서 인터넷이 안 돼도 휴대폰에서 Connect를 바로 받을 수 있습니다.** 계정 가입, 루팅, 인증서 설치는 필요 없습니다.
+## 웹 연결하기
+
+인터넷에 연결된 Android 11 이상 휴대폰에 [zRelay.apk](https://github.com/2lab-ai/zrelay/releases)를 설치하세요. **노트북에서 인터넷이 안 돼도 휴대폰에서 Connect를 바로 받을 수 있습니다.** 기본 웹 모드에는 계정 가입, 관리자 권한, 인증서 설치가 필요 없습니다.
 
 한국어로 보려면 **Settings → Language → 한국어 → Save**를 선택하세요.
 
@@ -35,9 +37,15 @@ Connect가 전용 Wi-Fi에서 등록한 휴대폰을 찾아 macOS, Windows, Linu
 
 [Connect 시연 영상](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-ko.mp4) · [로그인할 때 자동 실행하기](docs/CONNECT.md#로그인할-때-자동-실행하기)
 
+## 전체 터널
+
+휴대폰에서 **설정 → 프록시 → 전체 터널**을 켜고 저장한 뒤 공유를 다시 시작하세요. 자동 검색도 함께 켜집니다. 노트북에서 [Connect 파일과 실행 환경을 확인](docs/CONNECT.md#전체-터널)한 뒤 관리자 권한으로 `-full` 옵션을 사용하세요. Windows에는 별도로 Wintun 드라이버 라이브러리가 필요합니다.
+
+승인된 노트북은 SSH 22번을 비롯한 공개 인터넷의 TCP·UDP 포트에 연결할 수 있습니다. 기본 DNS는 `1.1.1.1`입니다. IPv4 핑은 휴대폰과 목적지가 허용할 때 작동합니다. 전용 Wi-Fi 구간에 VPN 암호화가 추가되지는 않습니다. 민감한 통신에는 HTTPS나 SSH를 사용하세요. `q`와 Enter 또는 Ctrl+C로 종료하면 노트북 설정을 복원합니다.
+
 ## 공유 범위
 
-- **웹 접속**은 기본으로 HTTPS 443 포트를 사용합니다. 일반 HTTP 80 포트는 설정에서 켤 수 있고, 내용이 암호화되지 않습니다. 프록시 설정을 무시하는 앱이나 UDP를 쓰는 게임은 연결되지 않을 수 있습니다.
+- **웹 모드**는 기본으로 HTTPS 443번 포트를 사용합니다. 일반 HTTP 80번 포트는 설정에서 켤 수 있으며 내용이 암호화되지 않습니다. 웹용 HTTP 스위치를 꺼도 전체 터널의 TCP 80번 연결은 차단되지 않습니다.
 - **기기 승인**에서 노트북별로 승인과 차단을 결정하고 IP별 사용량을 확인할 수 있습니다. 시간과 데이터 한도는 전체 기기에 함께 적용됩니다. 실제 연결 대수는 휴대폰과 Wi-Fi 하드웨어에 따라 달라집니다.
 - **사용량**은 앱이 중계한 데이터의 합계입니다. 요금과 공유 한도 차감은 통신사에서 확인하세요. [연결 원리와 사용량 집계](docs/HOW-IT-WORKS.ko.md)
 
@@ -45,6 +53,7 @@ Connect가 전용 Wi-Fi에서 등록한 휴대폰을 찾아 macOS, Windows, Linu
 
 | 증상 | 먼저 확인할 내용 |
 |---|---|
+| 앱이 프록시 설정을 무시함 | [전체 터널 조건](docs/CONNECT.md#전체-터널)을 확인하세요. 외부에서 들어오는 포트 포워딩과 사설망 목적지는 지원하지 않습니다. |
 | 승인 후에도 특정 사이트가 안 열림 | 노트북 안내 페이지에서 사이트를 열기 전후의 [요청·연결·응답 수치](docs/CONNECT.md#승인했는데-사이트가-안-열릴-때)를 비교하세요. |
 | 폰을 잠그면 Wi-Fi 이름이 사라짐 | **설정 → 화면 잠금 → 연결 기록**을 확인하고 [Wi-Fi 연결과 인터넷 접속을 따로 검사](docs/CONNECT.md#화면-잠금-진단)하세요. |
 | 암호가 매번 바뀜 | **설정 → 전용 Wi-Fi → Android 임시 핫스팟 사용**을 끄세요. |

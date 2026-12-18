@@ -11,12 +11,22 @@ What leaves your phone
 
 Nearby devices can see the network name. Devices on the private network can request setup details, including local addresses, port, proxy settings and their own approval status. Optional discovery also returns a signed session identifier and a public key that can identify this installation across sessions, even before approval. The private key stays in Android Keystore. An approved address can read its own connection and error counts.
 
-The proxy forwards traffic from approved local IP addresses, including requests made by laptop apps in the background. Android resolves destination names. DNS providers and network operators may observe connection details. Sites receive requests and the internet connection’s public IP address. The optional web test opens example.com. Those providers and sites apply their own retention policies.
+Approved laptops can download zRelay Connect from the phone over local HTTP. The setup page suggests an operating system in the browser. The ZIP and its checksum come from the installed app. The desktop program runs only if you start it on the laptop.
+
+The proxy forwards traffic from approved local IP addresses, including requests made by laptop apps in the background. In web mode, Android resolves destination names sent to the proxy. DNS providers and network operators may observe connection details. Sites receive requests and the internet connection’s public IP address. The optional web test opens example.com. Those providers and sites apply their own retention policies.
 
 zRelay handles destination names in memory and relays HTTPS without decrypting the content. Plain HTTP, if enabled, can expose URLs, cookies, headers and content to others on the path. Local setup uses HTTP and discovery can use UDP. Signatures verify origin but do not encrypt messages. Prefer HTTPS and only admit trusted devices. Local addresses can be reassigned.
+
+Optional full tunnel
+
+Full tunnel is off by default. Enabling it turns on discovery and allows any approved laptop to reach public destinations on TCP and UDP ports, including ports used by unencrypted services. The separate web HTTP setting does not block those connections. The phone handles destination addresses, ports, data and supported IPv4 ping requests. Public services see the phone network’s public address.
+
+When you run Connect with -full, it changes laptop routes and DNS with administrator privileges. Traffic routed through the tunnel can include background apps. The default DNS resolver is Cloudflare at 1.1.1.1. Use -dns with another public IPv4 address to change it. The resolver can receive queried domain names and the public address of your connection. Its privacy and retention policies apply. Apps with their own DNS settings can use a different resolver.
+
+The local connection uses private Wi-Fi. Pairing verifies the phone and a session token authorizes datagrams. These checks do not add VPN encryption. Use HTTPS, SSH or another encrypted protocol for sensitive data. Quit Connect normally to restore settings and check routes and DNS after an interruption.
 
 Storage and deletion
 
 The developer runs no relay server for this traffic. zRelay has no user accounts, ads or analytics, does not sell data and does not save visited sites or message bodies. Local addresses, approvals and usage counts are kept in memory for the session. The last ten service events, including times and power status, stay on the phone until replaced or cleared under Settings → Screen lock → Connection history. Copy places this history on the system clipboard.
 
-The app keeps your sharing notice choice and settings, the saved Wi-Fi name, a password encrypted using Android Keystore and any pairing identity across sessions. Android app storage can also hold a restart marker. Clear app storage or uninstall to remove local app data. Separately forget the Wi-Fi network on the laptop. If using zRelay Connect, quit it and run it with -forget to remove its saved phone fingerprint.
+The app keeps your sharing notice choice and settings, the saved Wi-Fi name, a password encrypted using Android Keystore and any pairing identity across sessions. Android app storage can also hold a restart marker. Clear app storage or uninstall to remove local app data. Separately forget the Wi-Fi network on the laptop. If using zRelay Connect, quit it and run it with -forget from the same laptop account to remove its saved phone fingerprint. Administrator and regular accounts can have separate settings. Delete downloaded ZIPs and extracted files separately.

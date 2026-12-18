@@ -227,13 +227,16 @@ public final class MainActivity extends RelayScreen {
                 "Mac\nSystem Settings → Network → Wi-Fi → Details → Proxies. Turn on Automatic proxy configuration and enter the PAC URL.\n\n"+
                 "Windows\nSettings → Network & internet → Proxy. Enable Use setup script and enter the PAC URL.\n\n"+
                 "Manual entry\nUse "+host+" and port "+o.port+" for "+protocols(o)+".\n\n"+
-                "Restore your previous settings when done. UDP and apps that ignore the proxy are unsupported.":
+                "Restore your previous settings when done. PAC and manual proxy settings do not route UDP or apps that ignore the proxy.":
                 "먼저 노트북을 전용 Wi-Fi에 연결하세요. 다음 주소를 브라우저에서 열고 휴대전화에서 같은 IP를 승인하세요.\n\n"+
                 root+"\n\nmacOS · Windows · Linux용 Connect\n이 주소에서 ZIP을 받아 ‘Connect 다운로드 검증’으로 SHA-256을 확인하세요. 페어링하려면 Wi-Fi를 시작하기 전에 설정에서 프록시 자동 검색을 켜세요.\n\n자동 프록시 구성(PAC)\n"+root+"proxy.pac\n\n"+
                 "Mac\n시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시에서 자동 프록시 구성에 위 PAC 주소를 입력하세요.\n\n"+
                 "Windows\n설정 → 네트워크 및 인터넷 → 프록시에서 설정 스크립트 사용을 켜고 PAC 주소를 입력하세요.\n\n"+
                 "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
-                "종료 후 원래 설정으로 복원하세요. 프록시를 무시하는 앱과 UDP는 지원하지 않습니다.";
+                "종료 후 원래 설정으로 복원하세요. PAC와 수동 설정으로는 프록시를 무시하는 앱과 UDP를 중계할 수 없습니다.";
+        if(o.fullTunnel)tip+=tr(
+                "\n\nFull tunnel\nRun the verified Connect program as administrator with -full. Windows requires Wintun. Review the route changes, type yes to accept and enter the pairing code when prompted.",
+                "\n\n전체 터널\n검증한 Connect에 -full 옵션을 지정해 관리자 권한으로 실행하세요. Windows에서는 Wintun이 필요합니다. 네트워크 경로 변경 내용을 확인한 뒤 동의하면 yes를 입력하고 요청 시 페어링 코드를 입력하세요.");
         if(o.discovery)tip+=tr(
                 "\n\nzRelay Connect options for macOS and Windows\nAfter pairing, run Connect with -autostart enable for startup at next login. Use -autostart disable to remove it.\n\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
                 "\n\nmacOS와 Windows용 zRelay Connect 실행 옵션\n최초 등록 후 Connect에 -autostart enable 옵션을 주면 다음 로그인부터 자동 실행됩니다. 해제는 -autostart disable입니다.\n\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
@@ -251,8 +254,9 @@ public final class MainActivity extends RelayScreen {
         requestAccess();
     }
     private void showNotice(RelaySettings options){
-        String body=new SharingNotice(korean).message(Build.VERSION.SDK_INT>=33,options.discovery,options.http);
-        new AlertDialog.Builder(this).setTitle(tr("Use your phone as a web proxy?","휴대전화를 웹 프록시로 사용하시겠어요?"))
+        String body=new SharingNotice(korean).message(Build.VERSION.SDK_INT>=33,options.discovery,options.http,options.fullTunnel);
+        new AlertDialog.Builder(this).setTitle(options.fullTunnel?tr("Allow full tunnel access?","전체 터널 연결을 허용할까요?")
+                :tr("Use your phone as a web proxy?","휴대전화를 웹 프록시로 사용하시겠어요?"))
                 .setMessage(body)
                 .setNegativeButton(tr("Cancel","취소"),null)
                 .setNeutralButton(tr("Privacy","처리방침"),(d,w)->openPrivacy())
@@ -328,9 +332,9 @@ public final class MainActivity extends RelayScreen {
         set(wifiStatus,o.randomWifi?tr("Temporary credentials for this session","이번 공유에만 쓰는 임시 이름과 암호"):
                 tr("Saved name and password · reused next time","저장된 이름과 암호 · 다음 공유에도 유지"));
         boolean helper=ready?r.discoveryReady&&o.discovery:o.discovery;
-        String connectionMode=helper?tr("Auto setup","자동 설정"):tr("Manual setup","수동 설정");
+        String connectionMode=o.fullTunnel?tr("Full tunnel","전체 터널"):helper?tr("Auto setup","자동 설정"):tr("Manual setup","수동 설정");
         set(subline,checking?tr("Waiting to verify the network before new connections.","Wi-Fi를 확인한 뒤 새 연결을 받을게요."):paused?tr("Add 1 GB below to resume sharing.","아래에서 1 GB를 추가하면 다시 연결할 수 있어요."):
-                !on?connectionMode+"  ·  "+protocols(o):
+                !on?connectionMode+"  ·  "+(o.fullTunnel?"TCP · UDP":protocols(o)):
                 !ready?tr("Waiting for the network address…","주소가 나타날 때까지 잠시 기다려 주세요."):
                 r.recovered&&r.clients().isEmpty()?tr("Wi-Fi restored. Approve each laptop again.","Wi-Fi를 복구했어요. 각 노트북을 다시 승인하세요."):
                 r.routeLabel());
@@ -351,7 +355,7 @@ public final class MainActivity extends RelayScreen {
                 "최근 앱에서 닫아도 공유는 계속됩니다. 끄려면 ‘공유 종료’를 누르세요. "+
                 (o.stopMinutes==0?"":"공유 시작 "+o.stopMinutes+"분 후 종료됩니다. ")+
                 "공유가 허용된 회선에서만 사용하세요. 데이터 요금과 공유 한도가 적용될 수 있어요."));
-        set(guideTitle,helper?tr("Automatic setup","노트북 자동 설정"):o.discovery?tr("Connect unavailable","Connect를 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
+        set(guideTitle,helper?connectionMode:o.discovery?tr("Connect unavailable","Connect를 시작할 수 없어요"):tr("Manual setup","노트북 수동 설정"));
         String steps;
         if(!korean){
             steps=ready?"1   Join the Wi-Fi shown above. Stay connected even if it says “No internet.”":
@@ -359,8 +363,13 @@ public final class MainActivity extends RelayScreen {
                     "1   Turn on Wi-Fi and mobile data. Turn off the regular hotspot first. Other devices will disconnect.");
             if(helper){
                 steps+="\n\n2   Open the setup address on your laptop. Approve its IP here and download Connect directly from this phone.";
-                steps+="\n\n3   Verify the ZIP. Unzip and run Connect, then enter the code on first use. "+(o.openPage?"The setup page opens automatically.":"");
-                steps+="\n\nThe separate Chrome or Edge window closes on disconnect. Save your work first.";
+                if(o.fullTunnel){
+                    steps+="\n\n3   Verify and extract the ZIP. Run Connect with -full as administrator. Windows requires Wintun.";
+                    steps+="\n\n4   Review the route changes. Type yes to accept, then enter the code on first use.";
+                }else{
+                    steps+="\n\n3   Verify the ZIP. Unzip and run Connect, then enter the code on first use. "+(o.openPage?"The setup page opens automatically.":"");
+                    steps+="\n\nThe separate Chrome or Edge window closes on disconnect. Save your work first.";
+                }
             }else{
                 steps+="\n\n2   Open the phone’s setup address in a browser and approve the laptop IP here.";
                 steps+="\n\n3   Set "+protocols(o)+" to "+(ready?r.address:"the IP shown here")+" on port "+o.port+".";
@@ -371,8 +380,13 @@ public final class MainActivity extends RelayScreen {
                     "1   Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.");
             if(helper){
                 steps+="\n\n2   노트북에서 접속 주소를 여세요. 여기서 노트북 IP를 승인하고 노트북에서 Connect를 받으세요.";
-                steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. 첫 연결 때 위 코드를 입력하세요."+(o.openPage?" 연결 안내가 자동으로 열립니다.":"");
-                steps+="\n\n별도 Chrome 또는 Edge 창은 연결이 끊기면 닫힙니다. 먼저 작업을 저장하세요.";
+                if(o.fullTunnel){
+                    steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 관리자 권한으로 Connect에 -full 옵션을 지정해 실행하세요. Windows에서는 Wintun이 필요합니다.";
+                    steps+="\n\n4   네트워크 경로 변경 내용을 확인하고 동의하면 yes를 입력하세요. 첫 연결 때 위 코드를 입력하세요.";
+                }else{
+                    steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. 첫 연결 때 위 코드를 입력하세요."+(o.openPage?" 연결 안내가 자동으로 열립니다.":"");
+                    steps+="\n\n별도 Chrome 또는 Edge 창은 연결이 끊기면 닫힙니다. 먼저 작업을 저장하세요.";
+                }
             }else{
                 steps+="\n\n2   브라우저에서 "+(ready?"위 접속 주소를":"Wi-Fi를 연 뒤 표시되는 주소를")+" 열고 휴대전화에서 승인하세요.";
                 steps+="\n\n3   "+protocols(o)+" 프록시 서버에 "+(ready?r.address:"앱에 표시된 IP")+", 포트에 "+o.port+" 값을 입력하세요.";
@@ -417,6 +431,7 @@ public final class MainActivity extends RelayScreen {
                 boolean waiting=c.state==NetworkPolicy.PENDING;
                 LinearLayout card=block(waiting?pending:devices,surface,10);
                 if(waiting)text(card,tr("Match this IP on your laptop","노트북 화면의 IP와 비교하세요"),13,muted,false,0);
+                if(o.fullTunnel)text(card,tr("Full tunnel · public TCP and UDP ports","전체 터널 · 인터넷의 공개 TCP·UDP 포트"),13,ink,true,4);
                 text(card,c.ip,waiting?21:17,ink,true,waiting?5:0);
                 if(!waiting)counters.put(c.ip,text(card,"",13,muted,false,4));
                 LinearLayout actions=row(card,false,9);

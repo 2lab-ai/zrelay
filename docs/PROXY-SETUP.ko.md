@@ -1,8 +1,10 @@
 # 노트북에서 인터넷 연결하기
 
-[English](PROXY-SETUP.md) · [연결 상태 점검](CONNECT.md#승인했는데-사이트가-안-열릴-때)
+[English](PROXY-SETUP.md) · [전체 터널](#전체-터널) · [연결 상태 점검](CONNECT.md#승인했는데-사이트가-안-열릴-때)
 
 **노트북에 인터넷이 안 돼도 휴대폰에 표시된 주소부터 열어 보세요.** 안내 페이지와 휴대폰에 들어 있는 Connect 파일은 전용 Wi-Fi로 직접 받습니다. 프록시를 설정하기 전에도 열 수 있습니다.
+
+Connect의 기본 웹 모드에서는 전용 브라우저 창을 엽니다. SSH, UDP나 다른 앱을 쓰려면 Wi-Fi를 열기 전에 [전체 터널](#전체-터널)을 켜고 아래의 관리자용 명령을 사용하세요.
 
 ## 휴대폰에서 Connect 받기
 
@@ -11,7 +13,7 @@
 3. 두 화면의 노트북 IP가 같으면 휴대폰에서 **승인**을 누르세요. 승인된 노트북만 파일을 받을 수 있습니다. 신뢰하는 기기만 승인하세요.
 4. **zRelay Connect 다운로드**에서 추천 운영체제를 확인한 뒤 프로세서를 선택하세요. Apple Silicon을 쓰는 Mac도 브라우저에서는 Intel로 표시될 수 있습니다. **이 Mac에 관하여**에서 확인하세요.
 
-| 노트북 | 선택할 ZIP | 압축을 푼 폴더에서 실행할 명령 |
+| 노트북 | 선택할 ZIP | 웹 모드 실행 명령 |
 |---|---|---|
 | Mac | Apple Silicon은 `macos-arm64`, Intel은 `macos-amd64` | `./zRelay-Connect` |
 | Windows | x64는 `windows-amd64`, Arm은 `windows-arm64` | PowerShell에서 `.\zRelay-Connect.exe` |
@@ -19,7 +21,7 @@
 
 휴대폰 앱에는 ZIP 6개가 모두 들어 있습니다. 앱은 선택한 파일을 전용 Wi-Fi로 전송하며, 안드로이드에서 외부 파일을 내려받거나 실행하지 않습니다. 다운로드 항목이 없거나 다운로드가 차단되면 [PAC 주소](#pac-주소로-연결하기)를 사용하세요. 인터넷 연결 후 [릴리스](https://github.com/2lab-ai/zrelay/releases)에서도 Connect를 받을 수 있습니다.
 
-**실행 전**에 [ZIP의 SHA-256을 확인](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing)하고 휴대폰의 **Connect 다운로드 검증**에서 같은 파일을 선택해 대조하세요. 별도로 확인한 해당 릴리스의 해시도 쓸 수 있습니다. Mac에서는 `shasum -a 256`, PowerShell에서는 `Get-FileHash -Algorithm SHA256`, Linux에서는 `sha256sum` 뒤에 ZIP 파일 이름을 입력하세요. 같은 로컬 HTTP 페이지에서 받은 해시는 파일 손상을 확인하는 데 쓸 수 있지만, 파일의 출처까지 검증하지는 못합니다. 운영체제가 실행을 차단하면 보안 설정을 유지하고 PAC로 연결하세요.
+**압축을 풀기 전**에 [ZIP의 SHA-256을 확인](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing)하고 휴대폰의 **Connect 다운로드 검증**에서 같은 파일을 선택해 대조하세요. 별도로 확인한 해당 릴리스의 해시도 쓸 수 있습니다. Mac에서는 `shasum -a 256`, PowerShell에서는 `Get-FileHash -Algorithm SHA256`, Linux에서는 `sha256sum` 뒤에 ZIP 파일 이름을 입력하세요. 같은 로컬 HTTP 페이지에서 받은 해시는 파일 손상을 확인하는 데 쓸 수 있지만, 파일의 출처까지 검증하지는 못합니다. 운영체제가 실행을 차단하면 보안 설정을 유지하고 PAC로 연결하세요.
 
 ## 처음 한 번 휴대폰 등록하기
 
@@ -28,6 +30,14 @@
 Connect를 실행해 둔 상태에서 새로 열린 Chrome 또는 Edge 전용 창으로 접속하세요. Linux에서는 Chromium도 지원합니다. 공유를 새로 시작할 때마다 휴대폰에서 노트북 IP를 확인하고 다시 승인하세요. 연결이 끊기면 전용 창이 닫히므로 작업을 먼저 저장하세요.
 
 터미널에 `r`을 입력하고 Enter를 누르면 다시 연결하고, `q`를 입력하고 Enter를 누르면 종료합니다. 휴대폰을 찾지 못하면 실행 명령 끝에 `-host`와 휴대폰에 표시된 사설 IPv4 주소를 차례로 붙여 다시 실행하세요. Mac과 Windows에서는 [로그인할 때 Connect를 자동 실행](CONNECT.md#로그인할-때-자동-실행하기)할 수도 있습니다.
+
+## 전체 터널
+
+1. 휴대폰의 **설정 → 프록시 → 전체 터널**을 켜고 저장한 뒤 새로 공유를 시작하세요. 자동 검색과 HTTPS가 함께 켜집니다. 전용 Wi-Fi에 연결하세요. 파일이 필요하면 노트북을 승인해 ZIP을 받은 뒤 폰에서 먼저 검증하세요.
+2. 다른 Connect 세션을 종료하고 DNS 설정을 기록하세요. [운영체제별 조건](CONNECT.md#전체-터널)을 확인하세요. 압축을 푼 폴더에서 Mac과 Linux는 `sudo ./zRelay-Connect -full -lang ko`를 실행하세요. Windows는 아키텍처에 맞는 공식 서명본 [Wintun](https://www.wintun.net/) DLL을 실행 파일 옆에 두고 관리자 PowerShell에서 `.\zRelay-Connect.exe -full -lang ko`를 실행하세요. Connect는 자동으로 관리자 권한을 얻지 않습니다.
+3. 안내를 읽고 `yes`를 입력하세요. 등록 요청이 뜨면 폰의 12자리 연결 코드를 입력하세요. 폰에서 승인 대기 중인 IP가 노트북과 같으면 승인하세요. 사용 중에는 터미널을 열어 두세요. `q`와 Enter 또는 Ctrl+C로 종료하면 경로와 DNS를 복원합니다. Mac에서 강제 종료한 경우에는 Wi-Fi의 DNS가 바뀐 채로 남아 있으면 직접 복원하세요.
+
+이 모드에서는 백그라운드 앱을 포함해 공개 인터넷의 TCP·UDP 통신을 중계합니다. 기본 DNS는 `1.1.1.1`입니다. 변경하려면 실행 명령 끝에 `-dns`와 DNS 서버의 공인 IPv4 주소를 붙이세요. 전용 Wi-Fi 구간에 VPN 암호화가 추가되지는 않습니다. 사설망 목적지와 외부에서 들어오는 포트 포워딩은 지원하지 않습니다.
 
 ## PAC 주소로 연결하기
 

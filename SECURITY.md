@@ -16,4 +16,11 @@ We welcome reports about the Android app, the local setup page, the native relay
 - Approved laptops can download Connect over local HTTP. Compare the ZIP’s SHA-256 with **Verify Connect download** in the installed phone app or with the matching release through an independent, trusted channel. A checksum from the same page cannot authenticate the download. Keep OS security protections on and use the [PAC URL](docs/PROXY-SETUP.md#use-a-pac-url) if you cannot verify the ZIP.
 - Stop sharing when finished and restore the laptop’s proxy settings. If a credential may have leaked, change it before restarting.
 
+## Full tunnel
+
+- Full tunnel is optional and applies to **every approved laptop**. It keeps discovery and HTTPS enabled. Only run [Connect with `-full`](docs/CONNECT.md#full-tunnel) on a laptop you administer. Verify the ZIP against the trusted phone app before extracting it. Windows also requires the official signed [Wintun](https://www.wintun.net/) DLL matching the executable in the same folder.
+- The phone checks the approved source IP. Connect verifies the paired phone’s signed discovery replies. A token obtained over local HTTP authorizes datagrams. These controls provide no additional encryption on private Wi-Fi. Keep tokens, pairing codes and passwords out of logs and screenshots.
+- Full tunnel allows public TCP and UDP ports, including plain HTTP even when the web proxy’s HTTP switch is off. Use end-to-end protocols such as HTTPS and SSH. Check the DNS resolver before confirming. The default is Cloudflare at `1.1.1.1`. The resolver can see DNS queries and the network’s public address.
+- The relay blocks private destinations and offers no incoming port forwarding. It cannot prevent a laptop from using other network paths. Press `q` then Enter or Ctrl+C to end the session normally. Check routes and DNS after an interruption. On macOS, a forced exit can leave Wi-Fi DNS changed. Restore the original servers or automatic setting if needed. A separate administrator account can hold its own phone fingerprint.
+
 For details, see [how traffic flows](docs/HOW-IT-WORKS.md) and [how to check downloads](docs/BUILD.md#signing).

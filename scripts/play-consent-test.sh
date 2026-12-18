@@ -78,16 +78,23 @@ package ai.twolab.relay;
 import android.content.Context;
 public final class SettingsConsentTest {
     private static RelaySettings settings(int mask,boolean korean) {
-        return new RelaySettings(8787,0,0,0,(mask&1)!=0,true,(mask&2)!=0,true,korean,true,false,"","");
+        boolean tunnel=(mask&4)!=0;
+        return new RelaySettings(8787,0,0,0,(mask&1)!=0,true,(mask&2)!=0,!tunnel,korean,true,false,"","",
+                LocalProxy.DEFAULT_SESSIONS,RelaySettings.DEFAULT_SPLICE,tunnel);
     }
     public static void main(String[] args) throws Exception {
         int pairs=0;
-        for(int old=0;old<4;old++) for(int next=0;next<4;next++) {
+        assert !RelaySettings.DEFAULT.fullTunnel;
+        for(int old=0;old<8;old++) for(int next=0;next<8;next++) {
+            if((old&5)==5||(next&5)==5)continue;
             android.os.Build.VERSION.SDK_INT=32;
             Context app=new Context();
             assert !RelaySettings.load(app).noticeAccepted(app);
             RelaySettings prior=settings(old,false);
             prior.save(app);
+            RelaySettings loaded=RelaySettings.load(app);
+            assert loaded.fullTunnel==((old&4)!=0);
+            assert !loaded.fullTunnel || loaded.discovery && loaded.https;
             prior.acceptNotice(app);
             assert RelaySettings.load(app).noticeAccepted(app);
             long generation=RelaySettings.revision(app);

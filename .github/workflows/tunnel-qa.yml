@@ -1,0 +1,50 @@
+name: Check tunnel
+on:
+  push:
+    branches: ['play/verify-aab-378506fe-qa']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: desktop/go.sum
+      - name: Go source format
+        run: |
+          mkdir fmt
+          cp desktop/*.go fmt/
+          gofmt -w fmt/*.go
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gofmt
+          path: fmt
+          retention-days: 1
+      - name: Android API compile
+        shell: bash
+        run: |
+          set -eu
+          sdk="$ANDROID_HOME/platforms/android-37.0/android.jar"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -f "$sdk" || ! -x "$tools/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;35.0.0'
+          fi
+          app=app/src/main
+          mkdir -p generated classes
+          "$tools/aapt2" compile --dir "$app/res" -o res.zip
+          "$tools/aapt2" link -I "$sdk" --manifest "$app/AndroidManifest.xml" --java generated -o package.apk res.zip
+          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$sdk:$tools/core-lambda-stubs.jar" -d classes $(find "$app/java" generated -name '*.java')
+      - name: Run packet tests
+        if: always()
+        working-directory: desktop
+        run: |
+          go mod download
+          go mod verify
+          go list -m -f '{{.Path}} {{.Dir}}' all | tail -n +2 | while read -r name d; do echo "$name"; ls "$d" | grep -Ei 'license|copying|notice' || true; done
+          go test -v -count=1 -timeout 75s -bench 'Benchmark(Stack|Tunnel)' -benchmem ./...

@@ -20,6 +20,17 @@ final class SessionMeter implements LocalProxy.Gate {
         }while(!left.compareAndSet(value,Math.max(0L,value-n)));
         return (int)Math.min(value,n);
     }
+    // A datagram is indivisible. Leave the remainder available for smaller packets.
+    @Override public boolean reservePacket(int n){
+        if(n<0)return false;
+        long value;
+        do{
+            value=left.get();
+            if(value<0)return true;
+            if(value<n||value==0)return false;
+        }while(!left.compareAndSet(value,value-n));
+        return true;
+    }
     @Override public boolean unmetered(){return left.get()<0;}
     @Override public boolean exhausted(){return left.get()==0;}
     long remaining(){return left.get();}

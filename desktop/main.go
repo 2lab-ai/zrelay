@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -196,6 +197,8 @@ func readInput(ctx context.Context) <-chan string {
 func run() error {
 	lang := flag.String("lang", "en", msg("Language: en or ko", "언어: en 또는 ko"))
 	manual := flag.String("host", "", msg("Use the phone's private IPv4 address instead of automatic discovery", "자동 탐색이 안 될 때 휴대전화에 표시된 사설 IPv4 주소만 지정"))
+	full := flag.Bool("full", false, msg("Route public TCP, UDP and IPv4 ping via a TUN interface (administrator)", "관리자 권한으로 공용 TCP, UDP 및 IPv4 ping을 전체 터널로 연결"))
+	dns := flag.String("dns", "1.1.1.1", msg("Public IPv4 DNS server for -full", "-full에서 사용할 공용 IPv4 DNS 서버"))
 	system := flag.Bool("system", false, msg("Use the system proxy after confirmation", "시스템 프록시 사용 (사용자 확인 필요)"))
 	restore := flag.Bool("restore", false, msg("Recover system proxy settings after an interrupted session", "비정상 종료 뒤 이전 시스템 프록시 복구"))
 	forget := flag.Bool("forget", false, msg("Forget the paired phone", "저장한 휴대전화 등록 해제"))
@@ -225,9 +228,11 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
-	diagnostic, downloadSet, webSet := false, false, false
+	diagnostic, downloadSet, webSet, dnsSet := false, false, false, false
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "dns":
+			dnsSet = true
 		case "check":
 			diagnostic = true
 		case "check-url":
@@ -236,6 +241,13 @@ func run() error {
 			diagnostic, webSet = true, true
 		}
 	})
+	if dnsSet && !*full || *full && (diagnostic || *system || *forget || *restore || *login != "") {
+		return errors.New(msg("Use -full with optional -host, -dns and -lang only.", "-full에는 -host, -dns, -lang만 함께 사용할 수 있습니다."))
+	}
+	resolver, parseErr := netip.ParseAddr(*dns)
+	if *full && (parseErr != nil || !resolver.Is4() || !stackPublicIP(resolver)) {
+		return errors.New(msg("Use a public IPv4 address for -dns.", "-dns에 공용 IPv4 주소를 입력하세요."))
+	}
 	if diagnostic {
 		if *system || *forget || *restore || *login != "" || (downloadSet && *target == "") || (webSet && *web == "") {
 			return errors.New(msg("Use -check with optional -host, -lang and either -check-url URL or -check-web URL.", "-check에는 -host, -lang과 함께 -check-url URL 또는 -check-web URL을 하나만 지정할 수 있습니다."))
@@ -296,9 +308,14 @@ func run() error {
 		input = readInput(ctx)
 		fmt.Println(msg("zRelay Connect  ·  Press q + Enter or Ctrl+C to quit.", "zRelay Connect  ·  종료하려면 q + Enter 또는 Ctrl+C"))
 	}
-	if *system {
-		fmt.Println(msg("System proxy mode may affect other apps on this computer.", "연결 중에는 시스템 프록시를 변경합니다. 다른 앱에도 적용될 수 있습니다."))
-		fmt.Print(msg("Normal exit restores proxy settings. Type yes to continue. ", "정상 종료하면 복원됩니다. 계속하려면 yes를 입력하세요. "))
+	if *full || *system {
+		if *full {
+			fmt.Println(msg("Full tunnel changes this computer's routes and DNS for all apps. It does not encrypt traffic. DNS server", "전체 터널은 모든 앱의 경로와 DNS를 변경합니다. 터널 자체는 트래픽을 암호화하지 않습니다. DNS 서버"), resolver)
+			fmt.Println(msg("Enable Full tunnel on the phone. Confirm this laptop's IP before approving it.", "휴대전화에서 전체 터널을 켜고 노트북 IP를 확인한 뒤 승인하세요."))
+		} else {
+			fmt.Println(msg("System proxy mode may affect other apps on this computer.", "연결 중에는 시스템 프록시를 변경합니다. 다른 앱에도 적용될 수 있습니다."))
+		}
+		fmt.Print(msg("Normal exit restores settings. Type yes to continue. ", "정상 종료하면 복원됩니다. 계속하려면 yes를 입력하세요. "))
 		select {
 		case <-ctx.Done():
 			return nil
@@ -316,7 +333,11 @@ func run() error {
 	}
 	replies := make(chan observation, 16)
 	m := &monitor{links: networks, wake: make(chan struct{}, 1)}
-	if unattended {
+	connect := activate
+	if *full {
+		m.full = true
+		connect = m.fullActivator(resolver)
+	} else if unattended {
 		m.login = &cfg
 	} else if !*system {
 		m.manageLogin = terminalLogin(cfg, *lang, os.Stdin)
@@ -324,7 +345,7 @@ func run() error {
 	go m.discover(ctx, host, replies)
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
-	return m.watch(ctx, *system, path, pin, input, replies, check.C, activate)
+	return m.watch(ctx, *system || *full, path, pin, input, replies, check.C, connect)
 }
 
 func (m *monitor) watch(ctx context.Context, system bool, path, pin string, input <-chan string,
@@ -353,6 +374,8 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		select {
 		case <-ctx.Done():
 			return nil
+		case problem := <-m.tunnelFailure:
+			return problem
 		case line, ok := <-input:
 			if !ok {
 				input = nil
@@ -424,7 +447,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					return err
 				}
 				m.rediscover()
-				fmt.Println(msg("Disconnected. Proxy stopped. Reconnecting when the phone returns.", "연결이 끊겨 프록시 사용을 종료했습니다. 다시 연결되면 자동으로 시작합니다."))
+				fmt.Println(msg("Disconnected. Forwarding stopped. Reconnecting when the phone returns.", "연결이 끊겨 중계를 중지했습니다. 다시 연결되면 자동으로 시작합니다."))
 			}
 		case q := <-replies:
 			if ctx.Err() != nil {
@@ -500,6 +523,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if _, ok := err.(registrationError); !ok {
 					// Do not repeat system prompts or relaunch a failing browser.
 					failed = q.phone
+					if m.full { return err }
 					if m.login != nil {
 						fmt.Println(msg("Browser unavailable. Retrying in a minute.", "브라우저를 열지 못했습니다. 1분 뒤 다시 시도합니다."), err)
 					} else {
@@ -521,6 +545,10 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				continue
 			}
 			m.update(&active)
+			if m.full {
+				fmt.Println(msg("Full tunnel active. Use Ctrl+C or q + Enter to restore routes and DNS.", "전체 터널 연결 완료. Ctrl+C 또는 q + Enter로 경로와 DNS를 복원하세요."))
+				continue
+			}
 			fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요."))
 			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())
 			if m.login == nil {

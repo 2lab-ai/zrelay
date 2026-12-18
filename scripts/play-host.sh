@@ -12,8 +12,8 @@ java -cp "$work" PlaySources "$p"/*.java
 "${compiler[@]}" -d "$work" scripts/VerifyUpload.java tests/UploadRejections.java
 java -cp "$work" UploadRejections "$work"
 compiler+=(-source 8 -target 8 -Xlint:-options -proc:none)
-"${compiler[@]}" -d "$work" "$p"/{SharingNotice,ConnectDownloads,LocalProxy,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,ConnectDownloadsTest,LocalProxyTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
-for test in SharingNoticeTest PlayPortalTest ConnectDownloadsTest LocalProxyTest KernelPathTest RelayComparisonTest MultiDeviceTest NetworkPolicyTest SessionMeterTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
+"${compiler[@]}" -d "$work" "$p"/{SharingNotice,ConnectDownloads,LocalProxy,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,TunnelDatagrams,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,ConnectDownloadsTest,LocalProxyTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,NetworkPolicyTest,SessionMeterTest,TunnelDatagramsTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
+for test in SharingNoticeTest PlayPortalTest ConnectDownloadsTest LocalProxyTest KernelPathTest RelayComparisonTest MultiDeviceTest NetworkPolicyTest SessionMeterTest TunnelDatagramsTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
     java -ea -cp "$work" "ai.twolab.relay.$test"
 done
 "${compiler[@]}" -d "$work/direct" "$p"/{DirectGroup,LinkGuard}.java tests/direct/*.java
