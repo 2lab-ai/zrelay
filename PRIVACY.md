@@ -24,6 +24,8 @@ zRelay handles destination names in memory and relays HTTPS without decrypting t
 
 The developer runs no relay server for this traffic. zRelay has no user accounts, ads or analytics, does not sell data and does not save visited sites or message bodies. Local addresses, approvals and usage counts are kept in memory for the session. The last ten service events, including times and power status, stay on the phone until replaced or cleared under Settings → Screen lock → Connection history. Copy places this history on the system clipboard.
 
+With All apps, Connect on a Mac can send a public key and signature to the paired phone over local HTTP. This key can identify the Mac across sessions. The Mac keeps its private key locally. Only if you choose Remember this Mac does the phone save the full SHA-256 fingerprint for automatic approval on later connections. On the phone, select Remembered Macs → Forget to delete the fingerprint and block the current connection. Blocking the identified Mac also removes its fingerprint.
+
 The app keeps your sharing notice choice and settings, the saved Wi-Fi name, a password encrypted using Android Keystore and any pairing identity across sessions. Android app storage can also hold a restart marker. Clear app storage or uninstall to remove local app data. Separately forget the Wi-Fi network on the laptop. If using zRelay Connect, quit it and run it with -forget to remove its saved phone fingerprint.
 
 ---
@@ -53,5 +55,7 @@ zRelay는 목적지 이름을 메모리에서 처리하고 HTTPS 본문을 복�
 ## 보관 및 삭제
 
 개발자는 이 통신을 위한 중계 서버를 운영하지 않습니다. zRelay에는 계정, 광고, 분석 기능이 없습니다. 데이터를 판매하지 않으며 방문 사이트나 통신 본문을 기록하지 않습니다. 로컬 주소, 승인 상태와 사용량은 공유 중 메모리에 둡니다. 발생 시각과 전원 상태를 포함한 최근 서비스 기록 10건은 새 기록으로 대체되거나 설정 → 화면 잠금 → 연결 기록에서 삭제할 때까지 휴대폰에 남습니다. 복사를 누르면 시스템 클립보드에 담깁니다.
+
+모든 앱을 켜면 Mac의 Connect가 페어링한 휴대폰에 로컬 HTTP로 공개키와 서명을 보낼 수 있습니다. 공개키는 여러 세션에 걸쳐 같은 Mac을 식별할 수 있습니다. 개인키는 Mac에 보관합니다. 휴대폰에서 ‘이 Mac 기억’을 선택한 경우에만 재연결 자동 승인을 위해 전체 SHA-256 공개키 지문을 저장합니다. 휴대폰의 ‘기억한 Mac’에서 ‘잊기’를 누르면 지문을 삭제하고 현재 연결을 차단합니다. 해당 Mac을 식별한 상태에서 차단해도 지문이 삭제됩니다.
 
 공유 동의 여부, 앱 설정, 저장한 Wi-Fi 이름, Android Keystore로 암호화한 비밀번호와 페어링 정보는 공유가 끝나도 보관합니다. 세션 복구용 표시도 앱 저장소에 남을 수 있습니다. Android에서 앱 데이터를 지우거나 앱을 삭제하면 휴대폰에 저장된 앱 데이터가 삭제됩니다. 노트북의 저장된 Wi-Fi는 별도로 삭제하세요. zRelay Connect를 사용했다면 프로그램을 종료하고 -forget 옵션으로 실행하면 저장된 휴대폰 공개키 지문을 지울 수 있습니다.

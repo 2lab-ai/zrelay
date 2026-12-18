@@ -26,6 +26,14 @@ func osLoginFile() (string, error) {
 // launchd passes each argument directly. Run once at graphical login and
 // leave the helper stopped if the user quits or it cannot start.
 func loginBytes(exe, lang string) ([]byte, error) {
+	return macLoginBytes(exe, lang, []string{exe, "-autostart", "run", "-lang", lang})
+}
+
+func wifiBytes(exe, lang string) ([]byte, error) {
+	return macLoginBytes(exe, lang, []string{exe, "--wifi-run", "-lang", lang})
+}
+
+func macLoginBytes(exe, lang string, args []string) ([]byte, error) {
 	if !filepath.IsAbs(exe) || !utf8.ValidString(exe) || strings.IndexFunc(exe, func(r rune) bool {
 		return r < 0x20 || r == 0xfffe || r == 0xffff
 	}) >= 0 || (lang != "en" && lang != "ko") {
@@ -42,7 +50,7 @@ func loginBytes(exe, lang string) ([]byte, error) {
   <key>ProgramArguments</key>
   <array>
 `)
-	for _, arg := range []string{exe, "-autostart", "run", "-lang", lang} {
+	for _, arg := range args {
 		b.WriteString("    <string>")
 		if err := xml.EscapeText(&b, []byte(arg)); err != nil {
 			return nil, err

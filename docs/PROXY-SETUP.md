@@ -13,7 +13,7 @@
 
 | Laptop | ZIP to choose | Launch from the extracted folder |
 |---|---|---|
-| Mac | `macos-arm64` for Apple silicon, `macos-amd64` for Intel | Open `zRelay.command` or run `./zRelay-Connect` |
+| Mac | `macos-arm64` for Apple silicon, `macos-amd64` for Intel | Open `zRelay.command` to choose automatic or one-time setup |
 | Windows | `windows-amd64` for x64, `windows-arm64` for Arm | `.\zRelay-Connect.exe` in PowerShell |
 | Linux | `linux-amd64` for x86_64, `linux-arm64` for aarch64 | `./zRelay-Connect` |
 
@@ -23,12 +23,16 @@ The phone app includes all six ZIPs. It serves the selected file over private Wi
 
 ## Pair once
 
-Restore any PAC or proxy settings you changed for zRelay. Start Connect without flags. Enter the phone’s **12-character pairing code** at the prompt. Connect remembers the public key fingerprint and verifies the phone’s signed mode selection. With discovery enabled, devices on this Wi-Fi can request the installation’s public key before approval.
+Restore any PAC or proxy settings you changed for zRelay.
+
+**For automatic All apps on Mac**, extract the verified ZIP to a permanent local folder such as `~/Applications`. If you enabled browser startup at login, save your work and run `./zRelay-Connect -autostart disable` in the Connect folder first. Open `zRelay.command` and choose **Set up automatically**. [Pair the phone and register this Mac](CONNECT.md#mac-wi-fi) using the two separate codes. For each connection, use Touch ID if offered or your administrator password in the macOS system prompt. Never type the password into a web page.
+
+**For a manual connection**, choose **Just once** on Mac or run the executable without flags. Enter the phone’s **12-character pairing code** at the prompt. Connect remembers the public key fingerprint and verifies the phone’s signed mode selection. With discovery enabled, devices on this Wi-Fi can request the installation’s public key before approval.
 
 - **[All apps](CONNECT.md#all-apps).** Approve administrator access each time. Wait for **All apps connected** and open your usual apps. Connect temporarily sets routes and Cloudflare DNS (`1.1.1.1` and `1.0.0.1`). Windows 10 version 2004 or later needs the included `wintun.dll` next to the executable. Approve UAC. Linux needs IPv6, `pkexec`, `iproute2`, `resolvectl` and the systemd-resolved DNS stub.
-- **[Browser only](CONNECT.md#optional-browser-setup).** Use the separate Chrome or Edge window. Linux also supports Chromium. Save work before disconnecting because this window closes with the session. On Mac and Windows you can [open the browser at login](CONNECT.md#start-at-login). Background startup does not request administrator access for All apps.
+- **[Browser only](CONNECT.md#optional-browser-setup).** Use the separate Chrome or Edge window. Linux also supports Chromium. Save work before disconnecting because this window closes with the session. On Mac and Windows you can [open the browser at login](CONNECT.md#start-at-login). The browser login helper cannot start All apps.
 
-Keep Connect running. In each new sharing session, check and approve the laptop IP again. Press `r` then Enter to retry or `q` then Enter to quit and let Connect clean up. If Connect cannot find the phone, run the executable with `-host` followed by the displayed private IPv4 address.
+For manual connections, keep Connect running. In each new sharing session, check and approve the laptop IP again. Press `r` then Enter to retry or `q` then Enter to quit and let Connect clean up. If Connect cannot find the phone, run the executable with `-host` followed by the displayed private IPv4 address.
 
 ## Use a PAC URL
 
@@ -44,6 +48,6 @@ Open a new HTTPS site. If it fails to load, check whether **Requests** increases
 
 ## What the Mac’s Auto proxy discovery switch does
 
-**Auto proxy discovery** asks the network where to find a proxy script. [WPAD](https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-autoproxy-support) commonly uses DHCP or DNS for this step. zRelay leaves Android’s [Wi-Fi Direct](https://developer.android.com/reference/android/net/wifi/p2p/WifiP2pConfig.Builder) DHCP and DNS settings alone. The Mac may never learn the script address from that switch alone.
+**For the macOS authorization prompt when you join Wi-Fi, use [Connect’s automatic setup](CONNECT.md#mac-wi-fi).** The Mac’s **Auto proxy discovery** switch only looks for a proxy script. It cannot start All apps, route ping or connect Tailscale. [WPAD](https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-autoproxy-support) commonly uses DHCP or DNS for this step. zRelay leaves Android’s [Wi-Fi Direct](https://developer.android.com/reference/android/net/wifi/p2p/WifiP2pConfig.Builder) DHCP and DNS settings alone. The Mac may never learn the script address from that switch alone.
 
 zRelay serves the same script at `/proxy.pac` and `/wpad.dat` on the displayed proxy port. With discovery enabled, it also tries to serve `/wpad.dat` on the phone’s private Wi-Fi address at port 80. The phone shows whether this port is available. **Connect and the PAC URL both work without port 80.** The phone still checks approval before forwarding web traffic.

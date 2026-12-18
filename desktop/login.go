@@ -74,22 +74,22 @@ func (l loginConfig) install(exe, lang string, encode func(string, string) ([]by
 	if !filepath.IsAbs(exe) || (lang != "en" && lang != "ko") {
 		return os.ErrInvalid
 	}
-	existing, err := l.read()
-	if err != nil {
-		return err
-	}
-	if existing != nil {
-		if existing.Exe == exe && existing.Lang == lang {
-			return nil
-		}
-		return errors.New(msg("Run -autostart disable before changing the path or language.", "경로나 언어를 바꾸기 전에 -autostart disable을 실행하세요."))
-	}
 	b, err := encode(exe, lang)
 	if err != nil {
 		return err
 	}
 	if len(b) == 0 || len(b) > 1<<20 {
 		return os.ErrInvalid
+	}
+	existing, err := l.read()
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		if existing.Exe == exe && existing.Lang == lang && existing.Digest == sha256.Sum256(b) {
+			return nil
+		}
+		return errors.New(msg("Run -autostart disable before changing the mode, path or language.", "모드, 경로나 언어를 바꾸기 전에 -autostart disable을 실행하세요."))
 	}
 	record, err := json.Marshal(loginReceipt{exe, lang, sha256.Sum256(b)})
 	if err != nil {

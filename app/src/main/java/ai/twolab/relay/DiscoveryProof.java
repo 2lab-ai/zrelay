@@ -9,20 +9,21 @@ import java.util.Locale;
 final class DiscoveryProof {
     private final PrivateKey key;
     private final String descriptor, encodedKey;
-    final String code;
+    final String code, session;
 
     DiscoveryProof(KeyPair pair, String ip, int port, boolean launch, boolean full) throws GeneralSecurityException {
         key=pair.getPrivate();
         byte[] der=pair.getPublic().getEncoded();
         encodedKey=Base64.getEncoder().encodeToString(der);
         code=hex(MessageDigest.getInstance("SHA-256").digest(der),6).toUpperCase(Locale.ROOT);
-        byte[] session=new byte[16];
-        new SecureRandom().nextBytes(session);
+        byte[] random=new byte[16];
+        new SecureRandom().nextBytes(random);
+        session=hex(random,16);
         // Signed flags. Bit 0 opens the setup page, bit 1 requests all-app routing.
         int flags=(launch?1:0)|(full?2:0);
-        descriptor=" "+ip+" "+port+" "+hex(session,16)+" "+flags;
+        descriptor=" "+ip+" "+port+" "+session+" "+flags;
     }
-    private static String hex(byte[] a, int len){
+    static String hex(byte[] a, int len){
         final String chars="0123456789abcdef";
         StringBuilder s=new StringBuilder(len*2);
         for(int i=0;i<len;i++)s.append(chars.charAt((a[i]>>4)&15)).append(chars.charAt(a[i]&15));

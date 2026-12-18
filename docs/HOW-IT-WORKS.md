@@ -8,6 +8,8 @@
 
 Turn on **All apps** before starting Wi-Fi. The phone enables discovery and extended access together. Connect checks the signature on the phone’s session, address, port and mode against the paired key. It checks the laptop’s approval before asking for administrator access and verifies the session and approval again after the prompt.
 
+[Automatic setup on Mac](CONNECT.md#mac-wi-fi) also lets the phone recognize a Mac between sessions. Pairing tells Connect which phone to trust. Choosing **Remember and allow** on the phone saves a fingerprint of the Mac’s public key. The private key stays on the Mac. To request access again, Connect signs a fresh challenge with the session and local IP. The phone checks that signature before automatically approving the IP. The relay still checks each connection by IP, so block unused addresses. Use **Remembered Macs → Forget** to revoke access.
+
 Connect creates a temporary virtual network interface (TUN) and configures routes for public IPv4 and IPv6 (`2000::/3`). The phone stays reachable over Wi-Fi. More specific routes can take precedence. The laptop uses Cloudflare DNS (`1.1.1.1` and `1.0.0.1`) for this connection. Cloudflare can see domain names sent to it. Apps may use their own resolver. Normal exit removes the temporary routes and DNS settings.
 
 | Laptop traffic | What reaches the destination |

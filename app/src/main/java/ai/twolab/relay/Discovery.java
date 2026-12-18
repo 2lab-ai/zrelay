@@ -20,7 +20,7 @@ final class Discovery implements Closeable {
     private final AtomicBoolean closed=new AtomicBoolean();
     private long second=-1;
     private int replies;
-    final String code;
+    final String code, session;
 
     private static synchronized KeyPair identity() throws GeneralSecurityException, IOException{
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");
@@ -36,7 +36,7 @@ final class Discovery implements Closeable {
     }
     Discovery(Inet4Address ap,int prefix,NetworkPolicy gate,RelaySettings settings) throws IOException,GeneralSecurityException {
         identity=new DiscoveryProof(identity(),ap.getHostAddress(),settings.port,settings.openPage,settings.allApps());
-        code=identity.code;
+        code=identity.code;session=identity.session;
         policy=gate;
         byte[] b=ap.getAddress();
         int mask=-1<<(32-prefix);

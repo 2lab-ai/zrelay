@@ -11,6 +11,7 @@ We welcome reports about the Android app, the local setup page, the native relay
 ## What the phone trusts
 
 - Approval applies to a local IP address for the session. Android can reassign addresses. Approve only a laptop you recognize, compare both screens and block unused addresses.
+- For [automatic setup on Mac](docs/CONNECT.md#mac-wi-fi), match the Mac code and IP on both devices before choosing **Remember and allow**. The phone saves the Mac’s public key fingerprint and can approve its IP in a new session after checking a fresh signature. Keep the private key on the Mac. Use **Remembered Macs → Forget** if the Mac is lost or the key is exposed. Disabling startup on the Mac alone leaves the phone’s registration intact. Enter administrator credentials only in the expected macOS system prompt.
 - HTTPS passes through the proxy in a tunnel. DNS providers can see destination names. The setup page uses local HTTP. If you enable plain HTTP forwarding, intermediaries may read requests and responses.
 - Optional discovery exposes an installation public key to devices on the local network before approval. Check the pairing code on the phone when setting up Connect.
 - **All apps** asks for administrator access on a paired laptop to create a temporary network interface, routes and Cloudflare DNS settings. Only approve a verified copy of Connect. The relay adds no encryption. Local and more specific routes, including those of other VPNs, can take precedence. If sharing stops, applications can resume using other available networks.

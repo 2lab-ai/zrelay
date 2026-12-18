@@ -106,7 +106,9 @@ abstract class RelayScreen extends Activity {
 
 public final class MainActivity extends RelayScreen {
     final Handler clock=new Handler(Looper.getMainLooper());
-    LinearLayout devices,pending,info,summary,fingerprintBox;
+    LinearLayout devices,pending,info,summary,fingerprintBox,rememberedBox;
+    RememberedMacs remembered;
+    Set<String> shownMacs=Collections.emptySet();
     RelayService renderedSession;
     TextView fingerprint,footer,wifiStatus;
     Button extend;
@@ -189,6 +191,8 @@ public final class MainActivity extends RelayScreen {
         remaining=text(traffic,"",13,muted,false,5);
         extend=button(traffic,tr("Add 1 GB","1 GB 추가"),soft,ink,v->confirmExtra());
         text(traffic,tr("This app measures relayed data. Check your carrier app for your actual allowance.","앱이 중계한 양입니다. 남은 데이터는 통신사 앱에서 확인하세요."),12,muted,false,9);
+        remembered=new RememberedMacs(this);
+        rememberedBox=row(content,true,0);
         LinearLayout setup=block(content,surface,15);
         guideTitle=text(setup,tr("Setup","연결 방법"),17,ink,true,0);
         guide=text(setup,"",14,muted,false,12);guide.setLineSpacing(dp(4),1);
@@ -364,7 +368,7 @@ public final class MainActivity extends RelayScreen {
                 !on&&o.allApps()?tr("Connect sets up TCP, UDP and ping.","Connect가 TCP·UDP와 ping을 자동 설정합니다."):
                 !on?connectionMode+"  ·  "+protocols(o):
                 !ready?tr("Waiting for the network address…","주소가 나타날 때까지 잠시 기다려 주세요."):
-                r.recovered&&r.clients().isEmpty()?tr("Wi-Fi restored. Approve each laptop again.","Wi-Fi를 복구했어요. 각 노트북을 다시 승인하세요."):
+                r.recovered&&r.clients().isEmpty()?tr("Wi-Fi restored. Check device approvals.","Wi-Fi를 복구했어요. 기기 승인을 확인하세요."):
                 (helper&&o.allApps()?tr("All apps  ·  ","모든 앱  ·  "):"")+r.routeLabel());
         set(start,!on?tr("Start Wi-Fi","Wi-Fi 열기"):ready?tr("Stop sharing","공유 종료"):tr("Cancel","취소"));
         info.setVisibility(ready?View.VISIBLE:View.GONE);summary.setVisibility(ready?View.VISIBLE:View.GONE);
@@ -396,7 +400,7 @@ public final class MainActivity extends RelayScreen {
                 steps+="\n\n3   Verify the ZIP. Unzip and run Connect, then enter the code on first use.";
                 if(full){
                     steps+="\n\n4   Allow administrator access on the laptop each time. Connect routes public TCP, UDP and ping (ICMP Echo) automatically. It sets Cloudflare DNS (1.1.1.1 and 1.0.0.1).";
-                    steps+="\n\nWindows needs Wintun. Linux needs systemd-resolved. Run Connect yourself after login for All apps.";
+                    steps+="\n\nOn Mac, open zRelay.command and choose Set up automatically. Match the Mac device code and IP here, then tap Remember this Mac to skip phone approval on future connections.\n\nWindows needs Wintun. Linux needs systemd-resolved. On those systems, run Connect after login.";
                 }else{
                     if(o.openPage)steps+=" The setup page opens automatically.";
                     steps+="\n\nThe separate Chrome or Edge window closes on disconnect. Save your work first.";
@@ -414,7 +418,7 @@ public final class MainActivity extends RelayScreen {
                 steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. 첫 연결 때 위 코드를 입력하세요.";
                 if(full){
                     steps+="\n\n4   연결할 때마다 노트북에서 관리자 권한을 허용하세요. Connect가 공인 주소로 향하는 TCP·UDP와 ping(ICMP Echo)을 자동으로 중계하고 Cloudflare DNS(1.1.1.1 및 1.0.0.1)를 설정합니다.";
-                    steps+="\n\nWindows에는 Wintun, Linux에는 systemd-resolved가 필요합니다. 로그인 후에는 Connect를 직접 실행하세요.";
+                    steps+="\n\nMac에서는 zRelay.command를 열고 ‘자동 설정’을 선택하세요. 여기서 Mac 기기 코드와 IP가 일치하는지 확인한 뒤 ‘이 Mac 기억’을 누르면 다음부터 휴대전화 승인을 생략할 수 있어요.\n\nWindows에는 Wintun, Linux에는 systemd-resolved가 필요합니다. 두 운영체제에서는 로그인 후 Connect를 직접 실행하세요.";
                 }else{
                     if(o.openPage)steps+=" 연결 안내가 자동으로 열립니다.";
                     steps+="\n\n별도 Chrome 또는 Edge 창은 연결이 끊기면 닫힙니다. 먼저 작업을 저장하세요.";
@@ -436,6 +440,26 @@ public final class MainActivity extends RelayScreen {
                 "\n\n노트북 전체에 공유하려면 Wi-Fi를 열기 전에 ‘모든 앱’을 켜고 노트북에서 Connect를 실행하세요. 브라우저만 자동 설정하려면 설정에서 ‘프록시 자동 검색’을 켜고 ‘TCP·UDP와 ping’을 끄세요.");
         checksums.setVisibility(ready&&r.catalog().available()?View.VISIBLE:View.GONE);
         set(guide,steps);
+        Set<String> keys=remembered.keys();
+        if(!keys.equals(shownMacs)){
+            shownMacs=keys;
+            rememberedBox.removeAllViews();
+            if(!keys.isEmpty()){
+                LinearLayout group=block(rememberedBox,surface,12);
+                text(group,tr("Remembered Macs","기억한 Mac"),17,ink,true,0);
+                text(group,tr("Forgetting a Mac also blocks its current connection.",
+                        "Mac을 잊으면 이 기기의 현재 연결도 차단합니다."),13,muted,false,5);
+                for(String key:new TreeSet<>(keys)){
+                    LinearLayout item=row(group,false,8);
+                    text(item,MacTrust.code(key),16,ink,true,0);
+                    button(item,tr("Forget","잊기"),soft,ink,v->{
+                        RelayService live=RelayService.running;
+                        if(live!=null)live.forget(key);else remembered.update(key,false);
+                        render();
+                    });
+                }
+            }
+        }
         if(!ready){
             rendered="";renderedSession=null;pending.removeAllViews();counters.clear();devices.removeAllViews();ssid.setText("");endpoint.setText("");return;
         }
@@ -443,8 +467,8 @@ public final class MainActivity extends RelayScreen {
         set(endpoint,"http://"+r.address+":"+o.port+"/");
         List<NetworkPolicy.Client> list=r.clients();
         int generation=r.generation();
-        StringBuilder key=new StringBuilder("live").append(generation).append(checking);int count=0;
-        for(NetworkPolicy.Client c:list){key.append(c.ip).append('/').append(c.state);if(c.state==NetworkPolicy.ALLOWED)count++;}
+        StringBuilder key=new StringBuilder("live").append(generation).append(checking).append(paused).append(keys);int count=0;
+        for(NetworkPolicy.Client c:list){key.append(c.ip).append('/').append(c.state).append(c.mac);if(c.state==NetworkPolicy.ALLOWED)count++;}
         set(capacity,tr("Approved  ·  ","승인됨  ·  ")+count);
         long total=r.totalBytes();
         set(amount,tr("Session usage   ","이번 공유에서 사용   ")+size(total));
@@ -466,16 +490,35 @@ public final class MainActivity extends RelayScreen {
                 if(o.extended&&c.state!=NetworkPolicy.ALLOWED)
                     text(card,tr("Approval allows all TCP and UDP ports and ping.","승인하면 모든 TCP·UDP 포트와 ping을 허용합니다."),13,ink,true,4);
                 text(card,c.ip,waiting?21:17,ink,true,waiting?5:0);
+                if(c.mac!=null){
+                    text(card,tr("Mac device code  ","Mac 기기 코드  ")+MacTrust.code(c.mac),15,ink,true,5);
+                    if(keys.contains(c.mac))text(card,tr("Blocking also forgets this Mac.",
+                            "차단하면 이 Mac의 등록도 해제됩니다."),13,muted,false,4);
+                }
                 if(!waiting)counters.put(c.ip,text(card,"",13,muted,false,4));
                 LinearLayout actions=row(card,false,9);
                 boolean ok=c.state==NetworkPolicy.ALLOWED,blocked=c.state==NetworkPolicy.DENIED;
                 text(actions,ok?tr("Allowed","승인됨"):blocked?tr("Blocked","차단됨"):tr("Pending","승인 대기"),14,blocked?muted:ink,true,0);
                 if(!blocked)button(actions,tr("Block","차단"),soft,ink,v->change(r,generation,c.ip,false));
-                if(!ok&&!checking)button(actions,tr("Allow","승인"),ink,surface,v->change(r,generation,c.ip,true));
+                if(!ok&&!checking)button(actions,c.mac==null?tr("Allow","승인"):tr("Allow once","한 번 승인"),ink,surface,v->change(r,generation,c.ip,true));
+                if(c.mac!=null&&!blocked&&!checking&&!paused&&!keys.contains(c.mac))
+                    button(card,tr("Remember this Mac","이 Mac 기억"),soft,ink,v->confirmMac(r,generation,c));
             }
         }
         for(NetworkPolicy.Client c:list)if(c.state!=NetworkPolicy.PENDING)set(counters.get(c.ip),tr("Down ","받음 ")+size(c.rx)+tr("    Up ","    보냄 ")+size(c.tx)
                 +(c.state==NetworkPolicy.ALLOWED?"\n"+r.diagnostics(c.ip):""));
+    }
+    void confirmMac(RelayService source,int generation,NetworkPolicy.Client client){
+        new AlertDialog.Builder(this).setTitle(tr("Match the Mac device code","Mac 기기 코드를 대조하세요"))
+                .setMessage(client.ip+"  ·  "+MacTrust.code(client.mac)+"\n\n"+tr(
+                        "Check both values in Connect on your Mac. If they match, save its public key fingerprint on this phone. This Mac can then reconnect in All apps mode without another phone approval.",
+                        "Mac의 Connect에 표시된 IP와 기기 코드가 모두 일치할 때만 승인하세요. 이 휴대전화에 공개키 지문을 저장하면 다음부터 ‘모든 앱’에서 휴대전화 승인 없이 재연결할 수 있어요."))
+                .setNegativeButton(tr("Cancel","취소"),null)
+                .setPositiveButton(tr("Remember and allow","기억하고 승인"),(dialog,which)->{
+                    if(source!=RelayService.running||!source.remember(generation,client.ip,client.mac))
+                        Toast.makeText(this,tr("Check the device code and try again.","기기 코드를 확인하고 다시 시도하세요."),Toast.LENGTH_SHORT).show();
+                    render();
+                }).show();
     }
     void confirmExtra(){
         RelayService r=RelayService.running;

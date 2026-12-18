@@ -16,11 +16,17 @@ Install [zRelay.apk](https://github.com/2lab-ai/zrelay/releases) on an Android 1
 1. **Start on the phone.** Turn on Wi-Fi and mobile data and turn off the system hotspot. On the zRelay home screen, enable **All apps** before tapping **Start Wi-Fi**. Review the sharing notice and grant Wi-Fi access.
 2. **Join from the laptop.** Restore any proxy or PAC settings you changed for zRelay. Tap **Show** on the phone for the password. Stay connected if the laptop reports “No internet.” Open the full local `http://` address on the phone, including the port.
 3. **Approve the laptop.** Match the laptop IP on both screens and tap **Allow** on the phone. Approve only trusted devices. An IP address can be reassigned.
-4. **Run Connect.** [Choose and verify the ZIP](docs/PROXY-SETUP.md), extract it and launch Connect without flags. On Mac, open `zRelay.command`. Enter the phone’s pairing code once and approve administrator access for each connection. Keep Connect running.
+4. **Get Connect.** [Download the ZIP](docs/PROXY-SETUP.md) on the setup page and verify its SHA-256 against the phone’s **Verify Connect download** screen. Extract it to a permanent local folder such as `~/Applications` on a Mac.
 
-Open a new website or your usual SSH client. Type `r` then Enter to retry. To disconnect, type `q` then Enter in Connect, wait for cleanup and tap **Stop sharing** on the phone.
+**[Automatic setup on Mac](docs/CONNECT.md#mac-wi-fi).** Open `zRelay.command`, choose **Set up automatically** and enter the phone’s 12-character pairing code on first use. Tap **Remember this Mac** on the phone. Compare both the IP and the separate Mac device code on the two screens. Tap **Remember and allow** only if both match.
 
-[Platform requirements and connection checks](docs/CONNECT.md#all-apps) · [Browser demo](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-en.mp4) · [Browser startup at login](docs/CONNECT.md#start-at-login)
+When you rejoin the phone’s Wi-Fi with **All apps** on, Connect checks the paired phone’s signature and the phone verifies the Mac. Approve the macOS administrator prompt with Touch ID if offered or an administrator password. Never enter that password on a web page.
+
+**Manual connection on any laptop.** Choose **Just once** on Mac or [run the executable without flags](docs/CONNECT.md#manual-connection) on any platform. Pair once, approve the laptop IP for each sharing session and allow administrator access for each connection. Keep Connect running.
+
+Try a website or your usual SSH client. For automatic setup, reopen `zRelay.command` to reconnect or turn it off. For a manual connection, type `r` then Enter to retry or `q` then Enter to exit. To end sharing, tap **Stop sharing** on the phone.
+
+[Platform requirements](docs/CONNECT.md#all-apps) · [Check ping and Tailscale](docs/CONNECT.md#ping-and-tailscale) · [Browser demo](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-en.mp4) · [Browser startup at login](docs/CONNECT.md#start-at-login)
 
 ## Choose what to share
 

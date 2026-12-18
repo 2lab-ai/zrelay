@@ -186,6 +186,12 @@ public final class LocalProxy implements Closeable {
     private final ConnectDownloads downloads;
     private final Semaphore downloadSlots = new Semaphore(4);
     private final byte[] pac;
+    interface MacResponder {
+        // A null credential requests a nonce. Null replies fail closed.
+        String respond(String ip, String credential);
+    }
+    private volatile MacResponder mac;
+    void setMacResponder(MacResponder responder) { if (extended) mac = responder; }
     private volatile DiscoveryResponder discovery;
     private final boolean http, https, korean, extended;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
@@ -345,6 +351,7 @@ public final class LocalProxy implements Closeable {
 
     @Override public void close() {
         discovery = null;
+        mac = null;
         Thread wpad;
         synchronized (this) {
             quietly(server);
@@ -768,6 +775,16 @@ public final class LocalProxy implements Closeable {
                 }
                 return;
             }
+            if (req.login != null || (req.originGet && "/mac-challenge".equals(req.localPath))) {
+                MacResponder handler = mac;
+                String result = handler == null || gate.exhausted() ? null : handler.respond(ip, req.login);
+                if (result == null || handler != mac || gate.exhausted()) {
+                    send("403 Forbidden", "text/plain; charset=us-ascii", "blocked", false);
+                } else {
+                    send("200 OK", "text/plain; charset=us-ascii", result, false);
+                }
+                return;
+            }
             switch (req.localPath) {
                 case "/wpad.dat":
                 case "/proxy.pac":
@@ -857,7 +874,7 @@ public final class LocalProxy implements Closeable {
     private static final class Request {
         boolean head, tunnel, udp, ping, originGet;
         int port;
-        String host, localPath;
+        String host, localPath, login;
         byte[] header;
         long length;
     }
@@ -926,6 +943,10 @@ public final class LocalProxy implements Closeable {
                     if (hostField != null || value.isEmpty()) throw new BadRequest();
                     hostField = value;
                     break;
+                case "x-zrelay-login":
+                    if (req.login != null || value.isEmpty() || value.length() > 256) throw new BadRequest();
+                    req.login = value;
+                    break;
                 case "content-length":
                     if (lengthSeen || !LENGTH.matcher(value).matches()) throw new BadRequest();
                     try { req.length = Long.parseLong(value); }
@@ -948,6 +969,14 @@ public final class LocalProxy implements Closeable {
         if ((req.udp || req.ping) && (!"HTTP/1.1".equals(line[2]) || !line[1].equalsIgnoreCase(hostField)))
             throw new BadRequest();
         if (hostField == null && "HTTP/1.1".equals(line[2])) throw new BadRequest();
+        // A credential must never be forwarded, or accepted through the WPAD listener.
+        if (req.login != null) {
+            if (!extended || wpadPort != 0 || !localAuthority.equals(hostField)
+                    || !"POST /mac-login HTTP/1.1".equals(lines[0])
+                    || !lengthSeen || req.length != 0 || remove.contains("x-zrelay-login")) throw new BadRequest();
+            req.localPath = line[1];
+            return req;
+        }
         // The dedicated listener serves only the origin-form WPAD request.
         // Never expose the portal, accept a suffix domain or forward traffic here.
         if (wpadPort != 0) {
