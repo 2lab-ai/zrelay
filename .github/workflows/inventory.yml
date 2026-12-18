@@ -1,4 +1,4 @@
-name: Validate an isolated history copy
+name: Remove approved private paths from published refs
 on:
   push:
     branches: ['play/verify-aab-378506fe-qa']
@@ -6,8 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
-  rehearsal:
-    if: github.repository == '2lab-ai/zrelay' && github.event.repository.private
+  publish-clean-refs:
+    permissions:
+      contents: write
+    if: github.repository == '2lab-ai/zrelay' && github.event.repository.private && github.run_attempt == 1 && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
@@ -41,7 +43,17 @@ jobs:
           set -euo pipefail
           git -c 'credential.helper=!gh auth git-credential' clone -q --mirror "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/source.git"
           test "$(git -C "$RUNNER_TEMP/source.git" rev-parse "$GITHUB_REF")" = "$GITHUB_SHA"
-      - name: Rehearse on a disposable local remote
+      - name: Verify the approved snapshot and prepare local history
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          test "$(git -C source.git rev-parse HEAD)" = "$(git -C source.git rev-parse "$GITHUB_SHA^")"
+          test "$(git -C source.git diff --name-only HEAD "$GITHUB_SHA")" = '.github/workflows/inventory.yml'
+          git -C source.git for-each-ref refs/heads refs/tags --format='%(objectname) %(refname)' | awk -v q="$GITHUB_REF" '$2 != q' | LC_ALL=C sort > approved.refs
+          echo '5546c00e04618f08dfb97e5a15984301ceae59c1cd135548eb2fb899a15ab3a0  approved.refs' | sha256sum -c
+          test "$(git -C source.git rev-parse 'HEAD^{tree}')" = 6f621e0dfd2b5f6c8dbd33b8cfde045cba563566
+      - name: Check path removal over every ref
         shell: bash
         run: |
           set -euo pipefail
@@ -71,7 +83,31 @@ jobs:
           grep -E '^pattern hits|^scan:|^commit counts|^sanitize-scan: clean' result
           test "$(git -C source.git for-each-ref refs/heads refs/tags --format='%(refname)' | wc -l)" = 12
           test -z "$(git -C review/out/zrelay/new.git rev-list --all -- .prd/relay/ssot.md .prd/relay/loop.done.md docs/active.png)"
-          git -C source.git config receive.denyCurrentBranch ignore
-          bash "$ENGINE/swap.sh" "$GITHUB_REPOSITORY" >swap.log 2>&1 || { grep -E '^swap.sh:|^Nothing was changed|^fatal:' swap.log | cut -c1-110; exit 1; }
-          cmp review/out/zrelay/expected.refs review/out/zrelay/remote-after.refs
-          echo "Rehearsal OK. No network writes."
+          out=review/out/zrelay
+          while read -r before ref; do
+            test "$(git -C source.git rev-list --count "$before")" = "$(git -C "$out/new.git" rev-list --count "$ref")"
+            git -C source.git ls-tree -r "$before" | awk -F '\t' '$2!=".prd/relay/ssot.md" && $2!=".prd/relay/loop.done.md" && $2!="docs/active.png"' > expected.tree
+            git -C "$out/new.git" ls-tree -r "$ref" > actual.tree
+            cmp expected.tree actual.tree
+          done < "$out/snapshot.refs"
+          test "$(git -C "$out/new.git" rev-parse 'refs/post/main^{tree}')" = 6f621e0dfd2b5f6c8dbd33b8cfde045cba563566
+          echo 'Every ref retains all approved source and only the approved paths are removed.'
+      - name: Replace the twelve approved refs with an atomic lease and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          export ENGINE="$PWD/engine" CHOS_WORK="$PWD/review"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0='!gh auth git-credential'
+          export SWAP_URL="https://github.com/$GITHUB_REPOSITORY.git"
+          out="$CHOS_WORK/out/zrelay"
+          git ls-remote --refs "$SWAP_URL" 'refs/heads/*' 'refs/tags/*' | awk '{print $1" "$2}' | sort > current.refs
+          cmp "$out/snapshot.refs" current.refs
+          bash "$ENGINE/swap.sh" "$GITHUB_REPOSITORY" > swap.log 2>&1 || {
+            grep -E '^swap.sh:|^Nothing was changed|^fatal:|^remote: error|^error:|remote rejected|^remote: Permission' swap.log | cut -c1-175 || true
+            exit 1
+          }
+          cmp "$out/expected.refs" "$out/remote-after.refs"
+          echo "Verified all 12 remote refs."
