@@ -2,6 +2,12 @@
 
 The Play build produces an **unsigned Android App Bundle** for `ai.twolab.relay` with min SDK 30 and target SDK 36. The app version and version code come from the [manifest](../app/src/main/AndroidManifest.xml). Confirm the package name and version code in Play Console before signing. Keep the matching checks in `scripts/play_bundle.py` in sync with the manifest.
 
+## GitHub Actions
+
+[Verify unsigned Android App Bundle](../.github/workflows/play-aab.yml) runs on pushes to designated verification branches in the private repository. It checks the relay on Linux and emulated ARM64 before compiling all four Android ABIs. With unfinished contact fields, automatic builds produce an explicitly labeled QA bundle.
+
+To prepare an upload, set the same confirmed publisher and public contact in both policy files and run the strict build below. Download the unsigned bundle and checksum together, then compare the policy artifact with the public page. These artifacts expire after seven days. The workflow has read-only repository access, no signing identity and no Play publishing step.
+
 ## Local inputs
 
 Use a Linux x86-64 host with an existing JDK 21, Python 3.9+, Bash and GNU core utilities. The host regression tests also use a C compiler. Use the project SDK platform `android-37.0`, Build Tools `35.0.0` for D8 and lambda stubs, and NDK r28c `28.2.13676358`. Point `AAPT2` to a trusted, executable Google Maven AAPT2 supporting protobuf output. Use the standalone bundletool-all 1.18.3 JAR with support for `PAGE_ALIGNMENT_16K`. Record tool versions and file checksums on the approved host.

@@ -25,8 +25,27 @@ jobs:
           test -x "$JAVA_HOME_21_X64/bin/javac"
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-      - name: Run offline host checks
-        run: bash scripts/play-host.sh
+      - name: Test the native relay on the host and emulated ARM64
+        run: |
+          set -euo pipefail
+          if ! command -v qemu-aarch64 >/dev/null || ! command -v aarch64-linux-gnu-gcc >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+          fi
+          ZRELAY_REQUIRE_ARM_TEST=true bash scripts/play-host.sh
+      - name: Check distribution inputs
+        id: profile
+        run: |
+          set -euo pipefail
+          if grep -Fq '[TODO_' app/src/main/assets/privacy-{en,ko}.txt; then
+            echo '::notice::Draft policy. Producing a QA-only package.'
+            echo 'bundle=zRelay-QA-unsigned' >> "$GITHUB_OUTPUT"
+            echo 'mode=candidate' >> "$GITHUB_OUTPUT"
+          else
+            python3 -B scripts/play_bundle.py source release
+            echo 'bundle=zRelay-unsigned' >> "$GITHUB_OUTPUT"
+            echo 'mode=build' >> "$GITHUB_OUTPUT"
+          fi
       - name: Prepare Android tools on this runner
         run: |
           set -euo pipefail
@@ -70,12 +89,22 @@ jobs:
           java -jar bundletool.jar version
           echo "AAPT2=$tools/aapt2" >> "$GITHUB_ENV"
           echo "BUNDLETOOL_JAR=$tools/bundletool.jar" >> "$GITHUB_ENV"
-      - name: Build and validate unsigned QA candidate
+      - name: Build and validate unsigned Android App Bundle
+        env:
+          MODE: ${{ steps.profile.outputs.mode }}
+          NAME: ${{ steps.profile.outputs.bundle }}
         run: |
           set -euo pipefail
-          bash scripts/play-bundle.sh candidate
+          bash scripts/play-bundle.sh "$MODE"
+          bundle="$NAME.aab"
+          args=()
+          if [[ "$MODE" == candidate ]]; then
+            args+=(--qa)
+          else
+            python3 -B scripts/play-policy.py out/privacy.html
+          fi
+          python3 -B scripts/audit-privacy.py "out/$bundle" --source . "${args[@]}"
           cd out
-          bundle=zRelay-QA-unsigned.aab
           test -s "$bundle"
           java -jar "$BUNDLETOOL_JAR" validate --bundle="$bundle"
           python3 - "$bundle" <<'PY'
@@ -90,13 +119,21 @@ jobs:
           PY
           sha256sum "$bundle" > "$bundle.sha256"
           sha256sum --check "$bundle.sha256"
-      - name: Keep only the unsigned QA candidate and its checksum
+      - name: Keep the verified unsigned bundle and its checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: zRelay-QA-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.profile.outputs.bundle }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            out/zRelay-QA-unsigned.aab
-            out/zRelay-QA-unsigned.aab.sha256
+            out/${{ steps.profile.outputs.bundle }}.aab
+            out/${{ steps.profile.outputs.bundle }}.aab.sha256
           if-no-files-found: error
           compression-level: 0
+          retention-days: 7
+      - name: Keep the matching public policy file for review
+        if: steps.profile.outputs.mode == 'build'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zRelay-policy-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out/privacy.html
+          if-no-files-found: error
           retention-days: 7

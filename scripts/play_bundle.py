@@ -78,10 +78,15 @@ def policy(data, name, profile="release"):
     require(len(rows) >= 4 and all("·" in s for s in rows[1:3]), name + " incomplete policy")
     publisher, email = [s.split("·", 1)[1].strip() for s in rows[1:3]]
     require(publisher and email, name + " needs publisher and privacy contact")
-    if profile == "qa" and email == "[TODO_PRIVACY_EMAIL]":
+    if profile == "qa" and email == "[TODO_PRIVACY_EMAIL]" and publisher == "[TODO_DEVELOPER_NAME]":
         return (publisher, email)
-    require("[TODO" not in text.upper() or profile == "qa", name + " needs publisher and privacy contact")
+    require(not re.search(r"\b(TODO|TBD|FIXME|PLACEHOLDER)(?:_\w+)?\b", text, re.I),
+            name + " needs publisher and privacy contact")
     require(re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email), name + " needs a privacy contact email")
+    domain = email.rsplit("@", 1)[1].lower().rstrip(".")
+    require(not any(domain == suffix or domain.endswith("." + suffix)
+                    for suffix in ("example", "invalid", "test", "localhost", "example.org", "example.com", "example.net")),
+            name + " needs a real public email domain")
     return (publisher, email)
 
 
