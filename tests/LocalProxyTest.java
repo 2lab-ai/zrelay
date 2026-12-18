@@ -363,7 +363,7 @@ public final class LocalProxyTest {
                 check(name.equals("test.invalid"), "Wrong destination");
                 target.set(port);
                 return new Socket(bind, endpoint.getLocalPort());
-             }, false, true, false, 16, null, ConnectDownloads.NONE, true)) {
+             }, false, true, false, 16, null, ConnectDownloads.NONE, true, null)) {
             int port = relay.port();
             endpoint.setSoTimeout(3000);
             approved = false;
@@ -460,6 +460,7 @@ public final class LocalProxyTest {
                 wpad = testWpad(proxy);
                 testSetup(port);
                 testBoundaries(port);
+                status(port, CONNECT.replace("CONNECT", "ZUDP").replace(":443",":53"), 403);
                 status(port, CONNECT, 403);
                 status(port, GET + EOL, 403);
                 approved = true;

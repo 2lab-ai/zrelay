@@ -2,10 +2,13 @@ package ai.twolab.relay;
 
 import java.io.BufferedInputStream;
 import java.io.Closeable;
+import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -35,9 +38,11 @@ public final class LocalProxy implements Closeable {
         default boolean local(String ip, int port) { return local(ip); }
         State status(String ip, boolean register);
         boolean allowed(String ip);
+        default boolean active(String ip) { return status(ip, false) == State.APPROVED; }
         void bytes(String ip, long up, long down);
         default boolean exhausted() { return false; }
         default int reserve(int n) { return n; }
+        default boolean reservePacket(int n) { return reserve(n) == n; }
         // Kernel forwarding cannot pre-reserve a chunk of unknown length.
         // Only an explicitly unmetered gate may opt in, for its entire lifetime.
         default boolean unmetered() { return false; }
@@ -60,6 +65,22 @@ public final class LocalProxy implements Closeable {
         Socket connect(String host, int port) throws IOException;
     }
 
+    interface DatagramDialer {
+        UdpEndpoint connect(String host, int port) throws IOException;
+    }
+
+    // Some runtimes silently discard empty writes on a connected UDP socket.
+    // Pin one resolved peer explicitly in both directions on a network-bound socket.
+    static final class UdpEndpoint {
+        final DatagramSocket socket;
+        final InetSocketAddress peer;
+        UdpEndpoint(DatagramSocket socket, InetSocketAddress peer) {
+            if (socket.isConnected() || peer.isUnresolved()) throw new IllegalArgumentException();
+            this.socket = socket;
+            this.peer = peer;
+        }
+    }
+
     /** Optional local liveness proof, shared with the UDP discovery responder. */
     public interface DiscoveryResponder {
         byte[] reply(byte[] request) throws Exception;
@@ -70,6 +91,7 @@ public final class LocalProxy implements Closeable {
     private static final int HEADROOM = 8;
     private static final int SMALL_BUFFER = 8192, BULK_BUFFER = 65536;
     private static final int MAX_HEADER = 32768;
+    private static final int MAX_DATAGRAM = 65507;
     private static final int HEADER_SECONDS = 15;
     private static final int IDLE_SECONDS = 180;
     private static final Pattern TOKEN = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
@@ -90,15 +112,16 @@ public final class LocalProxy implements Closeable {
 
     // Counts belong to one approved address. No hosts, URLs, headers or payloads.
     private static final class Progress {
-        private long requests, connected, replies;
+        private long requests, connected, udp, replies;
         private final long[] failed = new long[Problem.values().length];
         synchronized void request() { requests++; }
         synchronized void connect() { connected++; }
+        synchronized void udp() { udp++; }
         synchronized void reply() { replies++; }
         synchronized void fail(Problem step) { failed[step.ordinal()]++; }
         synchronized String describe(boolean ko) {
             String first = (ko ? "요청 " : "Requests ") + requests + " · TCP " + connected
-                    + (ko ? " · 응답 " : " · Reply ") + replies;
+                    + (udp == 0 ? "" : " · UDP " + udp) + (ko ? " · 응답 " : " · Reply ") + replies;
             if (requests == 0) return first + (ko ? "\n아직 웹 요청이 없습니다." : "\nNo web requests yet.");
             StringBuilder b = new StringBuilder(first);
             for (Problem item : Problem.values()) {
@@ -138,6 +161,7 @@ public final class LocalProxy implements Closeable {
 
     private final Gate gate;
     private final Dialer dialer;
+    private final DatagramDialer udpDialer;
     private final ServerSocket server;
     private final Thread listener;
     private ServerSocket wpadServer;
@@ -183,12 +207,13 @@ public final class LocalProxy implements Closeable {
 
     LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads) throws IOException {
-        this(bind, port, gate, dialer, http, https, korean, maxSessions, kernel, downloads, false);
+        this(bind, port, gate, dialer, http, https, korean, maxSessions, kernel, downloads, false, null);
     }
 
     LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads,
-            boolean extended) throws IOException {
+            boolean extended, DatagramDialer udpDialer) throws IOException {
+        this.udpDialer = udpDialer;
         this.extended = extended;
         if (maxSessions < MIN_SESSIONS || maxSessions > MAX_SESSIONS)
             throw new IllegalArgumentException("Invalid forwarding capacity");
@@ -220,7 +245,8 @@ public final class LocalProxy implements Closeable {
                 long now = System.nanoTime();
                 // Local setup, PAC and status never acquire a remote socket.
                 for (Session s : sessions) {
-                    if (now - s.deadline >= 0 || (s.remote != null && gate.exhausted())) s.close();
+                    if (now - s.deadline >= 0 || ((s.remote != null || s.udp != null) && gate.exhausted()))
+                        s.close();
                 }
             }, 1, 1, TimeUnit.SECONDS);
             listener.start();
@@ -328,6 +354,7 @@ public final class LocalProxy implements Closeable {
         final int wpadPort;
         final String ip;
         volatile Socket remote;
+        volatile DatagramSocket udp;
         volatile long deadline;
         boolean committed, replied;
         volatile boolean sent;
@@ -355,6 +382,7 @@ public final class LocalProxy implements Closeable {
             }
             quietly(client);
             quietly(remote);
+            quietly(udp);
             sessions.remove(this);
         }
 
@@ -371,8 +399,10 @@ public final class LocalProxy implements Closeable {
                     serveLocal(req);
                     return;
                 }
-                if (req.tunnel ? !extended && !https : !http) {
-                    reply("403 Forbidden", korean ? "휴대전화에서 이 방식의 웹 연결을 꺼 두었습니다."
+                boolean enabled = req.tunnel ? extended || https : http;
+                if (req.udp) enabled = extended && udpDialer != null;
+                if (!enabled) {
+                    reply("403 Forbidden", korean ? "휴대전화에서 이 연결 방식을 꺼 두었습니다."
                             : "This protocol is disabled on the phone.");
                     return;
                 }
@@ -400,6 +430,10 @@ public final class LocalProxy implements Closeable {
                 }
                 touch();
                 try {
+                    if (req.udp) {
+                        relayUdp(req, in, udpDialer);
+                        return;
+                    }
                     remote = dialer.connect(req.host, req.port);
                     progress.connect();
                 } catch (IOException | RuntimeException ex) {
@@ -448,6 +482,65 @@ public final class LocalProxy implements Closeable {
                     if (sent && !replied && !gate.exhausted()) progress.fail(Problem.NO_REPLY);
                     forwards.release();
                 }
+            }
+        }
+
+        private boolean admitPacket(int size) {
+            return !stopping && gate.active(ip) && !gate.exhausted() && gate.reservePacket(size);
+        }
+
+        private void relayUdp(Request req, InputStream in, DatagramDialer dialer) throws IOException {
+            UdpEndpoint target = dialer.connect(req.host, req.port);
+            udp = target.socket;
+            // close() may have run while the network or DNS was being selected.
+            if (stopping || state(false) != State.APPROVED) return;
+            progress.udp();
+            OutputStream back = client.getOutputStream();
+            committed = true;
+            try {
+                back.write(ESTABLISHED);
+                uploads.execute(() -> {
+                    try {
+                        DataInputStream frames = new DataInputStream(in);
+                        byte[] data = new byte[MAX_DATAGRAM];
+                        DatagramPacket packet = new DatagramPacket(data, data.length, target.peer);
+                        while (!stopping) {
+                            int n = frames.readUnsignedShort();
+                            if (n > MAX_DATAGRAM) return;
+                            frames.readFully(data, 0, n);
+                            if (!admitPacket(n)) return;
+                            packet.setLength(n);
+                            udp.send(packet);
+                            sent = true;
+                            gate.bytes(ip, n, 0);
+                            touch();
+                            if (gate.exhausted()) return;
+                        }
+                    } catch (IOException | RuntimeException closed) {
+                        // EOF, a partial frame or a failed send ends this association.
+                    } finally {
+                        close();
+                    }
+                });
+                // Keep two bytes for the length and one extra to detect oversized IPv6 payloads.
+                byte[] frame = new byte[MAX_DATAGRAM + 3];
+                DatagramPacket received = new DatagramPacket(frame, 2, MAX_DATAGRAM + 1);
+                while (!stopping) {
+                    received.setLength(MAX_DATAGRAM + 1);
+                    udp.receive(received);
+                    int n = received.getLength();
+                    if (!target.peer.equals(received.getSocketAddress()) || n > MAX_DATAGRAM) continue;
+                    if (!admitPacket(n)) return;
+                    frame[0] = (byte)(n >>> 8);
+                    frame[1] = (byte)n;
+                    back.write(frame, 0, n + 2);
+                    if (!replied) { replied = true; progress.reply(); }
+                    gate.bytes(ip, 0, n);
+                    touch();
+                    if (gate.exhausted()) return;
+                }
+            } catch (IOException closed) {
+                // Disconnect, idle timeout and quota exhaustion wake the receiving worker.
             }
         }
 
@@ -672,7 +765,7 @@ public final class LocalProxy implements Closeable {
     }
 
     private static final class Request {
-        boolean head, tunnel, originGet;
+        boolean head, tunnel, udp, originGet;
         int port;
         String host, localPath;
         byte[] header;
@@ -722,7 +815,8 @@ public final class LocalProxy implements Closeable {
         if (line.length != 3 || !(line[2].equals("HTTP/1.1") || line[2].equals("HTTP/1.0"))
                 || !TARGET.matcher(line[1]).matches()) throw new BadRequest();
         Request req = new Request();
-        req.tunnel = line[0].equals("CONNECT");
+        req.udp = line[0].equals("ZUDP");
+        req.tunnel = req.udp || line[0].equals("CONNECT");
         if (!req.tunnel && !METHODS.matcher(line[0]).matches()) throw new BadRequest();
 
         String hostField = null;
@@ -760,6 +854,8 @@ public final class LocalProxy implements Closeable {
                 default: break;
             }
         }
+        if (req.udp && (!"HTTP/1.1".equals(line[2]) || !line[1].equalsIgnoreCase(hostField)))
+            throw new BadRequest();
         if (hostField == null && "HTTP/1.1".equals(line[2])) throw new BadRequest();
         // The dedicated listener serves only the origin-form WPAD request.
         // Never expose the portal, accept a suffix domain or forward traffic here.
@@ -790,7 +886,7 @@ public final class LocalProxy implements Closeable {
                 || uri.getRawAuthority().endsWith(":")) throw new BadRequest();
         String host = uri.getHost();
         int port = req.tunnel ? uri.getPort() : 80;
-        if (port < 1 || port > 65535 || (req.tunnel && !extended && port != 443)) throw new BadRequest();
+        if (port < 1 || port > 65535 || (req.tunnel && !req.udp && !extended && port != 443)) throw new BadRequest();
         req.port = port;
         if (hostField != null && !host.equalsIgnoreCase(hostField)
                 && !(host + ":" + port).equalsIgnoreCase(hostField)) throw new BadRequest();

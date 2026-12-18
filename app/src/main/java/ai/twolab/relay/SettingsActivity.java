@@ -99,9 +99,9 @@ public final class SettingsActivity extends RelayScreen {
                 "일반 HTTP는 전송 중 주소와 비밀번호, 페이지 내용이 노출될 수 있습니다. 필요한 경우에만 켜세요."),13,muted,false,6);
         http.setOnCheckedChangeListener((v,on)->allowOne(http,https,on));
         https.setOnCheckedChangeListener((v,on)->allowOne(https,http,on));
-        extended=option(network,tr("All TCP ports","모든 TCP 포트"),18);
-        text(network,tr("Approved laptops can use CONNECT to public TCP ports 1–65535. This includes ports 80 and 443 even if their web switches are off. Use encrypted connections.",
-                "승인한 노트북에서 CONNECT로 공인 주소의 TCP 1~65535번 포트를 사용합니다. 웹 설정에서 끈 80번이나 443번 포트도 포함됩니다. 암호화된 연결을 사용하세요."),13,muted,false,6);
+        extended=option(network,tr("All TCP and UDP ports","모든 TCP·UDP 포트"),18);
+        text(network,tr("Approved laptops can reach public TCP and UDP ports 1–65535. This includes ports 80 and 443 even if their web switches are off. Use encrypted connections.",
+                "승인한 노트북에서 공인 주소의 TCP·UDP 1~65535번 포트를 사용합니다. 웹 설정에서 끈 80번이나 443번 포트도 포함됩니다. 암호화된 연결을 사용하세요."),13,muted,false,6);
         splice=option(network,tr("Kernel relay (splice)","커널 중계(splice)"),17);
         text(network,tr("Reduces copying during large transfers. zRelay uses the standard relay if you turn this off, set a session limit or use an unsupported device.",
                 "대용량 전송 시 데이터 복사를 줄입니다. 이 옵션을 끄거나 공유 한도를 설정하면 기본 방식으로 중계합니다. 미지원 기기에서도 기본 방식을 사용합니다."),13,muted,false,5);

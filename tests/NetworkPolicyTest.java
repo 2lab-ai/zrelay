@@ -20,10 +20,12 @@ public final class NetworkPolicyTest {
         p.setChecking(true);
         check(!p.local(a)&&!p.local(a,8999)&&!p.allowed(a)&&!p.allowed(b));
         check(p.status(a,false)==LocalProxy.State.BLOCKED);
+        check(p.active(a)&&p.active(c)&&!p.active(d));
         check(p.status(d,true)==LocalProxy.State.BLOCKED&&p.snapshot().size()==3);
         check(!p.set(b,true)&&p.set(c,false)&&!p.set(c,true));
         p.bytes(a,1,2);
         now[0]=60_000;
+        check(p.active(a)&&!p.active(b)&&!p.active(c));
         check(p.expire().equals(java.util.Collections.singletonList(b)));
         p.setChecking(false);
         NetworkPolicy.Client live=p.snapshot().get(0);

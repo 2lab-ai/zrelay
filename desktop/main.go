@@ -203,10 +203,19 @@ func run() error {
 	duration := flag.String("check", "", msg("Check signed local replies for 5s–60m, e.g. -check 2m", "서명된 로컬 응답을 5초~60분 동안 확인합니다. 예: -check 2m"))
 	target := flag.String("check-url", "", msg("With -check, download once via the proxy (public HTTPS only, up to 8 MiB body, data charges may apply)", "-check와 함께 프록시로 한 번 다운로드합니다. 공개 HTTPS만 지원, 본문 최대 8 MiB, 데이터 요금 발생 가능"))
 	web := flag.String("check-web", "", msg("With -check, send HTTPS HEAD via the proxy at start, 2m if applicable and end (data charges may apply)", "-check와 함께 시작, 2분(해당 시), 종료 시 프록시를 통해 HTTPS HEAD 전송. 데이터 요금 발생 가능"))
+	var forward relayOptions
+	flag.StringVar(&forward.addr, "relay", "", msg("Manual forwarding via the phone's private IPv4:port (no pairing)", "휴대전화의 사설 IPv4:포트로 직접 전달 (페어링 없음)"))
+	flag.StringVar(&forward.tcp, "tcp", "", msg("With -relay, forward local TCP, e.g. 2222=example.org:22", "-relay와 함께 로컬 TCP 포트 전달, 예: 2222=example.org:22"))
+	flag.StringVar(&forward.udp, "udp", "", msg("With -relay, forward local UDP, e.g. 1053=1.1.1.1:53", "-relay와 함께 로컬 UDP 포트 전달, 예: 1053=1.1.1.1:53"))
 	flag.Parse()
 	if !validLoginOptions(*login, *system, *restore, *forget, *manual) || (*lang != "ko" && *lang != "en") || flag.NArg() != 0 || (*forget && *restore) || ((*forget || *restore) && (*system || *manual != "")) {
 		flag.Usage()
 		return errors.New(msg("Check the selected options.", "옵션 조합을 확인하세요."))
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+	if forward.selected() {
+		return forward.run(ctx)
 	}
 	if (*system || *restore) && len(osDriver().slots()) == 0 {
 		return unsupportedSystem
@@ -223,8 +232,6 @@ func run() error {
 			return errors.New(msg("Enter the private IPv4 address shown by the phone after -host.", "-host 뒤에 휴대전화에 표시된 사설 IPv4 주소만 입력하세요."))
 		}
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer cancel()
 	diagnostic, downloadSet, webSet := false, false, false
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {

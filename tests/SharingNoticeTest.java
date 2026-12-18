@@ -21,6 +21,7 @@ public final class SharingNoticeTest {
                 assert body.contains("WPAD")==discovery;
                 assert body.contains("80")== (discovery||extended);
                 assert body.contains("443")==extended && body.contains("TCP")==extended;
+                assert body.contains("UDP")==extended;
                 assert body.contains(ko?"1~65535":"1–65535")==extended;
                 assert body.contains(ko?"별도로 암호화":"adds no encryption")==extended;
                 assert body.contains(ko?"공유 종료":"Stop sharing") && body.contains("DNS");

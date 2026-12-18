@@ -17,27 +17,32 @@ const checkLimit = 8 << 20
 func checkURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	invalid := errors.New(msg("Use a public HTTPS URL without a port, credentials, query or fragment.", "포트, 계정 정보, 쿼리, 프래그먼트가 없는 공개 HTTPS 주소를 사용하세요."))
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Host != u.Hostname() || strings.ContainsAny(raw, "?#") || !strings.Contains(u.Host, ".") || strings.HasSuffix(u.Host, ".") || strings.HasSuffix(strings.ToLower(u.Host), ".localhost") || strings.HasSuffix(strings.ToLower(u.Host), ".local") {
-		return nil, invalid
-	}
-	for _, label := range strings.Split(u.Host, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return nil, invalid
-		}
-		for _, c := range label {
-			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-') {
-				return nil, invalid
-			}
-		}
-	}
-	if ip := net.ParseIP(u.Host); ip != nil {
-		if !ip.IsGlobalUnicast() || ip.IsPrivate() {
-			return nil, invalid
-		}
-	} else if last := u.Host[strings.LastIndexByte(u.Host, '.')+1]; last >= '0' && last <= '9' {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Host != u.Hostname() || strings.ContainsAny(raw, "?#") || !publicHost(u.Host) {
 		return nil, invalid
 	}
 	return u, nil
+}
+
+// DNS names stay unresolved until the phone can check its own network's answers.
+func publicHost(host string) bool {
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsGlobalUnicast() && !ip.IsPrivate()
+	}
+	if len(host) > 253 || !strings.Contains(host, ".") || strings.HasSuffix(host, ".") || strings.HasSuffix(strings.ToLower(host), ".localhost") || strings.HasSuffix(strings.ToLower(host), ".local") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-') {
+				return false
+			}
+		}
+	}
+	last := host[strings.LastIndexByte(host, '.')+1]
+	return last < '0' || last > '9'
 }
 
 type transferResult struct {

@@ -21,6 +21,21 @@ Open a fresh HTTPS site to check the connection. By default, zRelay forwards HTT
 
 **When you finish**, tap **Stop sharing** on the phone and restore the laptop’s original proxy settings. To disconnect one laptop, tap **Block** next to its IP. An IP can be reassigned, so block unused addresses.
 
+## Port forwarding
+
+1. Select **Settings → Proxy → All TCP and UDP ports**, save and restart sharing. Read the notice and approve the laptop. This allows **all approved laptops** to reach public ports 1–65535, including 80 and 443 even if their web switches are off. Ordinary HTTP requests still use the HTTP switch.
+2. Download Connect from the phone and extract the ZIP. Use the IP and port on the phone in place of `192.168.49.1:8787`. These manual commands skip discovery and pairing. Check the address on a trusted network. Stop each command with **Ctrl+C** before switching networks.
+3. Run one command per terminal. Replace `ssh.example.org` with your own server. On Windows, use `.\zRelay-Connect.exe` for the executable.
+
+```sh
+./zRelay-Connect -relay 192.168.49.1:8787 -tcp 2222=ssh.example.org:22
+./zRelay-Connect -relay 192.168.49.1:8787 -udp 1053=1.1.1.1:53
+```
+
+From another terminal, try `ssh -p 2222 user@127.0.0.1` or `dig @127.0.0.1 -p 1053 example.org`. You can also use an HTTP CONNECT client directly for TCP. Use encrypted applications because these commands do not add encryption. Any local process can use the forwarded port.
+
+Each command maps one IPv4 loopback port to one public destination. For an IPv6 destination use brackets, e.g. `1053=[2606:4700:4700::1111]:53`. UDP uses one local TCP tunnel per sender with a 90-second idle timeout, up to 64 senders. Each payload can be 0–65,507 bytes. Full queues drop packets. Loss on the Wi-Fi link can delay later packets. Applications that cannot target a local port may need their own proxy support.
+
 ## Optional browser setup
 
 **zRelay Connect** sets the proxy in a temporary Chrome or Edge window on macOS, Windows and Linux. Linux also supports Chromium. It leaves system proxy settings alone. If you used PAC or manual setup, restore your original settings first.
@@ -142,6 +157,21 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 새 HTTPS 사이트를 열어 연결을 확인하세요. 기본 설정에서는 외부 사이트로 HTTPS 443번 포트만 중계합니다. 전용망의 안내 페이지는 HTTP로 열립니다. 외부 HTTP 80번 포트가 필요하면 **설정 → 프록시**에서 켜고 저장한 뒤 공유를 다시 시작하세요. 일반 HTTP는 요청과 응답 내용이 노출될 수 있습니다.
 
 **사용을 마치면** 휴대폰에서 **공유 종료**를 누르고 노트북의 프록시 설정을 원래대로 복원하세요. 한 기기만 끊으려면 해당 IP 옆의 **차단**을 누르세요. 같은 IP가 다른 기기에 배정될 수 있으니 사용하지 않는 주소는 차단하세요.
+
+### 포트 전달
+
+1. **설정 → 프록시 → 모든 TCP·UDP 포트**를 켜고 저장한 뒤 공유를 다시 시작하세요. 안내를 확인하고 노트북을 승인하세요. 승인한 모든 기기는 웹 설정에서 끈 80번과 443번을 포함해 공인 주소의 1~65535번 포트에 연결할 수 있습니다. 일반 HTTP 요청은 HTTP 설정을 따릅니다.
+2. 휴대폰에서 Connect를 받아 압축을 풀고 아래 주소를 휴대폰에 표시된 IP와 포트로 바꾸세요. 수동 명령은 자동 검색과 페어링을 거치지 않습니다. 신뢰하는 Wi-Fi에서 주소를 대조하고 네트워크를 옮기기 전에 **Ctrl+C**로 종료하세요.
+3. 터미널 창마다 명령을 하나씩 실행하세요. `ssh.example.org`는 본인 서버로 바꾸세요. Windows에서는 실행 파일 이름으로 `.\zRelay-Connect.exe`를 사용하세요.
+
+```sh
+./zRelay-Connect -relay 192.168.49.1:8787 -tcp 2222=ssh.example.org:22
+./zRelay-Connect -relay 192.168.49.1:8787 -udp 1053=1.1.1.1:53
+```
+
+다른 창에서 `ssh -p 2222 user@127.0.0.1` 또는 `dig @127.0.0.1 -p 1053 example.org`로 시험하세요. TCP는 HTTP CONNECT 지원 앱에서 직접 연결할 수도 있습니다. 로컬 프로그램은 누구나 전달 포트를 사용할 수 있습니다. 별도 암호화가 없으므로 자체 암호화를 지원하는 앱을 사용하세요.
+
+명령 하나당 127.0.0.1의 한 포트와 공인 목적지 하나를 연결합니다. IPv6는 `1053=[2606:4700:4700::1111]:53`처럼 대괄호로 묶으세요. UDP는 송신자별로 로컬 TCP 터널을 열며 90초간 사용하지 않으면 닫힙니다. 최대 64개 송신자와 0~65,507바이트 메시지를 지원합니다. 대기열이 가득 차면 패킷을 버립니다. Wi-Fi에서 손실이 발생하면 후속 패킷도 지연될 수 있습니다. 로컬 포트를 지정할 수 없는 앱에는 별도 프록시 지원이 필요할 수 있습니다.
 
 ### 전용 브라우저 자동 설정
 

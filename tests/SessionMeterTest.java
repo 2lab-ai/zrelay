@@ -18,6 +18,11 @@ public final class SessionMeterTest {
                 ||!meter.exhausted()||meter.allowed("192.168.1.2"))throw new AssertionError();
         meter.addGB();
         if(!meter.allowed("192.168.1.2")||meter.remaining()!=1_000_000_000L)throw new AssertionError();
+        SessionMeter packets=new SessionMeter(p,1);
+        assert packets.reserve(999_998)==999_998;
+        assert !packets.reservePacket(3) && packets.remaining()==2;
+        assert packets.reservePacket(0) && packets.reservePacket(2) && packets.exhausted();
+        assert !packets.reservePacket(0);
         SessionMeter none=new SessionMeter(p,0);
         if(!none.unmetered()||meter.unmetered()||none.reserve(65536)!=65536||none.remaining()!=-1||none.exhausted())throw new AssertionError();
         System.out.println("SessionMeter PASS: 24 clients, shared limit, extension, default unlimited");

@@ -483,7 +483,7 @@ public final class RelayService extends Service {
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
-                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended);
+                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram);
                 if(options.discovery)listener.startWpad(80);
                 final LocalProxy server=listener;
                 ui.post(()->{
@@ -554,7 +554,7 @@ public final class RelayService extends Service {
     }
     String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
     private Socket dial(String host,int port) throws IOException{
-        if(stopped.get()||port<1||port>65535||host.length()>253||host.indexOf('%')>=0
+        if(stopped.get()||port<1||port>65535
                 ||(!options.extended && !(port==80&&options.http) && !(port==443&&options.https)))
             throw new IOException("blocked");
         Network n=cm.getActiveNetwork();
@@ -570,6 +570,28 @@ public final class RelayService extends Service {
         }
     }
     private Socket connect(Network n,String host,int port,long limit)throws IOException{
+        InetAddress[] ips=resolve(n,host);
+        Socket socket=connector.connect(ips,port,limit,n.getSocketFactory()::createSocket);
+        if(socket!=null)return socket;
+        throw new DialFailure(Problem.CONNECT);
+    }
+    private LocalProxy.UdpEndpoint datagram(String host,int port)throws IOException{
+        if(!options.extended||port<1||port>65535)throw new DialFailure(Problem.ADDRESS);
+        Network n=cm.getActiveNetwork();
+        InetAddress address=resolve(n,host)[0];
+        DatagramSocket socket=new DatagramSocket(null);
+        try {
+            n.bindSocket(socket);
+            socket.bind(new InetSocketAddress(0));
+            return new LocalProxy.UdpEndpoint(socket,new InetSocketAddress(address,port));
+        } catch (IOException|RuntimeException ex) {
+            socket.close();
+            throw ex;
+        }
+    }
+    private InetAddress[] resolve(Network n,String host)throws IOException{
+        if(stopped.get()||n==null)throw new DialFailure(Problem.OFFLINE);
+        if(host.length()>253||host.indexOf('%')>=0)throw new DialFailure(Problem.ADDRESS);
         NetworkCapabilities cap=cm.getNetworkCapabilities(n);
         if(cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
             throw new DialFailure(Problem.OFFLINE);
@@ -582,9 +604,7 @@ public final class RelayService extends Service {
         InetAddress[] ips=Upstream.candidates(resolved,
                 prefix==null?null:prefix.getAddress().getAddress(),prefix==null?0:prefix.getPrefixLength());
         if(ips.length==0)throw new DialFailure(Problem.ADDRESS);
-        Socket socket=connector.connect(ips,port,limit,n.getSocketFactory()::createSocket);
-        if(socket!=null)return socket;
-        throw new DialFailure(Problem.CONNECT);
+        return ips;
     }
     List<NetworkPolicy.Client> clients(){return gate==null?Collections.emptyList():gate.snapshot();}
     boolean authorize(int token,String ip,boolean approve){
