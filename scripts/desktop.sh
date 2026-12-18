@@ -13,6 +13,7 @@ if ! go version | grep -q '^go version go'; then
   exit 1
 fi
 bash scripts/test-discovery.sh
+bash scripts/test-transport.sh
 cd desktop
 go test -count=1 ./...
 go vet ./...

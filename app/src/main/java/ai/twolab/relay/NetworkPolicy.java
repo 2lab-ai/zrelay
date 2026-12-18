@@ -92,6 +92,12 @@ final class NetworkPolicy implements LocalProxy.Gate {
         if(c.state==PENDING&&register)c.touched=now;
         return LocalProxy.State.PENDING;
     }
+    // Transient radio checks pause new admissions only. Existing traffic still
+    // observes revocation and idle expiry, without extending the grant on reads.
+    @Override public synchronized boolean active(String ip){
+        Client c=clients.get(ip);
+        return !closed && c!=null && c.state==ALLOWED && (idle==0 || clock.now()-c.touched<idle);
+    }
     @Override public synchronized boolean allowed(String ip){
         if(status(ip,true)!=LocalProxy.State.APPROVED)return false;
         clients.get(ip).touched=clock.now();
