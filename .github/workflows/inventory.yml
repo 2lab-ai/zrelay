@@ -1,0 +1,65 @@
+name: Private inventory
+on:
+  push:
+    branches: ['play/verify-aab-378506fe-qa']
+    paths: ['.github/workflows/inventory.yml']
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  review:
+    if: github.repository == '2lab-ai/zrelay' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    steps:
+      - name: Prepare isolated tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils tesseract-ocr
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL 'https://raw.githubusercontent.com/2lab-ai/soma-work/69e8ac285b6e21f4a90f12f65a4260de0571c597/src/local/skills/chore-open-source/scripts/recon.py' -o recon.py
+          echo '99bb9033af4fd624a69cf16b1726cddfa25a51392a7a3a0a2612013de05d7c9d  recon.py' | sha256sum -c
+          curl --retry 3 -fsSL 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' -o tool.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  tool.tar.gz' | sha256sum -c
+          tar xzf tool.tar.gz gitleaks
+      - name: Inspect all refs, media and release archives with count-only reporting
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          export ENGINE="$RUNNER_TEMP" CHOS_WORK="$RUNNER_TEMP/inspection"
+          mkdir -p "$CHOS_WORK/config"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0='!gh auth git-credential'
+          status=0
+          python3 -I "$ENGINE/recon.py" "$GITHUB_REPOSITORY" --ocr >summary 2>errors || status=$?
+          unset GH_TOKEN
+          if [[ ! -s "$CHOS_WORK/recon/zrelay.md" ]]; then
+            echo "Unable to complete history retrieval ($status)"
+            grep -Eo '^(RuntimeError|PermissionError|SyntaxError|FileNotFoundError|ValueError|KeyError)' errors || :
+            exit 1
+          fi
+          python3 -I - <<'PY'
+          import os,re,pathlib,collections
+          rows=(pathlib.Path(os.environ['CHOS_WORK'])/'recon/zrelay.md').read_text().splitlines()
+          kind=''; c=collections.Counter()
+          for s in rows:
+              if s.startswith(('- refs:', '- media blobs in history:', '- **', '- release assets scanned:', '## INCOMPLETE')):
+                  print(s)
+              if s.startswith('- **'): kind=s.split('**')[1]
+              if s.startswith('    - at '):
+                  x=s[9:]
+                  where=next((a for a in ['release asset','github ','media ','.prd/','desktop/','app/','docs/','tests/','scripts/','bench/','author/committer lines','tags','commit messages'] if x.startswith(a)),'other')
+                  c[(kind,where)]+=1
+              if s.startswith('- github:'):
+                  print('Unread collection:',next((k for k in ['secrets','variables','release asset','forks','comments','issues','pulls'] if k in s),'other'))
+          print('Locations by class (sample)',dict(c))
+          PY
+          "$ENGINE/gitleaks" git --no-banner --log-opts=--all --redact=100 --report-path "$RUNNER_TEMP/leaks.json" "$CHOS_WORK/recon/zrelay.git" >gitleaks.log 2>&1 || result=$?
+          python3 -I -c 'import json,collections; print("Rules",collections.Counter(i["RuleID"] for i in json.load(open("leaks.json"))))'
+          test "${result:-0}" = 0
+          exit "$status"
