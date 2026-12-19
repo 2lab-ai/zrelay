@@ -347,7 +347,9 @@ final class NetworkMonitor: NSObject {
 
     // Manual only. Neither the peer address nor the CLI's output is persisted.
     func checkPeer(_ ip: String, completion: @escaping (Double?) -> Void) {
-        guard timer != nil, !sleeping, !checkingPeer, !readingStatus, Self.validPeer(ip) else {
+        // A background status sample must never turn a requested ping into
+        // an immediate failure. Each read-only command has its own timeout.
+        guard timer != nil, !sleeping, !checkingPeer, Self.validPeer(ip) else {
             completion(nil)
             return
         }
@@ -424,7 +426,7 @@ final class NetworkMonitor: NSObject {
     private func check(manual: Bool) {
         guard timer != nil, !sleeping else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if !readingStatus && !checkingPeer && (manual || now >= nextStatus) {
+        if !readingStatus && (manual || now >= nextStatus) {
             nextStatus = now + 15
             readingStatus = true
             let epoch = generation
