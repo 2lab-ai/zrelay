@@ -13,3 +13,11 @@ local.properties
 
 *.aab
 *.apks
+.env
+.env.*
+!.env.example
+*.pfx
+*.pk8
+*.key
+*.mobileprovision
+.DS_Store

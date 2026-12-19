@@ -13,11 +13,12 @@ For web access alone, you can skip the desktop app and [use a PAC URL](docs/PROX
 
 ## Install
 
-**Phone** · Install `zRelay.apk` from the [latest private release](https://github.com/2lab-ai/zrelay/releases/latest). The APK includes desktop downloads for all three operating systems.
+**Phone** · Install `zRelay.apk` from the [latest release](https://github.com/2lab-ai/zrelay/releases/latest). The APK includes desktop downloads for all three operating systems.
 
-**Laptop with Homebrew** · Before switching Wi-Fi, sign in with `gh auth login` if needed. Use a GitHub account with access to this private repository. The [Homebrew formula](https://github.com/2lab-ai/homebrew-tap/blob/master/Formula/zrelay.rb) selects the matching ZIP and checks its SHA-256.
+**Laptop with Homebrew** · Install before switching Wi-Fi. The [Homebrew formula](https://github.com/2lab-ai/homebrew-tap/blob/master/Formula/zrelay.rb) downloads the ZIP for your system from GitHub Releases and verifies its SHA-256 checksum. No GitHub sign-in is required.
 
 ```sh
+brew update
 brew install 2lab-ai/tap/zrelay
 zrelay
 ```
@@ -81,7 +82,7 @@ Allow or block laptops individually and check traffic by IP. Time and data limit
 
 | Symptom | First check |
 |---|---|
-| Homebrew cannot download the app | Check repository access with GitHub CLI and see the [keychain instructions](docs/CONNECT.md#desktop-apps). |
+| Homebrew reports `No available formula` or suggests `zwallet` | Run `brew update` to refresh the tap, then retry the [installation](docs/CONNECT.md#desktop-apps). |
 | Approved, but a site fails | Open the local page. Compare [Requests, TCP and Reply](docs/CONNECT.md#web-traffic) before and after loading the site. |
 | Wi-Fi disappears when the phone locks | Check **Settings → Screen lock → Connection history** and [test the local link separately](docs/CONNECT.md#test-with-the-screen-locked). |
 | The password changes | Turn off **Use temporary Android hotspot** under **Private Wi-Fi**. |

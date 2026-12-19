@@ -13,11 +13,12 @@ zRelay는 Android 11 이상 휴대폰에 전용 Wi-Fi를 엽니다. 휴대폰에
 
 ## 설치하기
 
-**휴대폰** · [최신 비공개 릴리스](https://github.com/2lab-ai/zrelay/releases/latest)에서 `zRelay.apk`를 받아 설치하세요. 세 운영체제용 데스크톱 앱이 APK에 들어 있습니다. 한국어로 바꾸려면 **Settings → Language → 한국어 → Save**를 선택하세요.
+**휴대폰** · [최신 릴리스](https://github.com/2lab-ai/zrelay/releases/latest)에서 `zRelay.apk`를 받아 설치하세요. 세 운영체제용 데스크톱 앱이 APK에 들어 있습니다. 한국어로 바꾸려면 **Settings → Language → 한국어 → Save**를 선택하세요.
 
-**Homebrew가 있는 노트북** · 이 비공개 저장소에 접근할 수 있는 GitHub 계정이 필요합니다. GitHub CLI에 로그인하지 않았다면 Wi-Fi를 바꾸기 전에 `gh auth login`을 실행하세요. [Homebrew](https://github.com/2lab-ai/homebrew-tap/blob/master/Formula/zrelay.rb)가 알맞은 ZIP을 받아 SHA-256을 확인합니다.
+**Homebrew가 있는 노트북** · Wi-Fi를 바꾸기 전에 설치하세요. [Homebrew](https://github.com/2lab-ai/homebrew-tap/blob/master/Formula/zrelay.rb)가 GitHub Releases에서 시스템에 맞는 ZIP을 받아 SHA-256 체크섬을 확인합니다. GitHub 로그인은 필요 없습니다.
 
 ```sh
+brew update
 brew install 2lab-ai/tap/zrelay
 zrelay
 ```
@@ -81,7 +82,7 @@ Apple Silicon과 다른 ARM64 기기는 `arm64`, Intel·AMD x64 기기는 `amd64
 
 | 증상 | 먼저 확인할 내용 |
 |---|---|
-| Homebrew에서 다운로드가 안 됨 | GitHub CLI의 저장소 접근 권한을 확인하고 [키체인 안내](docs/CONNECT.md#desktop-apps-ko)를 참고하세요. |
+| Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천함 | `brew update`로 탭을 갱신한 다음 [설치 명령](docs/CONNECT.md#desktop-apps-ko)을 다시 실행하세요. |
 | 승인 후에도 특정 사이트가 안 열림 | 노트북 안내 페이지에서 사이트를 열기 전후의 [요청·연결·응답 수치](docs/CONNECT.md#승인했는데-사이트가-안-열릴-때)를 비교하세요. |
 | 폰을 잠그면 Wi-Fi 이름이 사라짐 | **설정 → 화면 잠금 → 연결 기록**을 확인하고 [Wi-Fi 연결과 인터넷 접속을 따로 검사](docs/CONNECT.md#화면-잠금-진단)하세요. |
 | 암호가 매번 바뀜 | **설정 → 전용 Wi-Fi → Android 임시 핫스팟 사용**을 끄세요. |

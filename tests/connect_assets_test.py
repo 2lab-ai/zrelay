@@ -115,6 +115,34 @@ with tempfile.TemporaryDirectory() as work:
     embed(apk, out)
     verify(apk, out)
     rejects(embed, apk, out)
+
+    # Render from the exact ZIPs packaged above. Each target needs its own archive digest.
+    render = runpy.run_path("scripts/render-homebrew.py")["render"]
+    files = {file.name: file.read_bytes() for file in out.glob("*.zip*")}
+    files["zRelay.apk"] = apk.read_bytes()
+    files["zRelay.apk.sha256"] = sha256(files["zRelay.apk"]).hexdigest().encode()
+    assets = [
+        {"name": name, "id": i, "size": len(data), "state": "uploaded", "digest": "sha256:" + sha256(data).hexdigest()}
+        for i, (name, data) in enumerate(files.items(), 1)
+    ]
+    release = {"tag_name": "v1.2.3", "draft": False, "prerelease": False, "assets": assets}
+    formula = render(release)
+    project = "https://github.com/2lab-ai/zrelay"
+    assert 'version "1.2.3"' in formula
+    assert f'url "{project}/releases/download/v1.2.3/zRelay-Connect-#{{target}}.zip"' in formula
+    assert "sha256 CHECKSUMS.fetch(target)" in formula
+    for target in TARGETS:
+        digest = sha256(files[f"zRelay-Connect-{target}.zip"]).hexdigest()
+        assert f'"{target}" => "{digest}"' in formula
+    for forbidden in ("api.github.com", "using:", "GH_TOKEN", "GITHUB_API_TOKEN", '"gh"'):
+        assert forbidden not in formula
+    rejects(render, dict(release, draft=True))
+    rejects(render, dict(release, prerelease=True))
+    rejects(render, dict(release, tag_name="v1.2.3/extra"))
+    rejects(render, dict(release, assets=assets[:-1]))
+    rejects(render, dict(release, assets=assets + [assets[0]]))
+    rejects(render, dict(release, assets=[dict(assets[0], digest="sha256:bad"), *assets[1:]]))
+
     bundle = work / "test.aab"
     with zipfile.ZipFile(apk) as src, zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as dst:
         downloads = {name: src.read(name) for name in ENTRIES}

@@ -52,7 +52,17 @@ The kernel path is enabled by default for eligible transfers. Compare both modes
 
 ## Automation
 
-GitHub Actions builds on pushes, pull requests and manual runs. Download the unsigned APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request such as a version tag. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. For a private release the signing job can also consume verified artifacts from the exact merged commit after the tag is pinned. The release job compares the six ZIPs and checksums inside the signed APK with the desktop artifacts, then checks the published digests.
+GitHub Actions builds on pushes, pull requests and manual runs. Download the unsigned APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request such as a version tag. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. The release job compares the six ZIPs and checksums inside the signed APK with the desktop artifacts, then checks the published digests.
+
+## Homebrew distribution
+
+After a stable release, generate the formula from the release metadata and compare it with the [tap](https://github.com/2lab-ai/homebrew-tap/blob/master/Formula/zrelay.rb). Verify the release checksums before publishing the formula.
+
+```bash
+curl -fsSL https://api.github.com/repos/2lab-ai/zrelay/releases/latest | python3 scripts/render-homebrew.py > zrelay.rb
+```
+
+Run [Verify public downloads](https://github.com/2lab-ai/zrelay/actions/workflows/inventory.yml) from the Actions tab after updating the tap. It checks anonymous access, compares the six desktop archives with the APK, and tests installation on macOS. The checksum files confirm that the downloads agree with the release. Verify the Android signer separately.
 
 ## Signing
 
