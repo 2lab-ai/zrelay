@@ -120,6 +120,28 @@ func TestMacPrimaryLive(t *testing.T) {
 	defer macRunTool(macRoute, "-n", "delete", "-inet", "-host", probe, "-interface", name)
 	check(probe, name, "")
 	t.Log("runner routes protected, test destination isolated")
+	// Keep the simulated cellular uplink independent of the Mac DNS
+	// transition. Only raw TCP is prepared here. The Tailscale client
+	// initiates and authenticates TLS after the route change.
+	var uplink net.Conn
+	if os.Getenv("ZRELAY_TEST_CONTROL_KEY") == "1" {
+		uplink, err = net.DialTimeout("tcp4", "controlplane.tailscale.com:443", 6*time.Second)
+		if err != nil {
+			t.Fatal("control uplink before route change", err)
+		}
+		defer uplink.Close()
+		t.Log("separate phone uplink ready")
+	}
+	releaseDNS, err := macTemporaryDNS(name)
+	if err != nil {
+		t.Fatal("temporary DNS before primary", err)
+	}
+	defer func() {
+		if e := releaseDNS(); e != nil {
+			t.Error(e)
+		}
+	}()
+
 	stop, err := macStartPrimary(context.Background(), name, old.device, old.ip)
 	defer func() {
 		if stop != nil {
@@ -146,16 +168,20 @@ func TestMacPrimaryLive(t *testing.T) {
 	checkRunner()
 	check(probe, name, "")
 	t.Log("gateway default on utun, LAN and ordinary traffic stayed on runner NIC")
+	if !macWaitDNS(context.Background()) {
+		t.Fatal("resolver lost during default transition")
+	}
+	t.Log("temporary DNS remains active")
 	liveBoundPacket(t, device, probe)
 	if os.Getenv("ZRELAY_TEST_SYSTEMDIAL") == "1" {
-		liveSystemDial(t, device, name, probe)
+		liveSystemDial(t, device, name, probe, uplink)
 	}
 }
 
 // Accept only the synthetic destination. The optional external check maps
 // its second connection to the fixed public Tailscale key endpoint. TLS
 // stays between the unprivileged test client and Tailscale.
-func liveSystemDial(t *testing.T, device tun.Device, name, probe string) {
+func liveSystemDial(t *testing.T, device tun.Device, name, probe string, remote net.Conn) {
 	t.Helper()
 	phone := localTCP(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -192,7 +218,7 @@ func liveSystemDial(t *testing.T, device tun.Device, name, probe string) {
 		t.Fatal("test peer did not finish")
 	}
 	t.Log("Connect relayed the TCP exchange to the phone simulator")
-	if os.Getenv("ZRELAY_TEST_CONTROL_KEY") == "1" {
+	if remote != nil {
 		phone.SetDeadline(time.Now().Add(4 * time.Second))
 		secure, err := phone.AcceptTCP()
 		if err != nil {
@@ -206,11 +232,6 @@ func liveSystemDial(t *testing.T, device tun.Device, name, probe string) {
 		if _, err := io.ReadFull(secure, buf); err != nil || string(buf) != expected {
 			t.Fatal("unexpected key request destination")
 		}
-		remote, err := net.DialTimeout("tcp4", "controlplane.tailscale.com:443", 5*time.Second)
-		if err != nil {
-			t.Fatal("phone simulator could not reach controlplane.tailscale.com")
-		}
-		defer remote.Close()
 		remote.SetDeadline(deadline)
 		if _, err = io.WriteString(secure, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 			t.Fatal(err)
