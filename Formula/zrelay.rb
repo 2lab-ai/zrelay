@@ -24,7 +24,8 @@ class Zrelay < Formula
       env["GH_TOKEN"] = token unless token.to_s.empty?
       cached_location.dirname.mkpath
       Tempfile.create(["zrelay-", ".incomplete"], cached_location.dirname.to_s) do |file|
-        pid = Process.spawn(env, "gh", "api", "--hostname", "github.com",
+        cli = [HOMEBREW_PREFIX/"bin/gh", Pathname("/usr/bin/gh"), Pathname("/usr/local/bin/gh")].find(&:executable?)
+        pid = Process.spawn(env, cli&.to_s || "gh", "api", "--hostname", "github.com",
                             "-H", "Accept: application/octet-stream", path,
                             out: file, err: File::NULL)
         begin

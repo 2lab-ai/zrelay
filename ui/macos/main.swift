@@ -464,14 +464,16 @@ func checkProtocol() {
 }
 
 signal(SIGPIPE, SIG_IGN)
-let app = NSApplication.shared
-let controller = RelayApp()
-if CommandLine.arguments.dropFirst().first == "--self-test" {
-    checkProtocol()
-    controller.selfTest()
-    print("zRelay macOS menu, pairing and event stream passed")
-} else {
-    app.setActivationPolicy(.accessory)
-    app.delegate = controller
-    app.run()
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let controller = RelayApp()
+    if CommandLine.arguments.dropFirst().first == "--self-test" {
+        checkProtocol()
+        controller.selfTest()
+        print("zRelay macOS menu, pairing and event stream passed")
+    } else {
+        app.setActivationPolicy(.accessory)
+        app.delegate = controller
+        withExtendedLifetime(controller) { app.run() }
+    }
 }
