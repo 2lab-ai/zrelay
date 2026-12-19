@@ -326,7 +326,8 @@ public final class LocalProxy implements Closeable {
         if (capacity.streams < MIN_SESSIONS || (mux != null && capacity.carriers == 0))
             throw new IOException("Too few file descriptors for relay and local status");
         carriers = new String[capacity.carriers];
-        muxHeaders = "X-ZRelay-Mux: 1\r\nX-ZRelay-Capacity: " + capacity.streams + "\r\n";
+        muxHeaders = "X-ZRelay-Mux: 1\r\nX-ZRelay-UDP-Source: 1\r\n"
+                + "X-ZRelay-Capacity: " + capacity.streams + "\r\n";
         pipes = new Semaphore(capacity.pipes);
         forwards = new Semaphore(capacity.streams);
         int ordinary = Math.min(capacity.streams, DIRECT_LIMIT);

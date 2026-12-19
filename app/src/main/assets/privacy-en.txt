@@ -17,7 +17,15 @@ If you enable TCP, UDP and ping, approved laptops can send traffic to public ser
 
 With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
 
+When both devices support it, All apps can send the phone a temporary identifier for each UDP source port and IP family. It lets the phone reuse a socket across approved destinations. Servers may see the same source port and associate those requests. The identifier stays within the local session.
+
 zRelay handles destination names in memory and relays HTTPS without decrypting the content. Plain HTTP, if enabled, can expose URLs, cookies, headers and content to others on the path. Local setup uses HTTP and discovery can use UDP. Signatures verify origin but do not encrypt messages. Prefer HTTPS and only admit trusted devices. Local addresses can be reassigned.
+
+Optional checks on Mac
+
+The menu bar app reads local interface counters and Homebrew Tailscale status. Opening the device picker reads device names and Tailscale addresses. Starting ping sends ICMP checks to the selected device about every five seconds and a separate path check after each reply. Tailscale may route these checks through a relay. The selection and recent results stay in memory until you stop the check or quit.
+
+Refresh network and ping sends HTTPS HEAD requests to Google (www.gstatic.com) and Cloudflare (cp.cloudflare.com). Automatic HTTPS checks are off at launch. If enabled, they repeat about every 30 seconds. The providers receive your public IP address and request metadata under their own policies. zRelay sends no cookies or device list, follows no redirects and stores no response body. These checks may use mobile data even when the zRelay tunnel is disconnected.
 
 Storage and deletion
 

@@ -2,8 +2,10 @@ package ai.twolab.relay;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.PortUnreachableException;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.nio.ByteBuffer;
@@ -11,6 +13,7 @@ import java.nio.channels.*;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -18,16 +21,49 @@ import java.util.concurrent.TimeUnit;
 import static ai.twolab.relay.MuxProtocol.*;
 
 /**
- * One owner thread and one selector per carrier. A stream holds only its
- * network-bound upstream channel and state. Buffers are shared or acquired
- * on demand, never preallocated per stream.
+ * One owner thread and selector per carrier. TCP streams own their channel.
+ * UDP streams can share one bound channel while retaining individual budgets,
+ * queues, idle deadlines and exact reply endpoints.
  */
 final class MuxServer implements Closeable {
     interface Connector {
-        // Return a network-bound nonblocking channel. TCP connect must already
-        // be initiated. The Android implementation validates the NAT64 prefix.
         SocketChannel tcp(InetAddress address, int port) throws IOException;
-        DatagramChannel udp(InetAddress address, int port) throws IOException;
+        // Validate every destination, including the selected network's NAT64
+        // prefix, even when this source already has a socket.
+        UdpRoute udp(InetAddress address, int port) throws IOException;
+    }
+
+    interface UdpBind { void bind(DatagramSocket socket) throws IOException; }
+
+    static final class UdpRoute {
+        final Object network;
+        final InetSocketAddress peer;
+        final UdpBind binder;
+
+        UdpRoute(Object network, InetSocketAddress peer, UdpBind binder) {
+            this.network = network;
+            this.peer = peer;
+            this.binder = binder;
+        }
+    }
+
+    private static final class UdpSource {
+        final Object network;
+        final int token, family;
+
+        UdpSource(Object network, int token, int family) {
+            this.network = network;
+            this.token = token;
+            this.family = family;
+        }
+
+        @Override public int hashCode() { return (network.hashCode() * 31 + token) * 31 + family; }
+
+        @Override public boolean equals(Object other) {
+            if (!(other instanceof UdpSource)) return false;
+            UdpSource s = (UdpSource) other;
+            return s.token == token && s.family == family && s.network.equals(network);
+        }
     }
 
     private static final int MAX_PENDING = 4 * 1024 * 1024;
@@ -45,6 +81,7 @@ final class MuxServer implements Closeable {
     private final LocalProxy.Progress progress;
     private final Runnable activity;
     private final Map<Integer, Stream> streams = new HashMap<>();
+    private final Map<UdpSource, UdpSocket> sources = new HashMap<>();
     private final ByteBuffer input = ByteBuffer.allocate(128 * 1024);
     private final ByteBuffer scratch = ByteBuffer.allocate(UDP_SIZE + 1);
     private final ArrayDeque<ByteBuffer> output = new ArrayDeque<>();
@@ -113,9 +150,13 @@ final class MuxServer implements Closeable {
                     SelectionKey key = keys.next();
                     keys.remove();
                     if (!key.isValid()) continue;
+                    if (key.attachment() instanceof UdpSocket) {
+                        ((UdpSocket) key.attachment()).process();
+                        continue;
+                    }
                     Stream s = (Stream) key.attachment();
                     try {
-                        if (key.isConnectable() && s.tcp().finishConnect()) s.ready();
+                        if (key.isConnectable() && s.tcp.finishConnect()) s.ready();
                         if (key.isValid() && key.isWritable()) s.write();
                         if (key.isValid() && key.isReadable() && !gate.exhausted()) s.read();
                     } catch (IOException | RuntimeException failed) {
@@ -177,7 +218,7 @@ final class MuxServer implements Closeable {
             ByteBuffer body = input.slice();
             body.limit(size);
             input.position(input.position() + size);
-            if (type == OPEN_TCP || type == OPEN_UDP) {
+            if (type == OPEN_TCP || type == OPEN_UDP || type == OPEN_UDP_SOURCE) {
                 if (id <= lastID) throw new IOException("Reused stream ID");
                 lastID = id;
                 open(type, id, body);
@@ -204,7 +245,8 @@ final class MuxServer implements Closeable {
             try {
                 if (type == FIN) s.fin = true;
                 else if (!s.add(body)) { s.end(RESET); continue; }
-                s.write();
+                if (s.udp && !s.socket.writers.isEmpty()) s.interests();
+                else s.write();
             } catch (IOException | RuntimeException failed) {
                 s.fail(failed);
             }
@@ -214,14 +256,18 @@ final class MuxServer implements Closeable {
     }
 
     private void open(int type, int id, ByteBuffer b) throws IOException {
-        byte[] raw = new byte[b.remaining() - 2];
+        boolean shared = type == OPEN_UDP_SOURCE;
+        byte[] raw = new byte[b.remaining() - (shared ? 4 : 2)];
         b.get(raw);
         int port = b.getShort() & 65535;
         if (port == 0) throw new IOException("Invalid port");
+        int token = shared ? b.getShort() & 65535 : 0;
+        if (shared && token == 0) throw new IOException("Invalid UDP source");
         InetAddress ipTarget = InetAddress.getByAddress(raw);
         // The connector checks the selected network's NAT64 prefix. Reject
         // nonpublic IPv4 and local/multicast v6 here before calling it.
-        if ((ipTarget.getAddress().length == 4 && !NetworkPolicy.publicIP(ipTarget)) ||
+        if ((shared && ipTarget.getAddress().length != raw.length) ||
+                (ipTarget.getAddress().length == 4 && !NetworkPolicy.publicIP(ipTarget)) ||
                 ipTarget.isAnyLocalAddress() || ipTarget.isLinkLocalAddress() ||
                 ipTarget.isLoopbackAddress() || ipTarget.isSiteLocalAddress() ||
                 ipTarget.isMulticastAddress() || !active() || gate.exhausted() ||
@@ -235,22 +281,30 @@ final class MuxServer implements Closeable {
             signal(BUSY, id);
             return;
         }
-        boolean udp = type == OPEN_UDP;
-        Stream s = new Stream(id, udp, port);
+        Stream s = new Stream(id, type != OPEN_TCP, port);
         streams.put(id, s);
         try {
-            s.channel = udp ? connector.udp(ipTarget, port) : connector.tcp(ipTarget, port);
-            if (!active() || gate.exhausted() || !gate.local(ip)) { s.end(RESET); return; }
-            if (udp) {
-                // Connected writes can elide empty datagrams. Pin both
-                // directions explicitly so zero bytes remain a real message.
-                DatagramChannel d = (DatagramChannel) s.channel;
-                s.peer = d.getRemoteAddress();
-                if (s.peer != null) d.disconnect();
-                else s.peer = new InetSocketAddress(ipTarget, port);
+            if (s.udp) {
+                UdpRoute route = connector.udp(ipTarget, port);
+                if (!active() || gate.exhausted() || !gate.local(ip)) { s.end(RESET); return; }
+                UdpSource source = shared ? new UdpSource(route.network, token, raw.length) : null;
+                UdpSocket socket = shared ? sources.get(source) : null;
+                if (socket == null || !socket.channel.isOpen()) {
+                    socket = new UdpSocket(source, route.binder);
+                    if (shared) sources.put(source, socket);
+                }
+                // Two live streams cannot both own the same reply endpoint.
+                if (socket.peers.containsKey(route.peer)) { s.end(RESET); return; }
+                s.socket = socket;
+                s.peer = route.peer;
+                socket.peers.put(s.peer, s);
+                s.ready();
+                return;
             }
-            s.key = s.channel.register(selector, 0, s);
-            if (udp || s.tcp().isConnected()) s.ready();
+            s.tcp = connector.tcp(ipTarget, port);
+            if (!active() || gate.exhausted() || !gate.local(ip)) { s.end(RESET); return; }
+            s.key = s.tcp.register(selector, 0, s);
+            if (s.tcp.isConnected()) s.ready();
             else {
                 connecting++;
                 s.connecting = true;
@@ -278,7 +332,7 @@ final class MuxServer implements Closeable {
         Iterator<Stream> it = streams.values().iterator();
         while (it.hasNext()) {
             Stream s = it.next();
-            if (now - s.until < 0) continue;
+            if (now - s.until < 0 && (!s.udp || s.socket.channel.isOpen())) continue;
             it.remove();
             if (s.connecting && active() && !gate.exhausted()) progress.fail(LocalProxy.Problem.CONNECT);
             else s.noReply();
@@ -288,13 +342,84 @@ final class MuxServer implements Closeable {
         }
     }
 
+    private final class UdpSocket {
+        final UdpSource source;
+        final DatagramChannel channel;
+        final SelectionKey key;
+        final Map<SocketAddress, Stream> peers = new HashMap<>();
+        final LinkedHashSet<Stream> writers = new LinkedHashSet<>();
+
+        UdpSocket(UdpSource source, UdpBind binder) throws IOException {
+            this.source = source;
+            // An unconnected channel permits empty packets and explicit
+            // destinations. The sender of every reply is checked below.
+            channel = DatagramChannel.open();
+            try {
+                binder.bind(channel.socket());
+                channel.configureBlocking(false);
+                channel.bind(new InetSocketAddress(0));
+                key = channel.register(selector, SelectionKey.OP_READ, this);
+            } catch (IOException | RuntimeException failed) {
+                channel.close();
+                throw failed;
+            }
+        }
+
+        void process() {
+            // Retry one datagram per turn, rotating blocked streams without
+            // traversing idle peers or preventing replies on the same socket.
+            if (key.isWritable() && !writers.isEmpty()) {
+                Iterator<Stream> it = writers.iterator();
+                Stream s = it.next();
+                it.remove();
+                try { s.write(); }
+                catch (IOException | RuntimeException failed) { s.fail(failed); }
+            }
+            if (!key.isValid() || !key.isReadable() || gate.exhausted() || !active()) return;
+            scratch.clear();
+            try {
+                Stream s = peers.get(channel.receive(scratch));
+                if (s == null || (source != null && !s.sent) || scratch.position() > UDP_SIZE) return;
+                s.deliver();
+            } catch (PortUnreachableException unreachable) {
+                // An asynchronous error on an unconnected socket does not
+                // identify a peer. Never reset its unrelated destinations.
+                if (source == null) close();
+            } catch (IOException failed) {
+                // Retire affected streams in the normal bounded expiry sweep.
+                close();
+            }
+        }
+
+        void interests() {
+            if (!key.isValid()) return;
+            int ops = SelectionKey.OP_READ | (writers.isEmpty() ? 0 : SelectionKey.OP_WRITE);
+            if (key.interestOps() != ops) key.interestOps(ops);
+        }
+
+        void remove(Stream s) {
+            writers.remove(s);
+            peers.remove(s.peer);
+            if (peers.isEmpty()) close();
+            else interests();
+        }
+
+        void close() {
+            if (source != null) sources.remove(source, this);
+            key.cancel();
+            try { channel.close(); } catch (IOException ignored) {}
+        }
+    }
+
     private final class Stream {
         final int id;
         final boolean udp;
         final long idle;
         long until = System.nanoTime() + 10 * SECOND;
         boolean connected, connecting, fin, wroteFin, readFin, replied, awaitingReply;
-        SelectableChannel channel;
+        SocketChannel tcp;
+        UdpSocket socket;
+        boolean sent;
         SocketAddress peer;
         SelectionKey key;
         int receiveCredit = CREDIT, sendCredit = CREDIT;
@@ -305,8 +430,6 @@ final class MuxServer implements Closeable {
             this.udp = udp;
             idle = (udp ? port == 53 ? 5 : 90 : 180) * SECOND;
         }
-
-        SocketChannel tcp() { return (SocketChannel) channel; }
 
         void touch() {
             until = System.nanoTime() + idle;
@@ -324,8 +447,14 @@ final class MuxServer implements Closeable {
         }
 
         void interests() {
-            int ops = (!readFin && (udp || sendCredit > 0)) ? SelectionKey.OP_READ : 0;
-            if (queue != null && !queue.isEmpty()) ops |= SelectionKey.OP_WRITE;
+            boolean writing = queue != null && !queue.isEmpty();
+            if (udp) {
+                if (writing) socket.writers.add(this);
+                socket.interests();
+                return;
+            }
+            int ops = !readFin && sendCredit > 0 ? SelectionKey.OP_READ : 0;
+            if (writing) ops |= SelectionKey.OP_WRITE;
             if (key.interestOps() != ops) key.interestOps(ops);
         }
 
@@ -355,13 +484,14 @@ final class MuxServer implements Closeable {
                 try {
                     if (!active()) return;
                     b.limit(b.position() + quota);
-                    n = udp ? ((DatagramChannel) channel).send(b, peer) : tcp().write(b);
+                    n = udp ? socket.channel.send(b, peer) : tcp.write(b);
                 } finally {
                     b.limit(b.capacity());
                     if (quota > n) gate.refundPacket(quota - n);
                 }
                 if (n == 0 && before != 0) break;
                 if (udp && n != before) throw new IOException("Short datagram");
+                if (udp) sent = true;
                 if (!readFin && !replied) awaitingReply = true;
                 if (n > 0) gate.bytes(ip, n, 0);
                 touch();
@@ -375,9 +505,10 @@ final class MuxServer implements Closeable {
                 if (b.hasRemaining()) break;
                 queue.remove();
                 queued--;
+                if (udp) break;
             }
             if (fin && !wroteFin && (queue == null || queue.isEmpty())) {
-                tcp().shutdownOutput();
+                tcp.shutdownOutput();
                 wroteFin = true;
                 if (readFin) { end(0); return; }
             }
@@ -386,21 +517,19 @@ final class MuxServer implements Closeable {
 
         void read() throws IOException {
             scratch.clear();
-            if (udp) {
-                if (!peer.equals(((DatagramChannel) channel).receive(scratch))) return;
-                if (scratch.position() > UDP_SIZE) return;
-            } else {
-                scratch.limit(Math.min(TCP_SIZE, sendCredit));
-                int n = tcp().read(scratch);
-                if (n < 0) {
-                    readFin = true;
-                    noReply();
-                    signal(FIN, id);
-                    if (wroteFin) end(0); else interests();
-                    return;
-                }
-                if (n == 0) return;
+            scratch.limit(Math.min(TCP_SIZE, sendCredit));
+            int n = tcp.read(scratch);
+            if (n < 0) {
+                readFin = true;
+                noReply();
+                signal(FIN, id);
+                if (wroteFin) end(0); else interests();
+                return;
             }
+            if (n > 0) deliver();
+        }
+
+        void deliver() {
             if (!active() || gate.exhausted()) return;
             int n = scratch.position();
             if (udp) {
@@ -455,7 +584,8 @@ final class MuxServer implements Closeable {
         void dispose() {
             if (connecting) MuxServer.this.connecting--;
             if (key != null) key.cancel();
-            if (channel != null) try { channel.close(); } catch (IOException ignored) {}
+            if (tcp != null) try { tcp.close(); } catch (IOException ignored) {}
+            if (socket != null) socket.remove(this);
             if (queue != null) {
                 queued -= queue.size();
                 for (ByteBuffer b : queue) pending -= b.remaining();

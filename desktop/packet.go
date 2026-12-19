@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
@@ -57,10 +58,32 @@ func copyPacket(dst []byte, pkt *stack.PacketBuffer) []byte {
 	return dst
 }
 
+type packetSession struct {
+	parent   context.Context
+	relay    relay
+	flows    *flowPool
+	mux      *muxClient
+	up, down atomic.Uint64
+}
+
+func newPacketSession(ctx context.Context, r relay) *packetSession {
+	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool()}
+	if r.muxCapacity != 0 {
+		s.mux = newMuxClient(ctx, r, r.muxCapacity)
+		s.flows.limit = s.mux.limit
+		s.flows.multiplex = true
+	}
+	return s
+}
+
 // This stack terminates the laptop side only. Every Internet socket is opened
 // on Android, subject to the same approval, destination and quota checks.
-func runPackets(parent context.Context, device tun.Device, r relay) error {
-	ctx, cancel := context.WithCancel(parent)
+func (session *packetSession) run(device tun.Device) error {
+	r, flows, mux := session.relay, session.flows, session.mux
+	if mux != nil {
+		defer mux.Close()
+	}
+	ctx, cancel := context.WithCancel(session.parent)
 	s := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
@@ -75,14 +98,8 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		}
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}, {Destination: header.IPv6EmptySubnet, NIC: 1}})
-	flows := newFlowPool()
-	var mux *muxClient
 	maxOpening := maxRelayFlows
-	if r.muxCapacity != 0 {
-		mux = newMuxClient(ctx, r, r.muxCapacity)
-		defer mux.Close()
-		flows.limit = r.muxCapacity
-		flows.multiplex = true
+	if mux != nil {
 		maxOpening = muxMaxOpening
 	}
 	openTCP := func(req *tcp.ForwarderRequest) {
@@ -93,7 +110,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		}
 		kind := regularTCP
 		if req.ID().LocalPort == 53 {
-			kind = dnsFlow
+			kind = dnsTCP
 		}
 		slot := flows.acquire(ctx, kind, time.Now())
 		if slot == nil {
@@ -104,7 +121,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		// Reject the SYN if the phone denies the connection. Do not report
 		// a connected TCP socket to an app until the origin has accepted it.
 		completed := false
-		err := r.packetTunnel(ctx, mux, "CONNECT", dest, func(remote tcpStream, in *bufio.Reader, h http.Header) error {
+		err := r.packetTunnel(ctx, mux, "CONNECT", dest, 0, false, func(remote tcpStream, in *bufio.Reader, h http.Header) error {
 			slot.connected(h)
 			var wq waiter.Queue
 			conn, err := req.CreateEndpoint(&wq)
@@ -127,6 +144,9 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		if !ok {
 			return
 		}
+		id := req.ID()
+		sourcePort := id.RemotePort
+		sourceIPv6 := len(id.RemoteAddress.AsSlice()) == 16
 		kind, idle := regularUDP, 90*time.Second
 		if req.ID().LocalPort == 53 {
 			kind, idle = dnsFlow, 5*time.Second
@@ -147,7 +167,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		}
 		go func() {
 			closeLocal := closeOnCancel(slot.ctx, local)
-			err := r.packetTunnel(slot.ctx, mux, "ZUDP", dest, func(remote tcpStream, in *bufio.Reader, h http.Header) error {
+			err := r.packetTunnel(slot.ctx, mux, "ZUDP", dest, sourcePort, sourceIPv6, func(remote tcpStream, in *bufio.Reader, h http.Header) error {
 				slot.connected(h)
 				return bridgeUDP(local, remote, in, idle)
 			})
@@ -179,7 +199,10 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 			return ctx.Err()
 		}
 		batch[0] = b
-		_, err := device.Write(batch[:], packetOffset)
+		n, err := device.Write(batch[:], packetOffset)
+		if n == 1 {
+			session.down.Add(uint64(len(b) - packetOffset))
+		}
 		batch[0] = nil
 		return err
 	}
@@ -215,6 +238,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 			}
 			for i := 0; i < n && ctx.Err() == nil; i++ {
 				b := bufs[i][packetOffset : packetOffset+sizes[i]]
+				session.up.Add(uint64(len(b)))
 				if len(b) < 20 {
 					continue
 				}
@@ -262,13 +286,19 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 }
 
 // Only a legacy phone without an advertisement uses direct tunnels.
-func (r relay) packetTunnel(ctx context.Context, mux *muxClient, method, dest string, use func(tcpStream, *bufio.Reader, http.Header) error) error {
+func (r relay) packetTunnel(ctx context.Context, mux *muxClient, method, dest string, sourcePort uint16, sourceIPv6 bool, use func(tcpStream, *bufio.Reader, http.Header) error) error {
 	if mux == nil {
 		return r.tunnel(ctx, method, dest, func(c *net.TCPConn, in *bufio.Reader, h http.Header) error {
 			return use(c, in, h)
 		})
 	}
-	stream, err := mux.open(ctx, dest, method == "ZUDP")
+	var stream *muxStream
+	var err error
+	if method == "ZUDP" {
+		stream, err = mux.openUDPFromFamily(ctx, dest, sourcePort, sourceIPv6)
+	} else {
+		stream, err = mux.openTCP(ctx, dest)
+	}
 	if err != nil {
 		return err
 	}

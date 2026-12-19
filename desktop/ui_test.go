@@ -73,13 +73,13 @@ func TestUIWatch(t *testing.T) {
 				expect("error offline")
 			default:
 				// Connecting or launching a child must never imply readiness.
-				m.ui.helperEvent(p)(true)
+				m.ui.helperEvent(p).state(true)
 				expect("tunnel " + p.host)
 				if mode == "expired" {
 					ticks <- time.Now().Add(systemTimeout + time.Second)
 					expect("disconnected ")
 				} else {
-					m.ui.helperEvent(p)(false)
+					m.ui.helperEvent(p).state(false)
 					select {
 					case event := <-events:
 						if !strings.HasPrefix(event, "error ") {

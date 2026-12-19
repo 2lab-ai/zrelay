@@ -34,7 +34,7 @@ func TestTunnelScope(t *testing.T) {
 	p := verifiedTestPeer()
 	p.full = true
 	a := linkTable{p.link: sampleNetwork()}
-	v := networkRequest{p.host + ":8877", p.link.address, p.session, p.pin, strings.Repeat("f", 32), "ko", p.link.index, false}
+	v := networkRequest{p.host + ":8877", p.link.address, p.session, p.pin, strings.Repeat("f", 32), "ko", p.link.index, false, false}
 	q, r, err := v.resolve(a)
 	if err != nil || !q.sameSession(p) || q.link != p.link || r.addr != v.Phone {
 		t.Fatal("scope", err)
@@ -145,7 +145,7 @@ func TestHelperBoundToParent(t *testing.T) {
 		_, err = fmt.Fprintln(c, "stopped")
 		return err
 	}
-	stop, err := startNetworkHelper(context.Background(), p, helper)
+	stop, err := startNetworkHelper(context.Background(), p, helper, helperEvents{})
 	if err != nil {
 		t.Fatal(err)
 	}

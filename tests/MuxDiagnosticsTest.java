@@ -2,7 +2,6 @@ package ai.twolab.relay;
 
 import java.io.*;
 import java.net.*;
-import java.nio.channels.DatagramChannel;
 import java.nio.channels.SocketChannel;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -67,12 +66,9 @@ public final class MuxDiagnosticsTest {
                         return ch;
                     } catch (IOException e) { ch.close(); throw e; }
                 }
-                public DatagramChannel udp(InetAddress address, int port) throws IOException {
+                public MuxServer.UdpRoute udp(InetAddress address, int port) throws IOException {
                     if (port != 53) throw new LocalProxy.DialFailure(LocalProxy.Problem.ADDRESS);
-                    DatagramChannel ch = DatagramChannel.open();
-                    ch.configureBlocking(false);
-                    ch.connect(silent.getLocalSocketAddress());
-                    return ch;
+                    return new MuxServer.UdpRoute(this, (InetSocketAddress) silent.getLocalSocketAddress(), socket -> {});
                 }
             };
             try (LocalProxy proxy = new LocalProxy(loop, 0, gate, (h,p) -> { throw new AssertionError("Direct"); },

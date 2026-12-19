@@ -33,7 +33,7 @@ Run `zrelay` to reopen the app. The command-line client is `zrelay-connect`. On 
 
 | Platform | Open from ZIP | Where to find the app |
 |---|---|---|
-| macOS 12+ | `zRelay.app` | Click **zRelay** in the top menu bar for status, connection controls and Tailscale diagnostics. |
+| macOS 12+ | `zRelay.app` | The [menu bar icons](docs/CONNECT.md#mac-status) show the relay, Internet, local Tailscale and round-trip time. Click them for controls and details. |
 | Windows 10 version 2004+ | `zRelay.exe` | Minimize to the notification area. Click the icon to reopen. Keep `wintun.dll` beside the executables. |
 | Linux | `zrelay` | Open the GTK 3.24+ window in a desktop session. See [Linux network requirements](docs/CONNECT.md#manual-connection). |
 
@@ -52,11 +52,15 @@ Keep the app running. Select **Disconnect** to restore network settings, then ta
 
 ## Tailscale on Mac
 
+With **All apps** connected, the menu bar shows the phone’s signed response time. To watch another device instead, select **Choose a Tailscale device…**, pick a name and click **Start ping**. Open **Network details…** to compare the last ten ICMP attempts, the route and the phone’s response time. **Stop peer ping** clears the selection.
+
+Select **Refresh network and ping** to check Google and Cloudflare over HTTPS. **Automatic HTTPS checks** are off at launch. See [what the symbols mean](docs/CONNECT.md#mac-status).
+
 If websites load but Homebrew Tailscale cannot reach its control server, keep **All apps** on and use the paired phone as the Wi-Fi gateway.
 
 1. If already connected, select **Disconnect** in the menu bar. If using terminal Connect, press `q` then Enter. If automatic setup is active, open `zRelay.command` and choose **Disable**.
 2. In the **zRelay** menu, select **Tailscale compatibility**, then **Connect**. This makes the tunnel the temporary IPv4 default.
-3. Once **Connected · All apps** appears, select **Check Tailscale…**. `SystemDial connected=true` confirms TCP access to the control server. The check leaves your Tailscale account and daemon unchanged.
+3. Once **Connected · All apps** appears, select **Check Tailscale control path…**. `SystemDial connected=true` confirms TCP access to the control server. The check leaves your Tailscale account and daemon unchanged.
 
 Check sign-in with `tailscale status` and [test a peer separately](docs/CONNECT.md#ping-and-tailscale).
 

@@ -44,6 +44,10 @@ func (d *memoryTUN) Write(buf [][]byte, offset int) (int, error) {
 	}
 }
 
+func runPackets(ctx context.Context, d tun.Device, r relay) error {
+	return newPacketSession(ctx, r).run(d)
+}
+
 func packetLab(t *testing.T) (*memoryTUN, *net.TCPListener) {
 	t.Helper()
 	phone := localTCP(t)

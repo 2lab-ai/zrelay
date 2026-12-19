@@ -12,7 +12,7 @@ Turn on **All apps** before starting Wi-Fi. The phone enables discovery and exte
 
 Connect creates a temporary virtual network interface (TUN) and configures routes for public IPv4 and IPv6 (`2000::/3`). The phone stays reachable over Wi-Fi. More specific routes can take precedence. The laptop uses Cloudflare DNS (`1.1.1.1` and `1.0.0.1`) for this connection. Cloudflare can see domain names sent to it. Apps may use their own resolver. Normal exit removes the temporary routes and DNS settings.
 
-When both devices support multiplexing, Connect shares up to four TCP connections over Wi-Fi among the laptop’s TCP and UDP streams. The phone opens a separate socket for each stream on its internet connection. If the approved phone does not advertise multiplexing, Connect uses individual tunnels.
+When both devices support multiplexing, Connect shares up to four TCP connections over Wi-Fi among the laptop’s TCP and UDP streams. The phone opens a separate socket to the destination for each TCP stream. When both devices support UDP source sharing, traffic from the same laptop socket and IP family can share one phone socket on the same Wi-Fi connection and upstream network. The phone checks each destination and delivers replies only to the stream that contacted that address and port. If the approved phone does not advertise multiplexing, Connect uses individual tunnels.
 
 All approved devices share a [connection limit](PERFORMANCE.md#capacity-and-memory) of 32,768 by default. The phone may lower it to fit its available file descriptors. Direct tunnels also have a ceiling of 192.
 

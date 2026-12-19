@@ -20,6 +20,7 @@ const (
 	regularUDP flowKind = iota
 	regularTCP
 	dnsFlow
+	dnsTCP
 )
 
 // Apply the same priorities to in-flight opens and established sockets.
@@ -32,7 +33,7 @@ func (a flowCounts) permits(kind flowKind, limit int) bool {
 	switch kind {
 	case regularUDP:
 		keep += reserve
-	case dnsFlow:
+	case dnsFlow, dnsTCP:
 		if a.dns < reserve {
 			keep = 0
 		} else {
@@ -55,6 +56,8 @@ type flowPool struct {
 	mu        sync.Mutex
 	limit     int
 	active    flowCounts
+	tcp       int
+	busy      uint64
 	busyUntil time.Time
 	udp       list.List // ordinary UDP mappings, least recently used first
 	multiplex bool
@@ -64,6 +67,7 @@ type flowPool struct {
 type flowSlot struct {
 	pool    *flowPool
 	dns     bool
+	tcp     bool
 	opening bool
 	last    time.Time
 	element *list.Element
@@ -81,16 +85,24 @@ func newFlowPool() *flowPool {
 func (p *flowPool) acquire(ctx context.Context, kind flowKind, now time.Time) *flowSlot {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if ctx.Err() != nil || now.Before(p.busyUntil) || (p.multiplex && !p.pending.permits(kind, muxMaxOpening)) {
+	if ctx.Err() != nil {
+		return nil
+	}
+	if now.Before(p.busyUntil) || (p.multiplex && !p.pending.permits(kind, muxMaxOpening)) {
+		p.busy++
 		return nil
 	}
 	if !p.active.permits(regularUDP, p.limit) {
 		p.reclaim(now)
 	}
 	if !p.active.permits(kind, p.limit) {
+		p.busy++
 		return nil
 	}
-	f := &flowSlot{pool: p, ctx: ctx, opening: true, dns: kind == dnsFlow}
+	f := &flowSlot{pool: p, ctx: ctx, opening: true, dns: kind == dnsFlow || kind == dnsTCP, tcp: kind == regularTCP || kind == dnsTCP}
+	if f.tcp {
+		p.tcp++
+	}
 	p.active.change(f.dns, 1)
 	p.pending.change(f.dns, 1)
 	if kind == regularUDP {
@@ -154,7 +166,11 @@ func (f *flowSlot) release(err error) {
 		p.pending.change(f.dns, -1)
 	}
 	p.active.change(f.dns, -1)
+	if f.tcp {
+		p.tcp--
+	}
 	if err == errRelayBusy {
+		p.busy++
 		// Avoid a burst of fresh dials while other clients fill the phone.
 		now := time.Now()
 		p.busyUntil = now.Add(100 * time.Millisecond)
