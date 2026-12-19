@@ -184,6 +184,17 @@ If Android drops the group or its control channel, the running service can reope
 
 **Save before disconnecting.** Press `q` then Enter to quit a manual session. In browser mode, exiting or disconnecting closes the dedicated window and removes its temporary profile.
 
+## Mac network status and live playback
+
+- The link at the left describes Connect. The globe measures HTTPS reachability from this Mac. Two HTTP 204 replies mean connected. A partial result shows a warning. The circled T reads local Tailscale status, using the Homebrew CLI first. A check mark requires a running node, an IP, an online control connection and no health warnings. Check the specific peer separately.
+- The two rates are bytes per second across active Wi-Fi and Ethernet interfaces, sampled every second. They include other apps and local traffic. Virtual interfaces are excluded. Hover over the menu bar item for interface names. Clear **Show speed in menu bar** for icons only.
+- The Mac checks Tailscale locally every 15 seconds. **Check internet automatically** is on by default, including when Connect is disconnected. It checks Google and Cloudflare every 30 seconds and after network changes. Use **Check internet and Tailscale now** for a one-time check even if automatic checks are off. Stale results become unknown. When the paired phone reports an idle timeout or data cap to the menu app, external checks switch to manual during the session. An HTTPS check counts as traffic.
+- **Ping a Tailscale device…** sends a single TSMP ping to the entered peer (100.64.0.0–100.127.255.255) and waits up to 12 seconds. This is separate from the local T indicator and OS-level ICMP. In All apps mode it also measures a signed HTTP response from the paired phone, including app processing. A missing reply within 1.5 seconds leaves the phone result unconfirmed. Compare several samples before and after repair. If the phone responds quickly but the peer is slow, compare another peer and check the direct or relayed path under [Ping and Tailscale](#ping-and-tailscale).
+- **Quick repair · UDP** checks the route and phone approval, then clears the relay’s UDP sessions for all apps. Voice and video may pause. TCP sessions stay open. The displayed duration measures the reset, not the return of peer connectivity. Check the peer again before using **Reconnect all apps**. No login or daemon restart is required.
+- For **Open CHZZK via web proxy**, keep All apps running. Install Chrome, Edge or Chromium in Applications. The separate window uses the phone’s HTTP proxy for HTTPS with QUIC disabled only in that profile. It starts without existing cookies. Use **Close CHZZK window** to end the temporary session. Disconnecting also ends it. Test the same live channel at the same quality in both windows. A successful page load alone does not confirm playback.
+
+When the phone briefly loses its default network, new connections can wait up to 1.5 seconds. A changed default allows one retry before forwarding data. Check **Connection history** for Android restrictions. On an established tunnel a temporary loss of contact can trigger up to three retries after 1, 2 and 4 seconds, subject to the link timeout. The same phone, adapter, address, session and signed approval are required. This does not migrate existing streams or override Android power restrictions.
+
 ## Web traffic
 
 **Approved** means the phone granted access. Open a fresh HTTPS site in the browser using the proxy, then return to **This laptop’s web traffic**. You can also check the IP’s counters on the phone. **Open example.com** makes an external request and may use mobile data.
@@ -388,6 +399,17 @@ Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 
 - UDP 응답이 6초간 없으면 Connect가 서명된 HTTP 응답을 확인합니다. 어댑터와 IP가 유지되면 마지막 확인 후 전용 창은 최대 90초, 시스템 프록시 모드는 약 12초 기다립니다. 어댑터나 IP가 바뀌면 더 일찍 종료될 수 있습니다.
 
 **연결을 끊기 전에 저장하세요.** 수동 실행 중 `q`와 Enter로 종료합니다. 브라우저 모드에서는 종료하거나 연결이 끊기면 전용 창이 닫히고 임시 프로필이 삭제됩니다.
+
+### Mac 네트워크 상태와 라이브 재생
+
+- 왼쪽 링크 아이콘은 Connect 상태입니다. 지구본은 Mac에서 HTTPS를 확인한 결과입니다. 두 곳 모두 HTTP 204를 반환하면 연결됨, 한 곳만 성공하면 일부 제한으로 표시됩니다. T 아이콘은 Homebrew 명령줄 도구를 우선 사용해 로컬 Tailscale을 확인합니다. 실행 중인 노드에 IP가 있고 제어 서버에 연결되어 있으며 경고가 없어야 ✓가 표시됩니다. 특정 기기까지 통신되는지는 따로 확인하세요.
+- 속도는 활성 Wi-Fi와 이더넷을 합쳐 1초마다 측정하는 초당 전송 바이트입니다. 다른 앱과 로컬 통신도 포함하며 가상 인터페이스는 제외합니다. 메뉴 막대 아이콘에 마우스를 올리면 인터페이스 이름이 보입니다. **메뉴 막대에 속도 표시**를 끄면 아이콘만 남습니다.
+- Tailscale은 15초마다 로컬에서 확인합니다. 기본으로 켜져 있는 **인터넷 자동 확인**은 Connect 연결을 해제한 상태에서도 30초마다, 그리고 네트워크가 바뀔 때 Google과 Cloudflare에 접속합니다. 자동 확인을 꺼도 **인터넷과 Tailscale 지금 확인**을 누르면 한 번 검사합니다. 결과가 오래되면 미확인으로 바뀝니다. HTTPS 검사도 통신량에 포함됩니다. 등록된 휴대전화가 미사용 만료나 데이터 한도 설정을 메뉴 앱에 알리면 연결 중에는 외부 검사를 수동으로 전환합니다.
+- **Tailscale 기기 ping…**에 상대 기기의 주소(100.64.0.0–100.127.255.255)를 입력하면 TSMP ping을 한 번 보내고 최대 12초 기다립니다. 로컬 T 표시 및 운영체제의 ICMP 검사와 구별됩니다. 모든 앱 모드에서는 휴대전화의 앱 처리 시간을 포함한 서명된 HTTP 응답도 측정합니다. 1.5초 안에 확인되지 않으면 휴대전화는 미확인으로 표시됩니다. 복구 전후로 여러 번 재 보세요. 휴대전화 응답은 빠르고 상대 기기만 느리다면 다른 기기와 비교하고 [ping과 Tailscale](#ping과-tailscale)에서 직접 연결인지 중계 연결인지 확인하세요.
+- **빠른 복구 · UDP**는 경로와 휴대전화 승인을 확인한 뒤 모든 앱의 UDP 연결을 초기화합니다. 음성·영상이 잠시 끊길 수 있고 TCP 연결은 유지됩니다. 표시된 소요 시간은 UDP 초기화까지 걸린 시간입니다. **전체 다시 연결**을 하기 전에 기기 응답이 돌아왔는지 다시 측정하세요. 로그인이나 데몬 재시작은 필요하지 않습니다.
+- **치지직 열기 · 웹 프록시**를 쓰려면 모든 앱 연결을 유지하세요. 응용 프로그램 폴더에 Chrome, Edge 또는 Chromium이 있어야 합니다. 새 창에서는 휴대전화의 HTTP 프록시로 HTTPS를 전달하며 이 임시 프로필에서만 QUIC를 끕니다. 기존 로그인 쿠키는 공유하지 않습니다. **치지직 창 닫기**를 누르거나 연결을 해제하면 임시 세션이 종료됩니다. 두 창에서 같은 방송·화질로 영상과 소리가 계속 나오는지 비교하세요.
+
+휴대폰의 기본 네트워크가 잠깐 끊기면 새 연결은 최대 1.5초 기다립니다. 기본망이 바뀐 경우 데이터 전송 전에 한 번 재시도합니다. **연결 기록**에서 Android의 차단 여부를 확인하세요. 연결된 터널이 일시적으로 응답하지 않으면 연결 유효 시간 안에서 1초, 2초, 4초 간격으로 최대 세 번 복구를 시도합니다. 같은 폰과 어댑터, 주소, 세션 및 서명된 승인이 필요합니다. 이미 끊긴 스트림은 다시 열어야 할 수 있으며 Android의 절전 제한은 유지됩니다.
 
 ### 승인했는데 사이트가 안 열릴 때
 

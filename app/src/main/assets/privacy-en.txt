@@ -17,6 +17,8 @@ If you enable TCP, UDP and ping, approved laptops can send traffic to public ser
 
 With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
 
+The Mac menu app checks internet access with HTTPS requests to www.gstatic.com and cp.cloudflare.com every 30 seconds and on network changes, even when disconnected. Those services see the public IP and request metadata. Turn off Check internet automatically in the menu to limit requests to manual checks. Interface rates and local Tailscale status stay on the Mac. Ping a Tailscale device sends one TSMP ping to the device you enter and checks the paired phone while the tunnel is active. Connect does not store the target address. Open CHZZK via web proxy contacts chzzk.naver.com in a temporary browser profile, which Connect removes when the session ends.
+
 zRelay handles destination names in memory and relays HTTPS without decrypting the content. Plain HTTP, if enabled, can expose URLs, cookies, headers and content to others on the path. Local setup uses HTTP and discovery can use UDP. Signatures verify origin but do not encrypt messages. Prefer HTTPS and only admit trusted devices. Local addresses can be reassigned.
 
 Storage and deletion

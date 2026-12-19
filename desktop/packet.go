@@ -32,6 +32,38 @@ import (
 // Include space for an outer IPv6, UDP and WireGuard header on the virtual link.
 const tunnelMTU = 1280 + 40 + 8 + 32
 const packetOffset = 16 // headroom for Darwin AF and Linux virtio headers
+const packetFlowLimit = 120
+const packetFlowReserve = 8
+
+// A browser can use a separate UDP source port for every DNS lookup. Even
+// answered queries retain their association for a while. Leave room for new
+// DNS, TCP and UDP flows within the same total limit, regardless of arrival
+// order. Only opening and closing a flow touches the lock.
+type packetFlows struct {
+	mu            sync.Mutex
+	dns, tcp, udp int
+}
+
+func (f *packetFlows) acquire(protocol tcpip.TransportProtocolNumber, port uint16) func() {
+	count := &f.udp
+	if port == 53 {
+		count = &f.dns
+	} else if protocol == tcp.ProtocolNumber {
+		count = &f.tcp
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	*count++
+	if max(f.dns, packetFlowReserve)+max(f.tcp, packetFlowReserve)+max(f.udp, packetFlowReserve) > packetFlowLimit {
+		*count--
+		return nil
+	}
+	return func() {
+		f.mu.Lock()
+		*count--
+		f.mu.Unlock()
+	}
+}
 
 // MakeWithData copies into gVisor-owned storage. The next device read can
 // overwrite b as soon as this returns, even if the stack retains the packet.
@@ -57,9 +89,48 @@ func copyPacket(dst []byte, pkt *stack.PacketBuffer) []byte {
 	return dst
 }
 
+// Each helper session owns a separate UDP cancellation scope. Reset closes
+// both pending ZUDP handshakes and open associations before admitting another
+// one. The next datagram makes a fresh, authorized connection. Never replay
+// packets or disturb TCP, DNS settings or routes.
+type packetUDP struct {
+	mu     sync.Mutex
+	ctx    context.Context
+	cancel context.CancelFunc
+	active sync.WaitGroup
+}
+
+func (u *packetUDP) begin(parent context.Context) context.Context {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if parent.Err() != nil {
+		return nil
+	}
+	if u.ctx == nil {
+		u.ctx, u.cancel = context.WithCancel(parent)
+	}
+	u.active.Add(1)
+	return u.ctx
+}
+
+func (u *packetUDP) reset() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.cancel != nil {
+		u.cancel()
+		u.active.Wait()
+		u.ctx, u.cancel = nil, nil
+	}
+}
+
+func runPackets(parent context.Context, device tun.Device, r relay) error {
+	var u packetUDP
+	return u.runPackets(parent, device, r)
+}
+
 // This stack terminates the laptop side only. Every Internet socket is opened
 // on Android, subject to the same approval, destination and quota checks.
-func runPackets(parent context.Context, device tun.Device, r relay) error {
+func (u *packetUDP) runPackets(parent context.Context, device tun.Device, r relay) error {
 	ctx, cancel := context.WithCancel(parent)
 	s := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
@@ -68,6 +139,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 	ep := channel.New(512, tunnelMTU, "")
 	defer ep.Close()
 	defer s.Destroy()
+	defer u.reset()
 	defer cancel()
 	for _, problem := range []tcpip.Error{s.CreateNIC(1, ep), s.SetPromiscuousMode(1, true), s.SetSpoofing(1, true)} {
 		if problem != nil {
@@ -75,22 +147,20 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		}
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}, {Destination: header.IPv6EmptySubnet, NIC: 1}})
-	flows := make(chan struct{}, 120)
-	acquire := func() bool {
-		select {
-		case flows <- struct{}{}:
-			return true
-		default:
-			return false
-		}
-	}
-	tf := tcp.NewForwarder(s, 0, 120, func(req *tcp.ForwarderRequest) {
+	var flows packetFlows
+	tf := tcp.NewForwarder(s, 0, packetFlowLimit, func(req *tcp.ForwarderRequest) {
 		dest, ok := flowTarget(req.ID())
-		if !ok || !acquire() {
+		if !ok {
 			req.Complete(true)
 			return
 		}
-		defer func() { <-flows }()
+		release := flows.acquire(tcp.ProtocolNumber, req.ID().LocalPort)
+		if release == nil {
+			// Temporary saturation can clear on the next SYN retransmission.
+			req.Complete(false)
+			return
+		}
+		defer release()
 		// Reject the SYN if the phone denies the connection. Do not report
 		// a connected TCP socket to an app until the origin has accepted it.
 		completed := false
@@ -112,13 +182,23 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 	})
 	uf := udp.NewForwarder(s, func(req *udp.ForwarderRequest) {
 		dest, ok := flowTarget(req.ID())
-		if !ok || !acquire() {
+		if !ok {
+			return
+		}
+		scope := u.begin(ctx)
+		if scope == nil {
+			return
+		}
+		release := flows.acquire(udp.ProtocolNumber, req.ID().LocalPort)
+		if release == nil {
+			u.active.Done()
 			return
 		}
 		var wq waiter.Queue
 		conn, err := req.CreateEndpoint(&wq)
 		if err != nil {
-			<-flows
+			release()
+			u.active.Done()
 			return
 		}
 		local := newUDPFlow(conn, &wq)
@@ -127,9 +207,10 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 			idle = 5 * time.Second
 		}
 		go func() {
-			defer func() { <-flows }()
-			defer closeOnCancel(ctx, local)()
-			_ = r.tunnel(ctx, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
+			defer u.active.Done()
+			defer release()
+			defer closeOnCancel(scope, local)()
+			_ = r.tunnel(scope, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
 				return bridgeUDP(local, remote, in, idle)
 			})
 		}()
@@ -236,13 +317,17 @@ func flowTarget(id stack.TransportEndpointID) (string, bool) {
 }
 
 type udpFlow struct {
-	*gonet.UDPConn
 	endpoint tcpip.Endpoint
 	queue    *waiter.Queue
 }
 
 func newUDPFlow(ep tcpip.Endpoint, q *waiter.Queue) udpFlow {
-	return udpFlow{gonet.NewUDPConn(q, ep), ep, q}
+	return udpFlow{ep, q}
+}
+
+func (f udpFlow) Close() error {
+	f.endpoint.Close()
+	return nil
 }
 
 // Short flows can reuse an MTU-sized frame. Erase the whole backing array
@@ -259,10 +344,14 @@ func releaseUDPFrame(frame *bytes.Buffer) {
 	}
 }
 
+// Only a blocked write to the local phone is bounded here. UDP peers may
+// legitimately send or receive indefinitely without traffic in reverse.
+const udpWriteLimit = 5 * time.Second
+
 // One connected datagram endpoint per 5-tuple. Maintain exact message
 // boundaries in both directions, including zero-length datagrams.
 func bridgeUDP(local udpFlow, remote net.Conn, in *bufio.Reader, idle time.Duration) error {
-	refresh := func() { remote.SetDeadline(time.Now().Add(idle)) }
+	refresh := func() { remote.SetReadDeadline(time.Now().Add(idle)) }
 	refresh()
 	done := make(chan struct{})
 	defer func() { local.Close(); remote.Close(); <-done }()
@@ -290,17 +379,35 @@ func bridgeUDP(local udpFlow, remote net.Conn, in *bufio.Reader, idle time.Durat
 			if result.Total > maxDatagram || result.Count != result.Total {
 				continue
 			}
-			refresh()
+			// Replies cannot extend a pending upload. Once a write stalls,
+			// close this association so later datagrams can start afresh.
+			now := time.Now()
+			remote.SetReadDeadline(now.Add(idle))
+			remote.SetWriteDeadline(now.Add(min(idle, udpWriteLimit)))
 			binary.BigEndian.PutUint16(frame.Bytes(), uint16(result.Total))
 			if _, err := remote.Write(frame.Bytes()); err != nil {
 				return
 			}
 		}
 	}()
+	// Never wait on a full UDP send buffer. Its readiness edge can pass
+	// between the failed write and a waiter registration, stalling both
+	// delivery and shutdown. Recheck once if no bytes were accepted.
+	// A persistently full queue loses only the congested datagram.
+	var reply bytes.Reader
 	return readUDPFrames(in, func(payload []byte) error {
 		refresh()
-		_, err := local.Write(payload)
-		return err
+		reply.Reset(payload)
+		n, problem := local.endpoint.Write(&reply, tcpip.WriteOptions{})
+		if _, blocked := problem.(*tcpip.ErrWouldBlock); blocked && n == 0 && reply.Len() == len(payload) {
+			_, problem = local.endpoint.Write(&reply, tcpip.WriteOptions{})
+		}
+		if problem != nil {
+			if _, blocked := problem.(*tcpip.ErrWouldBlock); !blocked {
+				return errors.New(problem.String())
+			}
+		}
+		return nil
 	})
 }
 

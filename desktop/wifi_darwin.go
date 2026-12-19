@@ -33,11 +33,11 @@ const noticeScript = `on run argv
  display notification (item 1 of argv) with title "zRelay Connect"
 end run`
 
-func launchWifi(ctx context.Context, p phone) (func() error, error) {
+func (m *monitor) launchWifi(ctx context.Context, p phone) (func() error, error) {
 	if !p.full || !laptopApproved(ctx, p) {
 		return nil, registrationError{fullUnavailable}
 	}
-	return startNetworkHelper(ctx, p, runElevated, func(ready bool) {
+	return m.startTunnel(ctx, p, runElevated, func(ready bool) {
 		text := msg("Disconnected. Open zRelay.command to reconnect.", "연결이 해제됐습니다. zRelay.command에서 재연결할 수 있습니다.")
 		if ready {
 			text = msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping")
@@ -247,13 +247,13 @@ func (cfg loginConfig) watchWifi(ctx context.Context, exe string) error {
 	if err != nil {
 		return err
 	}
-	gate := wifiGate{pin: pin, links: networks, prove: httpProof, register: register, launch: launchWifi,
+	m := &monitor{links: networks, wake: make(chan struct{}, 1), login: &cfg}
+	gate := wifiGate{pin: pin, links: networks, prove: httpProof, register: register, launch: m.launchWifi,
 		trust: func(ctx context.Context, p phone) (bool, error) { return requestMacTrust(ctx, p, key) },
 		prompt: func(ctx context.Context, p phone) {
 			_, _ = macDialog(ctx, infoScript, fmt.Sprintf(msg("Mac · %s\n%s\nOn the phone, check both values. Select Remember this Mac, then Remember and allow.", "Mac 확인 코드 · %s\n%s\n휴대전화에서 코드와 IP가 일치하면 ‘이 Mac 기억’ → ‘기억하고 승인’을 선택하세요."), code, p.link.address))
 		}}
 	defer gate.closePrompt()
-	m := &monitor{links: networks, wake: make(chan struct{}, 1), login: &cfg}
 	replies := make(chan observation, 16)
 	go m.discover(ctx, nil, replies)
 	tick := time.NewTicker(time.Second)

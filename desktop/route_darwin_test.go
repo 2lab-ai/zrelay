@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -140,6 +142,50 @@ func TestMacRouteTransaction(t *testing.T) {
 			}
 			if dnsActive || len(owner) != 0 || addresses != 0 {
 				t.Fatalf("incomplete rollback: %v, %v, %v", dnsActive, owner, addresses)
+			}
+		})
+	}
+}
+
+func TestMacTemporaryKeyWait(t *testing.T) {
+	// Obtain real process exit statuses without changing the dynamic store.
+	status := func(command string) error {
+		t.Helper()
+		err := exec.Command("/bin/sh", "-c", command).Run()
+		if _, ok := err.(*exec.ExitError); !ok {
+			t.Fatal("missing exit status", err)
+		}
+		return fmt.Errorf("%s: %w", macSC, err)
+	}
+	missing, invalid := status("exit 1"), status("exit 2")
+	const key = "State:/Network/Service/ai.twolab.zrelay.utun5.fixture/DNS"
+	for _, tc := range []struct {
+		name          string
+		first, second error
+		wantCalls     int
+		wantErr       error
+	}{
+		{"visible", nil, nil, 1, nil},
+		{"visible on recheck", missing, nil, 2, nil},
+		{"never visible", missing, missing, 2, missing},
+		{"unexpected exit", invalid, nil, 1, invalid},
+		{"cancelled", context.Canceled, nil, 1, context.Canceled},
+		{"recheck failed", missing, invalid, 2, invalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			run := func(tool string, args ...string) (string, error) {
+				calls++
+				if calls > tc.wantCalls || tool != macSC || strings.Join(args, " ") != fmt.Sprintf("-w %s -t %d", key, 3-calls) {
+					t.Fatal("unexpected network operation", tool, args)
+				}
+				if calls == 1 {
+					return "", tc.first
+				}
+				return "", tc.second
+			}
+			if err := macWaitTemporaryKey(key, run); calls != tc.wantCalls || !errors.Is(err, tc.wantErr) || err != nil && strings.Contains(err.Error(), key) {
+				t.Fatal("key confirmation", calls, err)
 			}
 		})
 	}

@@ -13,7 +13,7 @@ iconutil -c icns -o "$out/zRelay.icns" "$work/zRelay.iconset"
 for arch in arm64 x86_64; do
     file="$out/macos-${arch/x86_64/amd64}"
     xcrun --sdk macosx swiftc -O -swift-version 5 -target "$arch-apple-macosx12.0" \
-        "$src/main.swift" -o "$file"
+        "$src/main.swift" "$src/NetworkMonitor.swift" "$src/NetworkPanel.swift" -o "$file"
     lipo "$file" -verify_arch "$arch"
 done
 host="$(uname -m)"

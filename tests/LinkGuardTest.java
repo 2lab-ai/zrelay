@@ -1,5 +1,10 @@
 package ai.twolab.relay;
 
+import ai.twolab.relay.LinkGuard.DefaultRoute;
+import java.io.IOException;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import static ai.twolab.relay.LinkGuard.DefaultRoute.Event.*;
 import static ai.twolab.relay.LinkGuard.State.*;
 import static ai.twolab.relay.LinkGuard.Decision.*;
 
@@ -30,8 +35,123 @@ public final class LinkGuardTest {
         assert g.observe(HEALTHY)==KEEP;
         assert g.monitorDelay(false,0,false,false)==4000;
     }
-    public static void main(String[] args) {
+    private static long now() { return System.nanoTime() / 1_000_000L; }
+
+    private static void handover() throws Exception {
+        AtomicReference<String> active = new AtomicReference<>("wifi");
+        AtomicInteger reads = new AtomicInteger(), opens = new AtomicInteger();
+        DefaultRoute<String> route = new DefaultRoute<>(LinkGuardTest::now, () -> {
+            reads.incrementAndGet();
+            return active.get();
+        });
+        assert route.available("wifi") == NONE;
+        assert route.open(now()+5000, n->n).equals("wifi") && reads.get() == 1;
+        String selected = route.open(now()+5000, n -> {
+            if (opens.incrementAndGet() == 1) {
+                assert n.equals("wifi");
+                active.set("vpn");
+                throw new IOException();
+            }
+            return n;
+        });
+        // Never use a cached callback handle when the system default changes.
+        assert selected.equals("vpn") && opens.get() == 2;
+        assert route.available("vpn") == CHANGED;
+        assert route.lost("wifi") == NONE && route.blocked("wifi",true) == NONE;
+        assert !route.blocked();
+        assert route.lost("vpn") == LOST && route.available("cell") == AVAILABLE;
+        active.set("cell");
+        IOException failure = new IOException();
+        for (boolean switchAgain : new boolean[]{false,true}) {
+            opens.set(0);
+            try {
+                route.open(now()+5000, n -> {
+                    int count = opens.incrementAndGet();
+                    if (switchAgain) active.set("network"+count);
+                    throw failure;
+                });
+                throw new AssertionError();
+            } catch (IOException ex) {
+                assert ex == failure && opens.get() == (switchAgain ? 2 : 1);
+            }
+        }
+
+        // A callback can race the null result of a system lookup. The worker
+        // must read the new default even if nobody else will signal it.
+        AtomicReference<DefaultRoute<String>> callback = new AtomicReference<>();
+        AtomicInteger step = new AtomicInteger();
+        DefaultRoute<String> transition = new DefaultRoute<>(LinkGuardTest::now, () -> {
+            switch (step.incrementAndGet()) {
+                case 1: return "wifi";
+                case 2: callback.get().available("cell"); return null;
+                default: return "cell";
+            }
+        });
+        callback.set(transition);
+        transition.available("wifi");
+        assert transition.open(now()+1000, n -> {
+            if (n.equals("wifi")) throw failure;
+            return n;
+        }).equals("cell");
+    }
+
+    private static void wake() throws Exception {
+        ExecutorService workers = Executors.newFixedThreadPool(4);
+        try {
+            CountDownLatch checking = new CountDownLatch(4);
+            DefaultRoute<String> route = new DefaultRoute<>(LinkGuardTest::now, () -> {
+                checking.countDown();
+                return "wifi";
+            });
+            route.available("wifi");
+            assert route.blocked("wifi",true) == BLOCKED && route.blocked();
+            assert route.blocked("wifi",true) == NONE;
+            java.util.List<Future<String>> pending = new java.util.ArrayList<>();
+            for(int i=0;i<4;i++)
+                pending.add(workers.submit(() -> route.open(now()+5000, n->n)));
+            assert checking.await(1,TimeUnit.SECONDS);
+            for(Future<String> f:pending)assert !f.isDone();
+            assert route.blocked("wifi",false) == UNBLOCKED;
+            for(Future<String> f:pending)assert f.get(1,TimeUnit.SECONDS).equals("wifi");
+
+            CountDownLatch missing = new CountDownLatch(1);
+            DefaultRoute<String> offline = new DefaultRoute<>(LinkGuardTest::now, () -> {
+                missing.countDown();
+                return null;
+            });
+            Future<String> stopped = workers.submit(() -> offline.open(now()+5000, n->n));
+            assert missing.await(1,TimeUnit.SECONDS);
+            offline.close();
+            assert stopped.get(1,TimeUnit.SECONDS) == null;
+            assert offline.available("wifi") == NONE;
+            assert offline.open(now()+5000, n -> { throw new AssertionError(); }) == null;
+        } finally { workers.shutdownNow(); }
+    }
+
+    private static void bounds() throws Exception {
+        AtomicLong clock = new AtomicLong(0);
+        AtomicInteger reads = new AtomicInteger();
+        DefaultRoute<String> offline = new DefaultRoute<>(clock::get,() -> {
+            reads.incrementAndGet();
+            clock.addAndGet(1500);
+            return null;
+        });
+        assert offline.open(10000,n -> n) == null && reads.get() == 1;
+        DefaultRoute<String> late = new DefaultRoute<>(clock::get,() -> {
+            clock.incrementAndGet();
+            return "wifi";
+        });
+        assert late.open(clock.get()+1,n -> { throw new AssertionError(); }) == null;
+        Thread.currentThread().interrupt();
+        try { assert late.open(10000,n -> n) == null; }
+        finally { assert Thread.interrupted(); }
+    }
+
+    public static void main(String[] args) throws Exception {
         cadence();
+        handover();
+        wake();
+        bounds();
         LinkGuard g = new LinkGuard();
         for(int i=0;i<100;i++) {
             assert g.observe(QUERY_FAILED)==CHECK && g.checking();
@@ -64,6 +184,6 @@ public final class LinkGuardTest {
         g.stop();
         assert !g.current(current) && !g.current(g.generation());
         assert g.beginRetry(999999,true)==-1 && g.observe(HEALTHY)==STOP;
-        System.out.println("LinkGuard PASS: transient misses, confirmed loss, bounded retry, stale callback, stop");
+        System.out.println("LinkGuard PASS: transient misses, handover, blocked network, bounded retry, stale callback, stop");
     }
 }

@@ -27,6 +27,7 @@ public final class SharingNoticeTest {
                 assert body.contains(ko?"모든 앱":"All apps")==full;
                 assert body.contains(ko?"관리자":"administrator")==full;
                 assert body.contains(ko?"이 Mac 기억":"Remember this Mac")==full;
+                assert body.contains("Google")==full;
                 assert body.contains("Cloudflare")==full && body.contains("1.1.1.1")==full && body.contains("1.0.0.1")==full;
                 assert body.contains(ko?"별도로 암호화":"adds no encryption")==extended;
                 assert body.contains(ko?"공유 종료":"Stop sharing") && body.contains("DNS");

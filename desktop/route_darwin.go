@@ -200,6 +200,22 @@ func macApplyRoutes(name, wifi, host string, run macRun, dns func(string) (func(
 	return restore, nil
 }
 
+// The publisher and the dynamic-store waiter are separate processes.
+// If scutil exits 1 while observing a newly published key, recheck that
+// exact key once. Never republish or substitute the effective DNS/route
+// checks for this confirmation.
+func macWaitTemporaryKey(key string, run macRun) error {
+	_, err := run(macSC, "-w", key, "-t", "2")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		_, err = run(macSC, "-w", key, "-t", "1")
+	}
+	if err != nil {
+		return fmt.Errorf("temporary network key check: %w", err)
+	}
+	return nil
+}
+
 // A temporary dynamic-store entry belongs to the scutil session. Closing
 // the pipe (including on parent process death) releases it without writing
 // permanent Wi-Fi preferences or overwriting another service's resolver.
@@ -225,7 +241,7 @@ func macTemporaryValue(key, fields string) (func() error, error) {
 	}
 	_, err = io.WriteString(pipe, "open\nd.init\n"+fields+"add "+key+" temporary\n")
 	if err == nil {
-		_, err = macRunTool(macSC, "-w", key, "-t", "2")
+		err = macWaitTemporaryKey(key, macRunTool)
 	}
 	if err != nil {
 		return nil, errors.Join(err, stop())

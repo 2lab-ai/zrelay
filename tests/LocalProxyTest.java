@@ -208,7 +208,8 @@ public final class LocalProxyTest {
                 && pac.contains("return 'DIRECT'") && !pac.contains("dnsResolve"), "Bad PAC");
         String head = status(port, local(port, "/proxy.pac").replace("GET ", "HEAD "), 200);
         check(head.endsWith(EOL + EOL), "HEAD has a body");
-        check(status(port, local(port, "/status"), 200).endsWith("pending"), "Expected pending");
+        String pending = status(port, local(port, "/status"), 200);
+        check(pending.endsWith("pending") && !pending.contains("X-ZRelay-Checks:"), "Expected pending");
         status(port, local(port, "/diagnostics"), 403);
         status(port, local(port, "/missing"), 404);
         status(port, local(port, "/proxy.pac").replace("GET ", "POST "), 400);
@@ -227,7 +228,8 @@ public final class LocalProxyTest {
                 && setup.contains("Cache-Control: no-store"), "Invalid setup HTML or security headers");
         check(registrations.get() == started + 1, "Landing page must register the laptop");
         approved = true;
-        check(status(port, local(port, "/status"), 200).endsWith("approved"), "Approval not visible");
+        String accepted = status(port, local(port, "/status"), 200);
+        check(accepted.endsWith("approved") && accepted.contains("X-ZRelay-Checks: manual"), "Approval not visible");
         check(status(port, local(port, "http://" + endpoint + "/"), 200).contains("data-state=\"approved\""),
                 "Proxied setup URL did not reach the phone");
         check(status(port, local(port, "/proxy.pac"), 200).equals(pac), "PAC changed on approval");
@@ -488,6 +490,7 @@ public final class LocalProxyTest {
                 return approved ? LocalProxy.State.APPROVED : LocalProxy.State.PENDING;
             }
             @Override public boolean allowed(String ip) { checks.incrementAndGet(); return approved && local(ip); }
+            @Override public boolean manualChecks() { return true; }
             @Override public boolean exhausted() { return exhausted || remaining == 0; }
             @Override public synchronized int reserve(int n) {
                 if (remaining < 0) return n;
