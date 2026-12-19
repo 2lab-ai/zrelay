@@ -80,6 +80,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
                 && !(x==32 && y==1 && (z<2 || (z==13 && w==184)))
                 && !(x==63 && (y&240)==240);
     }
+    @Override public boolean manualChecks(){return idle>0;}
     /** Status, setup and PAC requests must never keep a grant alive. */
     @Override public synchronized LocalProxy.State status(String ip,boolean register){
         if(closed||!local(ip))return LocalProxy.State.BLOCKED;

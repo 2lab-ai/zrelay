@@ -27,3 +27,7 @@ Status: in-progress
 ## 빌드
 
 Android SDK, JDK와 NDK로 앱을 빌드하고 Go와 gVisor 네트워크 스택, WireGuard의 가상 장치 모듈로 Connect를 만든다. [APK 및 Connect](../docs/BUILD.md)와 [Play 앱 번들](../docs/PLAY-BUILD.md)의 검증 절차를 분리한다. 비밀 키는 소스와 배포 파일에 넣지 않는다.
+
+## 상태 확인 경계
+
+Mac 앱은 인터넷 응답, Tailscale 데몬, Connect의 연결 단계를 각각 관찰한다. 메뉴 갱신이 네트워크 작업을 기다리지 않는다. Android가 회선과 공유 주기를 관리하고, Connect가 서명된 휴대전화의 재탐색과 경로 복원을 담당한다. [상태 전이와 검사](09-connection.md)를 참고한다.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"mime"
 	"net"
@@ -46,7 +47,7 @@ func (links linkTable) owns(ip net.IP) bool {
 	return false
 }
 
-// The watcher is the sole writer. Discovery may read an immutable snapshot
+// The watcher alone updates current. Discovery may read an immutable snapshot
 // only after successful pinning and activation, and never across a link change.
 type monitor struct {
 	ui          uiEvents
@@ -55,6 +56,8 @@ type monitor struct {
 	current     atomic.Pointer[observation]
 	links       func() linkTable
 	wake        chan struct{}
+	tunnelReady atomic.Bool     // Only the helper can confirm active routes and DNS.
+	helperDone  <-chan struct{} // Only the watcher swaps or clears it, one per launch.
 }
 
 func (m *monitor) paired(all linkTable, manual net.IP) *observation {
@@ -101,7 +104,8 @@ func localTransport(ip net.IP) *http.Transport {
 type proofResult int
 
 const (
-	invalidProof proofResult = iota
+	invalidProof     proofResult = iota
+	unreachableProof             // No reply to a local challenge, never an authorization.
 	identityProof
 	approvalProof
 )
@@ -115,7 +119,16 @@ func verifyHTTPReply(p phone, local *net.IPNet, nonce string, res *http.Response
 		return invalidProof
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, 513))
-	if err != nil || len(body) > 512 {
+	if err != nil {
+		// A sleep transition can interrupt a response after the headers.
+		// Only a fresh, complete proof can ever authorize a reconnect.
+		var op *net.OpError
+		if errors.As(err, &op) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return unreachableProof
+		}
+		return invalidProof
+	}
+	if len(body) > 512 {
 		return invalidProof
 	}
 	raw := string(body)
@@ -175,12 +188,24 @@ func requestProof(ctx context.Context, p phone, local *net.IPNet, checkApproval 
 	started := time.Now()
 	res, err := client.Do(req)
 	if err != nil {
+		// Never treat malformed headers, redirects or a refused approval as a
+		// sleeping phone. A cancelled parent must not enter recovery either.
+		var op *net.OpError
+		if ctx.Err() == nil && (errors.As(err, &op) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF)) {
+			return unreachableProof
+		}
 		return invalidProof
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusServiceUnavailable {
+		return unreachableProof
+	}
 	proof := verifyHTTPReply(p, local, nonce, res, checkApproval)
-	if elapsed(time.Now(), started, timeout) {
+	if ctx.Err() != nil {
 		return invalidProof
+	}
+	if proof != invalidProof && elapsed(time.Now(), started, timeout) {
+		return unreachableProof
 	}
 	return proof
 }

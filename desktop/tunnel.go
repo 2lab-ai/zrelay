@@ -27,19 +27,24 @@ func useAllApps(p phone, system, unattended bool) bool {
 }
 
 func laptopApproved(ctx context.Context, p phone) bool {
+	ok, _ := laptopPolicy(ctx, p)
+	return ok
+}
+
+func laptopPolicy(ctx context.Context, p phone) (approved, manualChecks bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"status", nil)
 	if err != nil {
-		return false
+		return false, false
 	}
 	client := http.Client{Timeout: 1800 * time.Millisecond, Transport: localTransport(net.ParseIP(p.link.address)),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32))
-	return err == nil && resp.StatusCode == 200 && string(body) == "approved"
+	return err == nil && resp.StatusCode == 200 && string(body) == "approved", resp.Header.Get("X-ZRelay-Checks") == "manual"
 }
 
 // Deployed phones that ignore the optional check header return a signed
@@ -89,19 +94,45 @@ func (v networkRequest) resolve(links linkTable) (phone, relay, error) {
 	return phone{}, relay{}, fullUnavailable
 }
 
-func launchTunnel(ctx context.Context, p phone, events ...func(bool)) (func() error, error) {
-	if !p.full || !laptopApproved(ctx, p) {
+func (m *monitor) launchTunnel(ctx context.Context, p phone) (func() error, error) {
+	if !p.full {
 		return nil, registrationError{fullUnavailable}
 	}
-	return startNetworkHelper(ctx, p, runElevated, events...)
+	approved, manual := laptopPolicy(ctx, p)
+	if !approved {
+		return nil, registrationError{fullUnavailable}
+	}
+	if manual {
+		m.ui.emit("checks", "manual")
+	}
+	return m.startTunnel(ctx, p, runElevated)
 }
 
-func startNetworkHelper(ctx context.Context, p phone, launch func(string, string, string) error, events ...func(bool)) (func() error, error) {
-	notify := func(ready bool) {
-		for _, event := range events {
-			event(ready)
+func (m *monitor) startTunnel(ctx context.Context, p phone, launch func(string, string, string) error, notices ...func(bool)) (func() error, error) {
+	done := make(chan struct{})
+	stop, err := startHelper(ctx, p, launch, func(state string) {
+		m.tunnelReady.Store(state == "ready")
+		if state == "ready" || state == "failed" {
+			for _, notice := range notices {
+				notice(state == "ready")
+			}
 		}
+		switch state {
+		case "ready":
+			m.ui.helperEvent(p)(true)
+		case "recovering":
+			m.ui.emit("connecting", p.host)
+		case "failed":
+			close(done)
+		}
+	})
+	if err == nil {
+		m.helperDone = done
 	}
+	return stop, err
+}
+
+func startHelper(ctx context.Context, p phone, launch func(string, string, string) error, notify func(string)) (func() error, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -141,7 +172,9 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 		defer listener.Close()
 		defer func() {
 			if session.Err() == nil {
-				notify(false)
+				notify("failed")
+			} else {
+				notify("inactive")
 			}
 		}()
 		listener.SetDeadline(time.Now().Add(2 * time.Minute))
@@ -179,12 +212,25 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				return
 			}
 			switch string(msgline) {
+			case "inactive\n":
+				notify("inactive")
+			case "recovering\n":
+				if session.Err() == nil {
+					notify("recovering")
+					fmt.Println(msg("Checking the phone again…", "휴대전화 연결을 다시 확인합니다."))
+				}
 			case "ready\n":
-				notify(true)
+				if session.Err() != nil {
+					continue
+				}
+				notify("ready")
 				if macPrimaryRequested {
 					fmt.Println(msg("Temporary IPv4 default active · phone reachable over Wi-Fi", "임시 IPv4 기본 경로 적용 완료 · 휴대전화 Wi-Fi 경로 확인"))
 				}
 				fmt.Println(msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping"))
+			case "cleanup-failed\n":
+				done <- errors.New(msg("Could not verify network cleanup.", "네트워크 설정 복구를 확인하지 못했습니다."))
+				return
 			case "stopped\n":
 				fmt.Println(msg("All apps disconnected. Press r to reconnect.", "모든 앱 연결을 해제했습니다. 다시 연결하려면 r을 입력하세요."))
 				done <- nil
@@ -226,26 +272,103 @@ func networkHelper(port, hash string) error {
 	p, r, err := v.resolve(networks())
 	if err == nil {
 		language = v.Lang
-		err = serveNetwork(ctx, p, r, c, v.Primary)
+		err = maintainTunnel(ctx, c, time.Second, func(recovering bool, ready func() error) error {
+			return serveNetwork(ctx, p, r, ready, func() { fmt.Fprintln(c, "inactive") }, v.Primary, recovering)
+		})
 	}
 	if err != nil {
 		fmt.Fprintln(c, err)
 	}
-	fmt.Fprintln(c, "stopped")
+	if errors.Is(err, errCleanup) {
+		fmt.Fprintln(c, "cleanup-failed")
+	} else {
+		fmt.Fprintln(c, "stopped")
+	}
 	return err
 }
 
-func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, primary bool) (result error) {
+var (
+	errNoContact = errors.New("zRelay: phone unavailable")
+	errCleanup   = errors.New("zRelay: network cleanup failed")
+)
+
+// Keep the existing administrator grant only for a short interruption of
+// a previously established tunnel. Each run owns its TUN, routes and DNS;
+// all must be removed before we wait or ask for fresh signed approval.
+// Never retry an initial failure, a denial, a different link or a cleanup error.
+func maintainTunnel(ctx context.Context, control io.Writer, delay time.Duration, run func(bool, func() error) error) error {
+	var connected, lost time.Time
+	retries := 0
+	ready := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(control, "ready")
+		if err == nil {
+			connected, lost = time.Now(), time.Time{}
+		}
+		return err
+	}
+	for ctx.Err() == nil {
+		err := run(!connected.IsZero(), ready)
+		// Exact match deliberately excludes errors joined with cleanup failures.
+		if err != errNoContact || connected.IsZero() || ctx.Err() != nil {
+			return err
+		}
+		if lost.IsZero() && time.Since(connected) >= time.Minute {
+			retries = 0
+		}
+		if retries >= 3 {
+			return err
+		}
+		if lost.IsZero() {
+			lost = time.Now()
+			if _, err := fmt.Fprintln(control, "recovering"); err != nil {
+				return err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(delay << retries):
+		}
+		if elapsed(time.Now(), lost, systemTimeout) {
+			return err
+		}
+		retries++
+	}
+	return nil
+}
+
+func tunnelCheck(ctx context.Context, p phone, links linkTable, recovering bool) error {
+	if ctx.Err() != nil || !links.contains(p) {
+		return fullUnavailable
+	}
+	return tunnelProofStatus(ctx, p, requestProof(ctx, p, links[p.link], true), recovering)
+}
+
+func tunnelProofStatus(ctx context.Context, p phone, proof proofResult, recovering bool) error {
+	if proof == unreachableProof && ctx.Err() == nil {
+		return errNoContact
+	}
+	// Re-entry without another OS prompt needs an approval bound to this
+	// laptop's address. Identity alone can never authorize re-entry.
+	if (recovering && proof != approvalProof) || !tunnelApproved(ctx, p, proof) {
+		return fullUnavailable
+	}
+	return nil
+}
+
+func serveNetwork(ctx context.Context, p phone, r relay, ready func() error, inactive func(), primary, recovering bool) (result error) {
 	if primary && startPrimary == nil {
 		return os.ErrInvalid
 	}
 	// Re-check the signed identity and authorization after the OS prompt.
-	valid := func() bool {
-		links := networks()
-		return ctx.Err() == nil && links.contains(p) && tunnelApproved(ctx, p, requestProof(ctx, p, links[p.link], true))
+	checkPhone := func() error {
+		return tunnelCheck(ctx, p, networks(), recovering)
 	}
-	if !valid() {
-		return fullUnavailable
+	if err := checkPhone(); err != nil {
+		return err
 	}
 	name, err := deviceName()
 	if err != nil {
@@ -260,7 +383,12 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 	if err != nil {
 		return fmt.Errorf("TUN: %w", err)
 	}
-	defer device.Close()
+	cleanup := func(close func() error) {
+		if err := close(); err != nil {
+			result = errors.Join(result, errCleanup, err)
+		}
+	}
+	defer cleanup(device.Close)
 	name, err = device.Name()
 	if err != nil {
 		return err
@@ -269,8 +397,8 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 		for range device.Events() {
 		}
 	}()
-	if !valid() {
-		return fullUnavailable
+	if err := checkPhone(); err != nil {
+		return err
 	}
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -282,12 +410,12 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 	}
 	defer func() {
 		cancel()
-		result = errors.Join(result, restore())
+		cleanup(restore)
 	}()
 	var healthy func() bool
 	if primary {
-		if !valid() {
-			return fullUnavailable
+		if err := checkPhone(); err != nil {
+			return err
 		}
 		closePrimary, check, err := startPrimary(session, name, p)
 		if err != nil {
@@ -295,16 +423,17 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 		}
 		defer func() {
 			cancel()
-			result = errors.Join(result, closePrimary())
+			cleanup(closePrimary)
 		}()
 		healthy = check
 	}
-	if !valid() {
-		return fullUnavailable
-	}
-	if _, err := fmt.Fprintln(control, "ready"); err != nil {
+	if err := checkPhone(); err != nil {
 		return err
 	}
+	if err := ready(); err != nil {
+		return err
+	}
+	defer inactive() // Withdraw readiness before tearing down routes and DNS.
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	for {
@@ -314,7 +443,10 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 		case err := <-ended:
 			return err
 		case <-tick.C:
-			if !valid() || (healthy != nil && !healthy()) {
+			if err := checkPhone(); err != nil {
+				return err
+			}
+			if healthy != nil && !healthy() {
 				return fullUnavailable
 			}
 		}

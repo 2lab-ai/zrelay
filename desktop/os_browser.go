@@ -19,47 +19,63 @@ func osEndpoint(host string, port int) (string, error) {
 	return net.JoinHostPort(host, strconv.Itoa(port)), nil
 }
 
+func browserArgs(profile, host, address string) []string {
+	return []string{
+		"--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
+		"--proxy-server=http://" + address, "--proxy-bypass-list=" + host,
+		"--disable-background-mode",
+	}
+}
+
 func isolatedArgs(profile, host, address string, show bool) []string {
 	page := "about:blank"
 	if show {
 		page = "http://" + address + "/"
 	}
-	return []string{
-		"--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
-		"--proxy-server=http://" + address, "--proxy-bypass-list=" + host,
-		"--disable-background-mode", "--new-window", page,
-	}
+	return append(browserArgs(profile, host, address), "--new-window", page)
+}
+
+type browserWindow struct {
+	exited <-chan struct{}
+	close  func() error
+}
+
+func startBrowser(host string, port int, showPage bool) (func() error, error) {
+	window, err := launchBrowser(browserPaths(), host, port, func(profile, host, address string) []string {
+		return isolatedArgs(profile, host, address, showPage)
+	})
+	return window.close, err
 }
 
 // A unique profile keeps the proxy and process independent of other windows.
 // Never kill by image name, and never remove a user-provided profile.
-func startBrowser(host string, port int, showPage bool) (func() error, error) {
+func launchBrowser(paths []string, host string, port int, args func(string, string, string) []string) (browserWindow, error) {
 	address, err := osEndpoint(host, port)
 	if err != nil {
-		return nil, err
+		return browserWindow{}, err
 	}
-	for _, path := range browserPaths() {
+	for _, path := range paths {
 		if st, e := os.Stat(path); e != nil || !st.Mode().IsRegular() {
 			continue
 		}
 		profile, e := os.MkdirTemp("", "zrelay-profile-")
 		if e != nil {
-			return nil, e
+			return browserWindow{}, e
 		}
-		cmd := exec.Command(path, isolatedArgs(profile, host, address, showPage)...)
+		cmd := exec.Command(path, args(profile, host, address)...)
 		if e := cmd.Start(); e != nil {
 			os.RemoveAll(profile)
-			return nil, fmt.Errorf(msg("Could not launch the separate browser window (%w)", "전용 브라우저 실행 실패: %w"), e)
+			return browserWindow{}, fmt.Errorf(msg("Could not launch the separate browser window (%w)", "전용 브라우저 실행 실패: %w"), e)
 		}
 		exited := make(chan struct{})
 		go func() { _ = cmd.Wait(); close(exited) }()
 		select {
 		case <-exited:
 			os.RemoveAll(profile)
-			return nil, errors.New(msg("The browser exited unexpectedly. Check permission to launch the browser.", "전용 브라우저가 바로 종료됐습니다. 브라우저 실행 권한을 확인하세요"))
+			return browserWindow{}, errors.New(msg("The browser exited unexpectedly. Check permission to launch the browser.", "전용 브라우저가 바로 종료됐습니다. 브라우저 실행 권한을 확인하세요"))
 		case <-time.After(400 * time.Millisecond):
 		}
-		return func() error {
+		cleanup := func() error {
 			select {
 			case <-exited:
 			default:
@@ -81,7 +97,8 @@ func startBrowser(host string, port int, showPage bool) (func() error, error) {
 				time.Sleep(150 * time.Millisecond)
 			}
 			return fmt.Errorf(msg("Please remove the temporary profile after the browser exits (%s)", "임시 프로필을 지울 수 없습니다. 브라우저가 종료된 후 삭제하세요: %s"), profile)
-		}, nil
+		}
+		return browserWindow{exited: exited, close: cleanup}, nil
 	}
-	return nil, errors.New(msg("No supported browser found in its default location. See manual setup on your phone.", "지원하는 브라우저를 기본 설치 위치에서 찾지 못했습니다. 휴대전화의 수동 설정 안내를 확인하세요"))
+	return browserWindow{}, errors.New(msg("No supported browser found in its default location. See manual setup on your phone.", "지원하는 브라우저를 기본 설치 위치에서 찾지 못했습니다. 휴대전화의 수동 설정 안내를 확인하세요"))
 }

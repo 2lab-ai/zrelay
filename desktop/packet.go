@@ -32,6 +32,38 @@ import (
 // Include space for an outer IPv6, UDP and WireGuard header on the virtual link.
 const tunnelMTU = 1280 + 40 + 8 + 32
 const packetOffset = 16 // headroom for Darwin AF and Linux virtio headers
+const packetFlowLimit = 120
+const packetFlowReserve = 8
+
+// A browser can use a separate UDP source port for every DNS lookup. Even
+// answered queries retain their association for a while. Leave room for new
+// DNS, TCP and UDP flows within the same total limit, regardless of arrival
+// order. Only opening and closing a flow touches the lock.
+type packetFlows struct {
+	mu            sync.Mutex
+	dns, tcp, udp int
+}
+
+func (f *packetFlows) acquire(protocol tcpip.TransportProtocolNumber, port uint16) func() {
+	count := &f.udp
+	if port == 53 {
+		count = &f.dns
+	} else if protocol == tcp.ProtocolNumber {
+		count = &f.tcp
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	*count++
+	if max(f.dns, packetFlowReserve)+max(f.tcp, packetFlowReserve)+max(f.udp, packetFlowReserve) > packetFlowLimit {
+		*count--
+		return nil
+	}
+	return func() {
+		f.mu.Lock()
+		*count--
+		f.mu.Unlock()
+	}
+}
 
 // MakeWithData copies into gVisor-owned storage. The next device read can
 // overwrite b as soon as this returns, even if the stack retains the packet.
@@ -75,22 +107,20 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		}
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}, {Destination: header.IPv6EmptySubnet, NIC: 1}})
-	flows := make(chan struct{}, 120)
-	acquire := func() bool {
-		select {
-		case flows <- struct{}{}:
-			return true
-		default:
-			return false
-		}
-	}
-	tf := tcp.NewForwarder(s, 0, 120, func(req *tcp.ForwarderRequest) {
+	var flows packetFlows
+	tf := tcp.NewForwarder(s, 0, packetFlowLimit, func(req *tcp.ForwarderRequest) {
 		dest, ok := flowTarget(req.ID())
-		if !ok || !acquire() {
+		if !ok {
 			req.Complete(true)
 			return
 		}
-		defer func() { <-flows }()
+		release := flows.acquire(tcp.ProtocolNumber, req.ID().LocalPort)
+		if release == nil {
+			// Temporary saturation can clear on the next SYN retransmission.
+			req.Complete(false)
+			return
+		}
+		defer release()
 		// Reject the SYN if the phone denies the connection. Do not report
 		// a connected TCP socket to an app until the origin has accepted it.
 		completed := false
@@ -112,13 +142,17 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 	})
 	uf := udp.NewForwarder(s, func(req *udp.ForwarderRequest) {
 		dest, ok := flowTarget(req.ID())
-		if !ok || !acquire() {
+		if !ok {
+			return
+		}
+		release := flows.acquire(udp.ProtocolNumber, req.ID().LocalPort)
+		if release == nil {
 			return
 		}
 		var wq waiter.Queue
 		conn, err := req.CreateEndpoint(&wq)
 		if err != nil {
-			<-flows
+			release()
 			return
 		}
 		local := newUDPFlow(conn, &wq)
@@ -127,7 +161,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 			idle = 5 * time.Second
 		}
 		go func() {
-			defer func() { <-flows }()
+			defer release()
 			defer closeOnCancel(ctx, local)()
 			_ = r.tunnel(ctx, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
 				return bridgeUDP(local, remote, in, idle)

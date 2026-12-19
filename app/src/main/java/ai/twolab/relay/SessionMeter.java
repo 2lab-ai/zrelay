@@ -32,6 +32,7 @@ final class SessionMeter implements LocalProxy.Gate {
     }
     @Override public void refundPacket(int n){if(left.get()>=0)left.addAndGet(n);}
     @Override public boolean unmetered(){return left.get()<0;}
+    @Override public boolean manualChecks(){return !unmetered()||gate.manualChecks();}
     @Override public boolean exhausted(){return left.get()==0;}
     long remaining(){return left.get();}
     long total(){return total.get();}

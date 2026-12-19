@@ -77,8 +77,8 @@ public final class SettingsActivity extends RelayScreen {
         text(power,tr("Swiping away the app leaves sharing on. Use Stop sharing in the app or notification. Android can recover saved Wi-Fi while this option is on and no budget or stop timer applies. Recovery requires fresh approvals.",
                 "최근 앱에서 닫아도 공유는 유지됩니다. 앱이나 알림의 ‘공유 종료’로 끄세요. 이 옵션을 켜고 용량 한도와 자동 종료를 설정하지 않은 경우 Android가 고정 Wi-Fi를 복구할 수 있어요. 복구 후 기기를 다시 승인해야 합니다."),13,muted,false,8);
         batteryStatus=text(power,"",13,ink,true,12);
-        text(power,tr("If sharing stops after lock, check the event times below. Low Power Standby can suspend network access when the screen is off. For battery optimization, choose Unrestricted for zRelay if available.",
-                "잠금 뒤 끊기면 연결 기록의 시각을 확인하세요. 저전력 대기 중에는 네트워크가 제한될 수 있어요. 배터리 설정에서 zRelay를 ‘제한 없음’ 또는 ‘최적화 안 함’으로 지정할 수 있어요."),13,muted,false,7);
+        text(power,tr("After a drop, check Connection history for a network change or Android blocking zRelay. Low Power Standby can suspend network access with the screen off. If available, try Unrestricted for zRelay in battery settings.",
+                "잠금 뒤 끊기면 연결 기록에서 기본 네트워크 변경이나 Android의 접근 차단을 확인하세요. 저전력 대기 중에는 네트워크가 제한될 수 있어요. 배터리 설정에서 zRelay를 ‘제한 없음’ 또는 ‘최적화 안 함’으로 지정해 보세요."),13,muted,false,7);
         button(power,tr("Connection history","연결 기록"),soft,ink,v->history((Button)v));
         button(power,tr("Battery settings","배터리 설정 열기"),soft,ink,v->batterySettings());
         if ("samsung".equalsIgnoreCase(Build.MANUFACTURER)) {

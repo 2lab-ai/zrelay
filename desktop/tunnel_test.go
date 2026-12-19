@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -78,6 +80,10 @@ func TestApprovalProbeRequests(t *testing.T) {
 	if !tunnelApproved(ctx, p, approvalProof) || tunnelApproved(ctx, p, invalidProof) || calls.Load() != 0 {
 		t.Fatal("combined proof or failed check triggered another HTTP connection")
 	}
+	if tunnelProofStatus(ctx, p, identityProof, true) != fullUnavailable || tunnelProofStatus(ctx, p, invalidProof, true) != fullUnavailable ||
+		tunnelProofStatus(ctx, p, unreachableProof, true) != errNoContact || tunnelProofStatus(ctx, p, approvalProof, true) != nil || calls.Load() != 0 {
+		t.Fatal("recovery must require signed approval without any fallback requests")
+	}
 	if !tunnelApproved(ctx, p, identityProof) || calls.Load() != 1 {
 		t.Fatal("identity-only response skipped approval check")
 	}
@@ -137,7 +143,7 @@ func TestHelperBoundToParent(t *testing.T) {
 			ready <- fmt.Errorf("invalid request")
 			return nil
 		}
-		fmt.Fprintln(c, "ready")
+		fmt.Fprint(c, "ready\ninactive\nrecovering\nready\n")
 		ready <- nil
 		if _, err := in.ReadByte(); err == nil {
 			return fmt.Errorf("unexpected control data")
@@ -145,14 +151,179 @@ func TestHelperBoundToParent(t *testing.T) {
 		_, err = fmt.Fprintln(c, "stopped")
 		return err
 	}
-	stop, err := startNetworkHelper(context.Background(), p, helper)
+	events := make(chan string, 4)
+	m := &monitor{}
+	m.ui = func(state, detail string) {
+		events <- state + ":" + strconv.FormatBool(m.tunnelReady.Load())
+	}
+	stop, err := m.startTunnel(context.Background(), p, helper)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := <-ready; err != nil {
 		t.Fatal(err)
 	}
-	if err := stop(); err != nil {
-		t.Fatal(err)
+	for _, want := range []string{"tunnel:true", "connecting:false", "tunnel:true"} {
+		select {
+		case got := <-events:
+			if got != want {
+				t.Fatalf("helper reported %q, want %q", got, want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("no helper event")
+		}
+	}
+	if err := stop(); err != nil || len(events) != 0 || m.tunnelReady.Load() {
+		t.Fatal("explicit stop emitted a failure", err)
+	}
+}
+
+func TestTunnelRecoveryBounds(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		failure           error
+		firstReady        bool
+		recoverAt, starts int
+		want              string
+	}{
+		{"transient", errNoContact, true, 3, 3, "ready\nrecovering\nready\n"},
+		{"offline", errNoContact, true, 0, 4, "ready\nrecovering\n"},
+		{"setup", errNoContact, false, 0, 1, ""},
+		{"denied", fullUnavailable, true, 0, 1, "ready\n"},
+		{"restore", errors.Join(errNoContact, errCleanup), true, 0, 1, "ready\n"},
+		{"adapter", io.ErrUnexpectedEOF, true, 0, 1, "ready\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var out strings.Builder
+			calls, cleanups := 0, 0
+			err := maintainTunnel(context.Background(), &out, time.Millisecond, func(recovering bool, ready func() error) error {
+				if calls != cleanups || recovering != (calls > 0) {
+					t.Fatal("overlapping attempts or wrong approval policy")
+				}
+				calls++
+				defer func() { cleanups++ }()
+				if calls == test.recoverAt {
+					return ready()
+				}
+				if calls == 1 && test.firstReady {
+					if err := ready(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return test.failure
+			})
+			if calls != test.starts || out.String() != test.want || (test.recoverAt != 0 && err != nil) || (test.recoverAt == 0 && err != test.failure) {
+				t.Fatalf("starts=%d, control=%q, err=%v", calls, out.String(), err)
+			}
+		})
+	}
+}
+
+func TestTunnelRecoveryCancelled(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	in, out := io.Pipe()
+	defer in.Close()
+	defer out.Close()
+	done := make(chan error, 1)
+	calls := 0
+	go func() {
+		defer out.Close()
+		done <- maintainTunnel(ctx, out, time.Minute, func(_ bool, ready func() error) error {
+			calls++
+			if err := ready(); err != nil {
+				return err
+			}
+			return errNoContact
+		})
+	}()
+	reader := bufio.NewReader(in)
+	for _, want := range []string{"ready\n", "recovering\n"} {
+		if got, err := reader.ReadString('\n'); err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil || calls != 1 {
+			t.Fatal("retried after cancellation", calls, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("stop did not interrupt recovery")
+	}
+}
+
+func TestChallengeFailurePolicy(t *testing.T) {
+	var status atomic.Int32
+	challenges := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-ZRelay-Check") != "approval" || !strings.HasPrefix(r.URL.Path, "/discover/") {
+			t.Error("unexpected probe")
+		}
+		challenges <- r.URL.Path
+		w.WriteHeader(int(status.Load()))
+		fmt.Fprint(w, "bad proof")
+	}))
+	defer srv.Close()
+	addr := srv.Listener.Addr().(*net.TCPAddr)
+	p := phone{host: "127.0.0.1", port: addr.Port, full: true}
+	local := &net.IPNet{IP: addr.IP}
+	for _, code := range []int{http.StatusServiceUnavailable, http.StatusForbidden, http.StatusOK} {
+		status.Store(int32(code))
+		got := requestProof(context.Background(), p, local, true)
+		if code == http.StatusServiceUnavailable && got != unreachableProof || code != http.StatusServiceUnavailable && got != invalidProof {
+			t.Fatalf("HTTP %d => %d", code, got)
+		}
+	}
+	srv.Close()
+	if len(challenges) != 3 {
+		t.Fatal("missing or extra challenge")
+	}
+	a, b, c := <-challenges, <-challenges, <-challenges
+	if a == b || a == c || b == c {
+		t.Fatal("reused challenge")
+	}
+	if requestProof(context.Background(), p, local, true) != unreachableProof {
+		t.Fatal("transport outage was not recognized")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if requestProof(ctx, p, local, true) != invalidProof {
+		t.Fatal("cancelled request entered recovery")
+	}
+	if tunnelCheck(context.Background(), verifiedTestPeer(), nil, true) != fullUnavailable {
+		t.Fatal("recovery on missing link")
+	}
+}
+
+func TestInterruptedApprovalBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Content-Length", "48")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		fmt.Fprint(w, "ZRA ")
+	}))
+	defer srv.Close()
+	addr := srv.Listener.Addr().(*net.TCPAddr)
+	p := phone{host: "127.0.0.1", port: addr.Port, full: true}
+	ctx := context.Background()
+	proof := requestProof(ctx, p, &net.IPNet{IP: addr.IP}, true)
+	if proof != unreachableProof || tunnelApproved(ctx, p, proof) {
+		t.Fatalf("interrupted response must require a new proof, got %v", proof)
+	}
+}
+
+func TestLimitedPhoneChecks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-ZRelay-Checks", "manual")
+		fmt.Fprint(w, "approved")
+	}))
+	defer srv.Close()
+	addr := srv.Listener.Addr().(*net.TCPAddr)
+	p := phone{host: "127.0.0.1", port: addr.Port, full: true, link: linkID{address: "127.0.0.1"}}
+	if ok, manual := laptopPolicy(context.Background(), p); !ok || !manual {
+		t.Fatal("missing idle or data limit hint")
 	}
 }

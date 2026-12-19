@@ -91,6 +91,31 @@ public final class RelayService extends Service {
     }
 
     private final LinkGuard health = new LinkGuard();
+    private final LinkGuard.DefaultRoute<Network> route =
+            new LinkGuard.DefaultRoute<>(SystemClock::elapsedRealtime, this::activeInternet);
+    private boolean watchingRoute;
+    // Run on the main handler. These are hints for waiting workers, never a
+    // reason to recreate the private network or reissue an access grant.
+    private final ConnectivityManager.NetworkCallback changesToRoute=new ConnectivityManager.NetworkCallback(){
+        @Override public void onAvailable(Network network){routeEvent(route.available(network));}
+        @Override public void onLost(Network network){routeEvent(route.lost(network));}
+        @Override public void onBlockedStatusChanged(Network network,boolean blocked){
+            routeEvent(route.blocked(network,blocked));
+        }
+        @Override public void onCapabilitiesChanged(Network network,NetworkCapabilities capabilities){
+            if(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))route.signal();
+        }
+    };
+    private void routeEvent(LinkGuard.DefaultRoute.Event change){
+        switch(change){
+            case LOST: event("Phone lost its default network.","휴대폰의 기본 네트워크가 끊겼어요."); break;
+            case CHANGED: event("Phone switched networks.","휴대폰의 기본 네트워크가 바뀌었어요."); break;
+            case BLOCKED: event("Android blocked network access for zRelay.","Android가 zRelay의 네트워크 접근을 차단했어요."); break;
+            case AVAILABLE: event("Phone has a default network again.","휴대폰의 기본 네트워크가 다시 연결됐어요."); break;
+            case UNBLOCKED: event("Android lifted the network restriction on zRelay.","Android가 zRelay의 네트워크 차단을 해제했어요."); break;
+            default: break;
+        }
+    }
     private boolean inFlight, repairing;
     private long lastGroupCheck;
     private boolean registered, refreshGroup, groupUnavailable;
@@ -101,7 +126,10 @@ public final class RelayService extends Service {
             String action=intent.getAction();
             if(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED.equals(action)){
                 event("Device idle mode changed.","기기 유휴 모드가 변경됐어요.");
+            }else if(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(action)){
+                event("Battery Saver setting changed.","절전 모드 설정이 변경됐어요.");
             }
+            route.signal();
             if(gate==null)return;
             if(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION.equals(action)&&direct==null)return;
             refreshGroup=true;
@@ -109,9 +137,14 @@ public final class RelayService extends Service {
         }
     };
     private void watchChanges(){
+        try{
+            cm.registerDefaultNetworkCallback(changesToRoute,ui);
+            watchingRoute=true;
+        }catch(RuntimeException unavailable){ /* Workers still read the default on demand. */ }
         IntentFilter f=new IntentFilter(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION);
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED);
+        f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         try{
             if(Build.VERSION.SDK_INT>=33)registerReceiver(changes,f,Context.RECEIVER_NOT_EXPORTED);
             else registerReceiver(changes,f);
@@ -551,6 +584,7 @@ public final class RelayService extends Service {
     }
     boolean wpadListening(){return proxy!=null && proxy.wpadListening();}
     String routeLabel(){
+        if(route.blocked())return tr("Android is blocking network access for zRelay.","Android가 zRelay의 네트워크 접근을 차단 중이에요.");
         Network n=cm.getActiveNetwork();
         NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
         if(cap==null || !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
@@ -572,21 +606,22 @@ public final class RelayService extends Service {
         return retries==0?label:label+tr("  ·  Fallbacks ","  ·  일반 중계 전환 ")+retries;
     }
     String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
+    private Network activeInternet(){
+        Network n=cm.getActiveNetwork();
+        NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
+        return cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)?n:null;
+    }
+    private <T> T onDefault(long deadline,LinkGuard.DefaultRoute.Open<Network,T> attempt)throws IOException{
+        T result=route.open(deadline,attempt);
+        if(result==null)throw new DialFailure(Problem.OFFLINE);
+        return result;
+    }
     private Socket dial(String host,int port) throws IOException{
         if(stopped.get()||port<1||port>65535
                 ||(!options.extended && !(port==80&&options.http) && !(port==443&&options.https)))
             throw new IOException("blocked");
-        Network n=cm.getActiveNetwork();
-        if(n==null)throw new DialFailure(Problem.OFFLINE);
         long limit=SystemClock.elapsedRealtime()+10000;
-        try{return connect(n,host,port,limit);}
-        catch(IOException ex){
-            // A Wi-Fi/cellular handover can invalidate the original DNS or socket binding.
-            // Retry only on a new default network, before forwarding any user bytes.
-            Network next=cm.getActiveNetwork();
-            if(stopped.get()||next==null||next.equals(n)||SystemClock.elapsedRealtime()>=limit)throw ex;
-            return connect(next,host,port,limit);
-        }
+        return onDefault(limit,n->connect(n,host,port,limit));
     }
     private Socket connect(Network n,String host,int port,long limit)throws IOException{
         InetAddress[] ips=resolve(n,host);
@@ -596,13 +631,16 @@ public final class RelayService extends Service {
     }
     private LocalProxy.Echo echo(String host)throws IOException{
         if(!options.extended)throw new DialFailure(Problem.ADDRESS);
-        Network n=cm.getActiveNetwork();
-        InetAddress address=resolve(n,host)[0];
-        return ()->IcmpEcho.ping(n.getNetworkHandle(),address);
+        return onDefault(SystemClock.elapsedRealtime()+10000,n->{
+            InetAddress address=resolve(n,host)[0];
+            return ()->IcmpEcho.ping(n.getNetworkHandle(),address);
+        });
     }
     private LocalProxy.UdpEndpoint datagram(String host,int port)throws IOException{
         if(!options.extended||port<1||port>65535)throw new DialFailure(Problem.ADDRESS);
-        Network n=cm.getActiveNetwork();
+        return onDefault(SystemClock.elapsedRealtime()+10000,n->bindDatagram(n,host,port));
+    }
+    private LocalProxy.UdpEndpoint bindDatagram(Network n,String host,int port)throws IOException{
         InetAddress address=resolve(n,host)[0];
         DatagramSocket socket=new DatagramSocket(null);
         try {
@@ -617,9 +655,6 @@ public final class RelayService extends Service {
     private InetAddress[] resolve(Network n,String host)throws IOException{
         if(stopped.get()||n==null)throw new DialFailure(Problem.OFFLINE);
         if(host.length()>253||host.indexOf('%')>=0)throw new DialFailure(Problem.ADDRESS);
-        NetworkCapabilities cap=cm.getNetworkCapabilities(n);
-        if(cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
-            throw new DialFailure(Problem.OFFLINE);
         InetAddress[] resolved;
         try { resolved=n.getAllByName(host); }
         catch (UnknownHostException ex) { throw new DialFailure(Problem.DNS); }
@@ -652,6 +687,11 @@ public final class RelayService extends Service {
     }
     void finish(String reason){
         if(!stopped.compareAndSet(false,true))return;
+        route.close();
+        if(watchingRoute){
+            watchingRoute=false;
+            try{cm.unregisterNetworkCallback(changesToRoute);}catch(RuntimeException ignored){}
+        }
         health.stop();
         if(registered){
             registered=false;

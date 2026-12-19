@@ -24,6 +24,8 @@ public final class SessionMeterTest {
         assert packets.reservePacket(0) && packets.reservePacket(2) && packets.exhausted();
         assert !packets.reservePacket(0);
         SessionMeter none=new SessionMeter(p,0);
+        NetworkPolicy idle=new NetworkPolicy((Inet4Address) InetAddress.getByName("192.168.1.1"),24,()->1,1);
+        if(none.manualChecks()||!meter.manualChecks()||!new SessionMeter(idle,0).manualChecks())throw new AssertionError();
         if(!none.unmetered()||meter.unmetered()||none.reserve(65536)!=65536||none.remaining()!=-1||none.exhausted())throw new AssertionError();
         System.out.println("SessionMeter PASS: 24 clients, shared limit, extension, default unlimited");
     }

@@ -88,12 +88,12 @@ func primaryIsActive(run macRun, name, wifi, host string) bool {
 }
 
 func macStartPrimary(ctx context.Context, name, wifi, host string) (func() error, error) {
-	return macInstallPrimary(ctx, name, wifi, host, macRunTool, macTemporaryValue, 3*time.Second)
+	return macInstallPrimary(ctx, name, wifi, host, macRunTool, macTemporaryValue, 3*time.Second, 6*time.Second)
 }
 
 type macPublish func(key, fields string) (func() error, error)
 
-func macInstallPrimary(ctx context.Context, name, wifi, host string, run macRun, publish macPublish, wait time.Duration) (func() error, error) {
+func macInstallPrimary(ctx context.Context, name, wifi, host string, run macRun, publish macPublish, wait, restoreWait time.Duration) (func() error, error) {
 	if !macUTUN.MatchString(name) || !strings.HasPrefix(wifi, "en") {
 		return nil, macConflict
 	}
@@ -124,7 +124,8 @@ func macInstallPrimary(ctx context.Context, name, wifi, host string, run macRun,
 	stop := sync.OnceValue(func() error {
 		e := closeValue()
 		// A different network may own the default by now. Never overwrite it.
-		end := time.Now().Add(wait)
+		// configd may take longer to restore a physical gateway than to activate the tunnel.
+		end := time.Now().Add(restoreWait)
 		for {
 			now, readErr := macGatewayTable(run)
 			if readErr == nil && now.name != name && (now.name != "" || !macLinked(run, host, wifi)) {

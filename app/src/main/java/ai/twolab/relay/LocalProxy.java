@@ -42,6 +42,7 @@ public final class LocalProxy implements Closeable {
         default boolean active(String ip) { return status(ip, false) == State.APPROVED; }
         void bytes(String ip, long up, long down);
         default boolean exhausted() { return false; }
+        default boolean manualChecks() { return false; }
         default int reserve(int n) { return n; }
         default boolean reservePacket(int n) { return reserve(n) == n; }
         default void refundPacket(int n) {}
@@ -795,6 +796,10 @@ public final class LocalProxy implements Closeable {
             return gate.exhausted() ? State.EXHAUSTED : current;
         }
 
+        // One local request per connection. Only an approved client sees
+        // whether background HTTPS probes would consume its idle or data limit.
+        private boolean manualChecks;
+
         private void serveLocal(Request req) {
             // Only direct origin-form GETs with an exact Host may reach the signer.
             // Liveness probes do not register, approve or refresh a client.
@@ -846,8 +851,10 @@ public final class LocalProxy implements Closeable {
                     }
                     break;
                 case "/status":
+                    State status = state(false);
+                    manualChecks = status == State.APPROVED && gate.manualChecks();
                     send("200 OK", "text/plain; charset=utf-8",
-                            state(false).name().toLowerCase(Locale.ROOT), req.head);
+                            status.name().toLowerCase(Locale.ROOT), req.head);
                     break;
                 case "/":
                     send("200 OK", "text/html; charset=utf-8", page.html(ip, state(!req.head)), req.head);
@@ -897,6 +904,7 @@ public final class LocalProxy implements Closeable {
             OutputStream out = client.getOutputStream();
             out.write(latin("HTTP/1.1 " + status + "\r\nConnection: close\r\nCache-Control: no-store\r\n"
                     + "X-DNS-Prefetch-Control: off\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
+                    + (manualChecks ? "X-ZRelay-Checks: manual\r\n" : "")
                     + "Referrer-Policy: no-referrer\r\nContent-Security-Policy: " + page.csp() + "\r\n"
                     + (attachment == null ? "" : "Cross-Origin-Resource-Policy: same-origin\r\n"
                             + "Content-Disposition: attachment; filename=\"" + attachment + "\"\r\n")
