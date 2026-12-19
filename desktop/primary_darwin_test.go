@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPrimarySession(t *testing.T) {
@@ -12,11 +13,11 @@ func TestPrimarySession(t *testing.T) {
 	const wifi = "default 192.168.49.1 UGScg en0\n"
 	const split = "0/1 link#9 USc utun9\n128.0/1 link#9 USc utun9\n"
 	const active = "default 192.168.49.1 UGScIg en0\ndefault 198.18.0.2 UGScg utun9\n"
-	for _, tc := range []string{"success", "different gateway", "dual default", "unexpected device", "delegated", "cancel before", "cancel during", "store failure", "scoped only", "no G", "wrong peer", "phone unreachable", "new network", "lost Wi-Fi", "stuck default"} {
+	for _, tc := range []string{"success", "different gateway", "dual default", "unexpected device", "delegated", "cancel before", "cancel during", "store failure", "scoped only", "no G", "wrong peer", "phone unreachable", "new network", "lost Wi-Fi", "slow restore", "stuck default"} {
 		t.Run(tc, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			service, closed := 0, 0
+			service, closed, checks := 0, 0, 0
 			run := func(tool string, args ...string) (string, error) {
 				switch tool {
 				case macNetstat:
@@ -41,6 +42,10 @@ func TestPrimarySession(t *testing.T) {
 							routes = strings.Replace(active, "198.18.0.2", "198.18.0.3", 1)
 						}
 					} else if closed > 0 {
+						checks++
+						if tc == "slow restore" && checks < 3 {
+							routes = active
+						}
 						if tc == "new network" {
 							routes = "default 10.1.2.1 UGScg en2\n"
 						}
@@ -92,9 +97,13 @@ func TestPrimarySession(t *testing.T) {
 			if tc == "cancel before" {
 				cancel()
 			}
-			closePrimary, err := macInstallPrimary(ctx, "utun9", "en0", "192.168.49.1", run, publish, 0)
+			var restoreWait time.Duration
+			if tc == "slow restore" {
+				restoreWait = time.Second
+			}
+			closePrimary, err := macInstallPrimary(ctx, "utun9", "en0", "192.168.49.1", run, publish, 0, restoreWait)
 			switch tc {
-			case "success", "new network", "lost Wi-Fi", "stuck default":
+			case "success", "new network", "lost Wi-Fi", "slow restore", "stuck default":
 				if err != nil || closePrimary == nil || service != 1 {
 					t.Fatalf("activation: %v", err)
 				}
