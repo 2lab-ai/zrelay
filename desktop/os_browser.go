@@ -71,7 +71,9 @@ func launchBrowser(paths []string, host string, port int, args func(string, stri
 		go func() { _ = cmd.Wait(); close(exited) }()
 		select {
 		case <-exited:
-			os.RemoveAll(profile)
+			if err := removeBrowserProfile(profile); err != nil {
+				return browserWindow{}, err
+			}
 			return browserWindow{}, errors.New(msg("The browser exited unexpectedly. Check permission to launch the browser.", "전용 브라우저가 바로 종료됐습니다. 브라우저 실행 권한을 확인하세요"))
 		case <-time.After(400 * time.Millisecond):
 		}
@@ -89,16 +91,27 @@ func launchBrowser(paths []string, host string, port int, args func(string, stri
 					<-exited
 				}
 			}
-			// Files can stay locked briefly while Chromium's helpers finish.
-			for i := 0; i < 8; i++ {
-				if os.RemoveAll(profile) == nil {
-					return nil
-				}
-				time.Sleep(150 * time.Millisecond)
-			}
-			return fmt.Errorf(msg("Please remove the temporary profile after the browser exits (%s)", "임시 프로필을 지울 수 없습니다. 브라우저가 종료된 후 삭제하세요: %s"), profile)
+			return removeBrowserProfile(profile)
 		}
 		return browserWindow{exited: exited, close: cleanup}, nil
 	}
 	return browserWindow{}, errors.New(msg("No supported browser found in its default location. See manual setup on your phone.", "지원하는 브라우저를 기본 설치 위치에서 찾지 못했습니다. 휴대전화의 수동 설정 안내를 확인하세요"))
+}
+
+// Chromium helpers may recreate Default after the parent has exited, even
+// after a successful RemoveAll. Verify a quiet interval before reporting
+// cleanup. This function only receives directories created by launchBrowser.
+func removeBrowserProfile(profile string) error {
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if os.RemoveAll(profile) == nil {
+			time.Sleep(time.Second)
+			if _, err := os.Lstat(profile); os.IsNotExist(err) {
+				return nil
+			}
+		} else {
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	return fmt.Errorf(msg("Please remove the temporary profile after the browser exits (%s)", "임시 프로필을 지울 수 없습니다. 브라우저가 종료된 후 삭제하세요: %s"), profile)
 }
