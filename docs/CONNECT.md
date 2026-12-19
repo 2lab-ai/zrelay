@@ -199,6 +199,7 @@ If Android drops the group or its control channel, the running service can reope
 **Settings → Screen lock → Connection history** keeps the last ten events on this phone with the screen and power state. Copy or clear them there. No passwords, Wi-Fi names, laptop addresses or browsing history are recorded. A power setting by itself cannot establish the cause. [Android Low Power Standby](https://developer.android.com/reference/android/os/PowerManager#isLowPowerStandbyEnabled()) can restrict the network of a running foreground service.
 
 - **Settings → Screen lock → Keep sharing when locked** is on by default and uses extra battery. If traffic stops, open **Battery settings** and allow unrestricted use for zRelay if available. Android may still limit background activity.
+- Android clears per-app battery exemptions when an app is uninstalled. After reinstalling, open zRelay **Settings → Screen lock → Allow battery exemption** and approve the system prompt. On Galaxy, add zRelay to **Never sleeping apps** separately.
 - Closing the app from Recents keeps sharing active. If Android terminates it, recovery on the same boot requires saved Wi-Fi, unchanged settings, screen-off sharing enabled, no data limit and no stop timer. After recovery, approve any pending devices again. **Stop sharing** in the app or notification ends the session.
 - Under **Devices and timers**, set **Idle timeout** to 0 to keep approvals for the session. Revoke unused addresses because IPs can be reassigned. Check the stop timer and data limit separately. The data limit counts relayed uploads and downloads across all devices. Your carrier’s figures may differ.
 - **Proxy → Concurrent TCP and UDP connections** sets the limit shared by all devices. The default is 32,768 (range 16–32,768). Set a lower value here to restrict the number of connections. Idle TCP tunnels close after 180 seconds independently of approval.
@@ -428,6 +429,7 @@ Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 
 
 - **설정 → 전용 Wi-Fi**에서 **Android 임시 핫스팟 사용**을 꺼 두면 Wi-Fi Direct의 이름과 암호를 재사용합니다. 암호는 폰에 암호화해 저장됩니다. **새 암호 만들기 → 만들기 → 저장**을 누르면 다음 공유부터 바뀝니다. 임시 핫스팟은 매번 새 암호를 발급하며, 끄면 기존 정보로 돌아갑니다.
 - **화면 잠금 → 잠금 상태에서 공유 유지**는 기본으로 켜져 있고 배터리를 더 씁니다. 끊긴다면 **배터리 설정 열기**에서 zRelay를 찾아 제한 없는 사용을 허용하세요. Android 절전 정책에 따라 통신이 제한될 수 있습니다.
+- Android는 앱을 삭제하면 앱별 배터리 예외를 지웁니다. 재설치한 뒤 zRelay의 **설정 → 화면 잠금 → 배터리 최적화 예외 요청**에서 시스템 확인을 승인하세요. 갤럭시는 별도로 **절전 예외 앱**에 zRelay를 추가해야 합니다.
 - 최근 앱에서 닫아도 공유는 계속됩니다. 안드로이드가 앱을 종료해도 재부팅 전에는 복구될 수 있습니다. 저장된 Wi-Fi, 변경 없는 설정, 잠금 중 공유 유지가 필요하며 데이터 한도와 자동 종료는 꺼져 있어야 합니다. 복구 후 승인 대기 중인 기기를 다시 승인하세요. 앱이나 알림의 **공유 종료**는 공유를 완전히 끝냅니다.
 - **기기와 시간 → 미사용 시 승인 만료**를 0으로 두면 공유 중 승인이 유지됩니다. IP가 재할당될 수 있으니 쓰지 않는 주소는 차단하세요. 자동 종료와 데이터 한도는 별개입니다. 데이터 한도는 모든 기기의 송수신량 합계로 계산해 통신사 집계와 다를 수 있습니다.
 - **프록시 → 동시 TCP·UDP 연결**에서 모든 기기가 함께 쓰는 한도를 설정합니다. 기본값은 32,768개이며 16~32,768개로 바꿀 수 있습니다. 연결 수를 제한하려면 이 값을 낮추세요. 180초간 쓰지 않은 TCP 터널은 승인 상태와 별도로 닫힙니다.
