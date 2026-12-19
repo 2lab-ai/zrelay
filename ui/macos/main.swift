@@ -147,6 +147,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
     private let phoneItem = NSMenuItem()
     private let connectItem = NSMenuItem()
     private let codeItem = NSMenuItem()
+    private let replaceItem = NSMenuItem()
     private let retryItem = NSMenuItem()
     private let modeItem = NSMenuItem()
     private let checkItem = NSMenuItem()
@@ -232,6 +233,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         add(connectItem, "", "power", #selector(toggle))
         add(codeItem, text("Enter pairing code…", "연결 코드 입력…"), "key", #selector(pair))
+        add(replaceItem, text("Replace paired phone…", "등록한 휴대전화 바꾸기…"), "person.crop.circle.badge.xmark", #selector(replacePairing))
         add(retryItem, text("Reconnect", "다시 연결"), "arrow.clockwise", #selector(retry), key: "r")
         add(errorItem, text("Show details…", "자세히 보기…"), "info.circle", #selector(showError))
         menu.addItem(.separator())
@@ -255,6 +257,8 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         connectItem.title = running ? text("Disconnect", "연결 해제") : text("Connect", "연결")
         connectItem.isEnabled = !running || available
         codeItem.isHidden = !available || !phase.needsCode
+        replaceItem.isHidden = !available || phase.needsCode
+        replaceItem.isEnabled = available && !phase.needsCode
         retryItem.isEnabled = available && !phase.needsCode
         errorItem.isHidden = !phase.failed
         modeItem.state = primary ? .on : .off
@@ -474,6 +478,21 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         send("r")
     }
 
+    @objc private func replacePairing() {
+        guard replaceItem.isEnabled else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = text("Replace paired phone?", "등록한 휴대전화를 바꿀까요?")
+        alert.informativeText = text("This clears the saved phone and Mac registration. You will enter the new phone's pairing code next.",
+                                     "저장한 휴대전화와 Mac 등록을 지웁니다. 다음 화면에서 새 휴대전화의 연결 코드를 입력합니다.")
+        alert.addButton(withTitle: text("Replace", "바꾸기"))
+        alert.addButton(withTitle: text("Cancel", "취소"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        display(.pairing)
+        send("pair")
+    }
+
     private func disconnect() {
         guard worker != nil, phase != .stopping, phase != .fatal else { return }
         display(.stopping)
@@ -573,9 +592,9 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         let pipe = Pipe()
         input = pipe.fileHandleForWriting
         display(.pairing)
-        precondition(!codeItem.isHidden && !retryItem.isEnabled && !modeItem.isEnabled)
+        precondition(!codeItem.isHidden && replaceItem.isHidden && !retryItem.isEnabled && !modeItem.isEnabled)
         display(.browser)
-        precondition(!checkItem.isEnabled && codeItem.isHidden)
+        precondition(!checkItem.isEnabled && codeItem.isHidden && !replaceItem.isHidden && replaceItem.isEnabled)
         display(.tunnel, "192.168.49.1")
         precondition(checkItem.isEnabled && !phoneItem.isHidden && phoneItem.title.contains("192.168.49.1"))
         let stats = Event(Array(("@zrelay\tlinkstats\t" + testStats).utf8))!
