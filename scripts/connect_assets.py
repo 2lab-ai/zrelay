@@ -19,7 +19,8 @@ WINTUN = {
     "windows-arm64": "f7ba89005544be9d85231a9e0d5f23b2d15b3311667e2dad0debd344918a3f80",
     "license": "183adac21e7d96c508c8fd34d394b7b6708bc81564ad1bad61ab66143a008cd2",
 }
-LAUNCHER = Path(__file__).with_name("zRelay.command").read_bytes()
+MAC_SCRIPTS = {name: Path(__file__).with_name(name).read_bytes()
+               for name in ("zRelay.command", "zRelay-Tailscale.command", "Check.command")}
 
 
 def require(ok, message):
@@ -106,13 +107,13 @@ def package(work, out):
         path = out / f"zRelay-Connect-{target}.zip"
         files = [(name, binary)] + docs + extras.get(target, [])
         if target.startswith("macos-"):
-            files.append(("zRelay.command", LAUNCHER))
+            files.extend(MAC_SCRIPTS.items())
         with zipfile.ZipFile(path, "w") as archive:
             # Stable timestamp, permissions and order for identical inputs.
             for filename, data in files:
                 item = zipfile.ZipInfo(filename)
                 item.create_system = 3
-                item.external_attr = (0o100755 if filename in (name, "zRelay.command") else 0o100644) << 16
+                item.external_attr = (0o100755 if filename == name or filename in MAC_SCRIPTS else 0o100644) << 16
                 archive.writestr(item, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
         path.with_suffix(".zip.sha256").write_bytes(checksum(path))
         print("Packaged", path.name, path.stat().st_size, "bytes")
@@ -158,7 +159,7 @@ def verify_contents(app, prefix="", out=None):
             if target.startswith("windows-"):
                 expected_files.extend(("wintun.dll", "WINTUN-LICENSE.txt"))
             if target.startswith("macos-"):
-                expected_files.append("zRelay.command")
+                expected_files.extend(MAC_SCRIPTS)
             require(archive.namelist() == expected_files
                     and sum(i.file_size for i in archive.infolist()) <= 64 * 1024 * 1024
                     and archive.testzip() is None and archive.getinfo(name).external_attr >> 16 == 0o100755,
@@ -167,9 +168,10 @@ def verify_contents(app, prefix="", out=None):
             if target.startswith("windows-"):
                 check_driver(target, archive.read("wintun.dll"), archive.read("WINTUN-LICENSE.txt"))
             if target.startswith("macos-"):
-                require(archive.read("zRelay.command") == LAUNCHER and
-                        archive.getinfo("zRelay.command").external_attr >> 16 == 0o100755,
-                        "invalid macOS launcher")
+                for script, content in MAC_SCRIPTS.items():
+                    require(archive.read(script) == content and
+                            archive.getinfo(script).external_attr >> 16 == 0o100755,
+                            "invalid macOS launcher " + script)
 
 
 def verify(apk, out):

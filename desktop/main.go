@@ -218,6 +218,19 @@ func run() error {
 	flag.StringVar(&forward.udp, "udp", "", msg("With -relay, forward local UDP, e.g. 1053=1.1.1.1:53", "-relay와 함께 로컬 UDP 포트 전달, 예: 1053=1.1.1.1:53"))
 	flag.StringVar(&forward.ping, "ping", "", msg("With -relay, ask the phone for one ICMP Echo, e.g. -ping example.org", "-relay와 함께 휴대전화에서 ICMP Echo 한 번 전송, 예: -ping example.org"))
 	flag.Parse()
+	if macPrimaryRequested {
+		failedPrimaryOption := false
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "lang", "host", "mac-primary":
+			default:
+				failedPrimaryOption = true
+			}
+		})
+		if failedPrimaryOption {
+			return errors.New(msg("Use -mac-primary with optional -lang and -host only.", "-mac-primary에는 -lang과 -host만 함께 사용할 수 있습니다."))
+		}
+	}
 	if !validLoginOptions(*login, *system, *restore, *forget, *manual) || (*lang != "ko" && *lang != "en") || flag.NArg() != 0 || (*forget && *restore) || ((*forget || *restore) && (*system || *manual != "")) {
 		flag.Usage()
 		return errors.New(msg("Check the selected options.", "옵션 조합을 확인하세요."))
@@ -327,6 +340,8 @@ func run() error {
 				return nil
 			}
 		}
+	} else if macPrimaryRequested {
+		fmt.Println(msg("Turn on All apps on your phone. The tunnel temporarily becomes the IPv4 default.", "휴대전화에서 모든 앱을 켜세요. 연결 중에는 터널을 IPv4 기본 경로로 지정합니다."))
 	} else {
 		fmt.Println(msg("Use All apps on your phone to connect the laptop, or leave it off for a separate browser.", "휴대전화에서 모든 앱을 켜면 노트북 전체에, 끄면 전용 브라우저에 적용됩니다."))
 	}
@@ -338,13 +353,16 @@ func run() error {
 	m := &monitor{links: networks, wake: make(chan struct{}, 1)}
 	if unattended {
 		m.login = &cfg
-	} else if !*system {
+	} else if !*system && !macPrimaryRequested {
 		m.manageLogin = terminalLogin(cfg, *lang, os.Stdin)
 	}
 	go m.discover(ctx, host, replies)
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
 	connect := func(ctx context.Context, p phone, system bool) (func() error, error) {
+		if macPrimaryRequested && !p.full {
+			return nil, errors.New(msg("Turn on All apps on the phone.", "휴대전화에서 모든 앱을 켜세요."))
+		}
 		if useAllApps(p, system, unattended) {
 			if err := register(ctx, p); err != nil {
 				return nil, registrationError{err}

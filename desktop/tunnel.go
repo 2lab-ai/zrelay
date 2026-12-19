@@ -45,12 +45,18 @@ func laptopApproved(ctx context.Context, p phone) bool {
 var fullUnavailable = osError{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대전화 연결과 노트북 승인을 확인하세요."}
 var adminNeeded = osError{"Administrator access is required for All apps.", "모든 앱 연결에는 관리자 권한이 필요합니다."}
 
+// Only the interactive Mac client registers this option. The phone cannot
+// select it. Include it in the request digest verified by the helper.
+var macPrimaryRequested bool
+var startPrimary func(context.Context, string, phone) (restore func() error, healthy func() bool, err error)
+
 // The UI remains unprivileged. The helper gets a single immutable request,
 // bound to the digest supplied at launch. No shell, paths or route instructions
 // are accepted on the local control connection.
 type networkRequest struct {
 	Phone, Local, Session, Pin, Nonce, Lang string
 	Index                                   int
+	Primary                                 bool
 }
 
 func (v networkRequest) resolve(links linkTable) (phone, relay, error) {
@@ -93,7 +99,11 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 	if err != nil {
 		return nil, err
 	}
-	request, err := json.Marshal(networkRequest{net.JoinHostPort(p.host, strconv.Itoa(p.port)), p.link.address, p.session, p.pin, token, language, p.link.index})
+	request, err := json.Marshal(networkRequest{
+		Phone: net.JoinHostPort(p.host, strconv.Itoa(p.port)), Local: p.link.address,
+		Session: p.session, Pin: p.pin, Nonce: token, Lang: language,
+		Index: p.link.index, Primary: macPrimaryRequested,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +168,9 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 			switch string(msgline) {
 			case "ready\n":
 				notify(true)
+				if macPrimaryRequested {
+					fmt.Println(msg("Temporary IPv4 default active · phone reachable over Wi-Fi", "임시 IPv4 기본 경로 적용 완료 · 휴대전화 Wi-Fi 경로 확인"))
+				}
 				fmt.Println(msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping"))
 			case "stopped\n":
 				fmt.Println(msg("All apps disconnected. Press r to reconnect.", "모든 앱 연결을 해제했습니다. 다시 연결하려면 r을 입력하세요."))
@@ -200,7 +213,7 @@ func networkHelper(port, hash string) error {
 	p, r, err := v.resolve(networks())
 	if err == nil {
 		language = v.Lang
-		err = serveNetwork(ctx, p, r, c)
+		err = serveNetwork(ctx, p, r, c, v.Primary)
 	}
 	if err != nil {
 		fmt.Fprintln(c, err)
@@ -209,7 +222,10 @@ func networkHelper(port, hash string) error {
 	return err
 }
 
-func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer) (result error) {
+func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, primary bool) (result error) {
+	if primary && startPrimary == nil {
+		return os.ErrInvalid
+	}
 	// Re-check the signed identity and authorization after the OS prompt.
 	valid := func() bool {
 		links := networks()
@@ -255,6 +271,21 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer) (res
 		cancel()
 		result = errors.Join(result, restore())
 	}()
+	var healthy func() bool
+	if primary {
+		if !valid() {
+			return fullUnavailable
+		}
+		closePrimary, check, err := startPrimary(session, name, p)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			cancel()
+			result = errors.Join(result, closePrimary())
+		}()
+		healthy = check
+	}
 	if !valid() {
 		return fullUnavailable
 	}
@@ -270,7 +301,7 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer) (res
 		case err := <-ended:
 			return err
 		case <-tick.C:
-			if !valid() {
+			if !valid() || (healthy != nil && !healthy()) {
 				return fullUnavailable
 			}
 		}

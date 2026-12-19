@@ -1,0 +1,29 @@
+name: Check Mac default route
+on:
+  push:
+    branches: ['fix/mac-tailscale-primary']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  route:
+    if: github.repository == '2lab-ai/zrelay'
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Test temporary default, bound socket and automatic restoration on a disposable Mac
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          go test -c -o "$RUNNER_TEMP/primary.test" .
+          cd ../tests/mac-primary
+          go build -mod=readonly -o "$RUNNER_TEMP/tsdial-check" .
+          ZRELAY_TEST_CONTROL_KEY=1 "$RUNNER_TEMP/tsdial-check" "$RUNNER_TEMP/primary.test"

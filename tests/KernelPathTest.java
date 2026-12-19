@@ -101,8 +101,10 @@ public final class KernelPathTest {
                         client.getOutputStream().write(a,700,a.length-700);
                         client.shutdownOutput();
                         expect(dst,a);
-                        check(dst.getInputStream().read()==-1);
                     }
+                    // The peer can read the final write before the pump accounts
+                    // for it. FIN follows the last counter update in each direction.
+                    check(dst.getInputStream().read()==-1);
                     check(up.get()==a.length && down.get()==b.length);
                     check(proxy.kernelBytes()==moved.get());
                     if (mode == Mode.NORMAL || mode == Mode.SERVER_FIN) check(moved.get() > 0 && opened.get() == 2);

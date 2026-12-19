@@ -55,6 +55,8 @@ Use these checks after either automatic or manual setup. To isolate the phone’
 2. For Tailscale, leave the exit node off to avoid competing default routes. Connect All apps first, then start Tailscale. With the Tailscale CLI, find an online device in `tailscale status`. Replace `PEER` below with its Tailscale IP.
 3. Run `tailscale ping --until-direct=false --c=3 PEER` to check for a direct or relayed path. Try `tailscale ping --tsmp --c=2 PEER` to test WireGuard, then `ping PEER` to check OS-level Echo. The peer’s firewall or tailnet policy can block the last test. [Tailscale diagnostics](https://tailscale.com/docs/reference/troubleshooting/network-configuration/tcp-connection-two-devices)
 
+**Mac with Homebrew Tailscale.** If web requests work but Tailscale cannot reach the control server, quit manual Connect with `q` and Enter. Keep the phone in All apps mode. In the extracted folder, open `zRelay-Tailscale.command` or run `./zRelay-Connect -mac-primary` and approve the temporary IPv4 default. This option requires the paired phone to be the current Wi-Fi gateway. It keeps the local phone route on Wi-Fi and releases its temporary gateway when Connect stops. It does not sign in, restart Tailscale or switch accounts. Run `Check.command` while connected. `SystemDial connected=true` confirms a TCP connection to the control server. Login and peer connectivity are separate checks. If Tailscale needs login, inspect `tailscale switch --list` before starting a new login. To return to standard All apps, quit and start Connect without this option.
+
 A successful peer ping alone does not identify the upstream network. On macOS the Tailscale app may [bind traffic to a specific interface](https://github.com/tailscale/tailscale/issues/21198). Tailscale over zRelay on a physical Mac is unverified.
 
 ### Traffic scope
@@ -252,6 +254,8 @@ Mac에서 자동 설정을 사용 중이라면 먼저 `zRelay.command`를 다시
 1. `curl -I https://example.org`로 DNS와 HTTPS를 확인하세요. Windows PowerShell에서는 `curl.exe`를 사용하세요. `ping 1.1.1.1`로 공인 주소의 ICMP Echo를 확인하세요. 일부 회선은 Echo를 차단합니다.
 2. Tailscale을 쓴다면 기본 경로 충돌을 피하도록 종료 노드(Exit node)를 끄고 모든 앱 연결을 마친 뒤 Tailscale을 시작하세요. Tailscale CLI에서 `tailscale status`로 온라인 기기를 찾고 아래 `PEER`를 해당 기기의 Tailscale IP로 바꾸세요.
 3. `tailscale ping --until-direct=false --c=3 PEER`로 직접 연결 또는 중계 경로를 확인하세요. `tailscale ping --tsmp --c=2 PEER`로 WireGuard 통신을, `ping PEER`로 운영체제의 Echo 응답을 확인하세요. 마지막 검사는 상대 기기의 방화벽이나 네트워크 접근 정책이 차단할 수 있습니다. [Tailscale 연결 진단](https://tailscale.com/docs/reference/troubleshooting/network-configuration/tcp-connection-two-devices)
+
+**Homebrew Tailscale을 쓰는 Mac**에서 웹은 열리는데 제어 서버에 연결하지 못하면 수동으로 실행한 Connect에서 `q`와 Enter를 눌러 종료하세요. 휴대전화의 모든 앱 모드를 유지하고 압축을 푼 폴더에서 `zRelay-Tailscale.command`를 열거나 `./zRelay-Connect -lang ko -mac-primary`를 실행한 뒤 임시 IPv4 기본 경로 적용을 승인하세요. 등록한 휴대전화가 현재 Wi-Fi 게이트웨이일 때만 작동합니다. 휴대전화와의 통신은 Wi-Fi로 유지하며 종료하면 임시 기본 경로를 해제합니다. Tailscale 재시작, 로그인, 계정 전환은 수행하지 않습니다. 연결 중 `Check.command`를 여세요. `SystemDial connected=true`이면 제어 서버 TCP 연결에 성공한 것입니다. 로그인과 기기 간 통신은 별도로 확인해야 합니다. 로그인이 필요하다고 표시되면 새 로그인을 시작하기 전에 `tailscale switch --list`로 저장된 계정을 확인하세요. 일반 모드로 돌아가려면 종료하고 옵션 없이 다시 실행하세요.
 
 상대 기기가 응답해도 어느 인터넷 회선을 썼는지는 따로 확인해야 합니다. macOS의 Tailscale 앱은 [특정 인터페이스로 통신 경로를 고정](https://github.com/tailscale/tailscale/issues/21198)할 수 있습니다. 실제 Mac에서 zRelay를 통한 Tailscale 연결은 아직 검증하지 않았습니다.
 

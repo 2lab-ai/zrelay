@@ -1,5 +1,6 @@
 """Check APK, Play bundle and split archive integrity using in-memory header fixtures."""
 from hashlib import sha256
+from io import BytesIO
 import json
 import runpy
 import subprocess
@@ -71,7 +72,11 @@ with tempfile.TemporaryDirectory() as work:
             assert b"dependency license" in z.read("GO-LICENSE.txt")
             assert ("wintun.dll" in z.namelist()) == target.startswith("windows-")
             assert ("WINTUN-LICENSE.txt" in z.namelist()) == target.startswith("windows-")
-            assert ("zRelay.command" in z.namelist()) == target.startswith("macos-")
+            for script in ("zRelay.command", "zRelay-Tailscale.command", "Check.command"):
+                assert (script in z.namelist()) == target.startswith("macos-")
+                if target.startswith("macos-"):
+                    assert z.getinfo(script).external_attr >> 16 == 0o100755
+                    assert z.read(script) == (Path("scripts") / script).read_bytes()
             if target == "macos-arm64":
                 # The caller's directory and shell metacharacters must not affect launching.
                 folder = work / "test space ' $(exit 1)"
@@ -85,6 +90,9 @@ with tempfile.TemporaryDirectory() as work:
                 lines = subprocess.check_output([launcher, "$HOME text"], cwd=out, text=True).splitlines()
                 assert lines == [str(folder.resolve()), "$HOME text"]
                 assert subprocess.check_output([launcher], cwd=out, text=True).splitlines() == [str(folder.resolve()), "--wifi-setup"]
+                launcher.write_bytes(z.read("zRelay-Tailscale.command"))
+                program.write_text('#!/bin/sh\necho "$@"\n')
+                assert subprocess.check_output([launcher], cwd=out, text=True).strip() == "-lang ko -mac-primary"
     apk = work / "test.apk"
     with zipfile.ZipFile(apk, "w") as z:
         z.writestr("classes.dex", b"untouched")
@@ -102,6 +110,30 @@ with tempfile.TemporaryDirectory() as work:
         verify_contents(src, "base/")
     check_apk = runpy.run_path("scripts/verify-splits.py")["check_apk"]
     assert check_apk(apk.read_bytes(), {}, set(), downloads)
+    # A maliciously rehashed ZIP must still fail content and executable checks.
+    key = "assets/connect/zRelay-Connect-macos-arm64.zip"
+    for fault in ("missing", "mode", "contents"):
+        buf = BytesIO()
+        with zipfile.ZipFile(BytesIO(downloads[key])) as original, zipfile.ZipFile(buf, "w") as changed:
+            for info in original.infolist():
+                data = original.read(info)
+                if info.filename == "Check.command":
+                    if fault == "missing":
+                        continue
+                    if fault == "mode":
+                        info.external_attr = 0o100644 << 16
+                    else:
+                        data += b"exit 0"
+                changed.writestr(info, data)
+        amended = dict(downloads)
+        amended[key] = buf.getvalue()
+        amended[key + ".sha256"] = (sha256(amended[key]).hexdigest() + "  " + Path(key).name + "\n").encode()
+        test_app = BytesIO()
+        with zipfile.ZipFile(test_app, "w") as rebuilt:
+            for entry, data in amended.items():
+                rebuilt.writestr(entry, data)
+        with zipfile.ZipFile(test_app) as rebuilt:
+            rejects(verify_contents, rebuilt)
     swapped = dict(downloads)
     key = next(iter(swapped))
     swapped[key] = bytes(len(swapped[key]))
