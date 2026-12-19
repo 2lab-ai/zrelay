@@ -269,3 +269,43 @@ func TestForwardTCPServerFINFirst(t *testing.T) {
 		t.Fatalf("upload after server FIN: got %d bytes, %v", len(b), err)
 	}
 }
+
+func TestNumericUDPHandshakeStall(t *testing.T) {
+	phone := localTCP(t)
+	r := relay{addr: phone.Addr().String()}
+	const dst = "1.1.1.1:41641"
+	result := make(chan error, 1)
+	try := func() {
+		result <- r.tunnel(context.Background(), "ZUDP", dst, func(c *net.TCPConn, _ *bufio.Reader, _ http.Header) error {
+			_, err := c.Write([]byte{0, 1, 42})
+			return err
+		})
+	}
+	start := time.Now()
+	go try()
+	old := acceptRelay(t, phone, "ZUDP", dst)
+	old.SetDeadline(time.Now().Add(6 * time.Second))
+	select {
+	case err := <-result:
+		elapsed := time.Since(start)
+		if err == nil || elapsed < numericUDPSetup-100*time.Millisecond {
+			t.Fatal("unexpected handshake result", elapsed, err)
+		}
+		t.Log("abandoned unresponsive phone handshake after", elapsed)
+	case <-time.After(5 * time.Second):
+		t.Fatal("numeric UDP flow held stale datagrams")
+	}
+	var b [3]byte
+	if n, err := old.Read(b[:]); n != 0 || err == nil {
+		t.Fatal("late packet", n, err)
+	}
+	go try()
+	next := acceptRelay(t, phone, "ZUDP", dst)
+	io.WriteString(next, "HTTP/1.1 200 OK\r\n\r\n")
+	if _, err := io.ReadFull(next, b[:]); err != nil || b != [3]byte{0, 1, 42} {
+		t.Fatal("clean association", b, err)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}

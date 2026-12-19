@@ -6,6 +6,9 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.*;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Real UDP and framed TCP on loopback. The dialer substitutes a local peer for a public destination. */
@@ -36,11 +39,15 @@ public final class UdpRelayTest {
     }
 
     private static Socket open(LocalProxy relay, String target, int code, byte[] early) throws IOException {
+        return open(relay, "ZUDP", target, code, early);
+    }
+
+    private static Socket open(LocalProxy relay, String method, String target, int code, byte[] early) throws IOException {
         Socket s = new Socket("127.0.0.1", relay.port());
         s.setSoTimeout(3000);
         ByteArrayOutputStream request = new ByteArrayOutputStream();
         new DataOutputStream(request).writeBytes(
-                "ZUDP " + target + " HTTP/1.1\r\nHost: " + target + "\r\n\r\n");
+                method + " " + target + " HTTP/1.1\r\nHost: " + target + "\r\n\r\n");
         request.write(early);
         request.writeTo(s.getOutputStream());
         StringBuilder header = new StringBuilder();
@@ -75,6 +82,117 @@ public final class UdpRelayTest {
 
     private static void reply(DatagramSocket server, SocketAddress peer, byte[] bytes) throws IOException {
         server.send(new DatagramPacket(bytes, bytes.length, peer));
+    }
+
+    private static void await(CountDownLatch step) {
+        try {
+            if (!step.await(3, TimeUnit.SECONDS)) throw new AssertionError("Timed out");
+        } catch (InterruptedException e) { throw new AssertionError(e); }
+    }
+
+    private static void handover(Inet4Address bind) throws Exception {
+        Gate gate = new Gate();
+        gate.approved = true;
+        byte[] data = {3};
+        String target = "peer.invalid:41641";
+        try (DatagramSocket server = new DatagramSocket(0, bind);
+             ServerSocket upstream = new ServerSocket(0, 2, bind)) {
+            server.setSoTimeout(3000);
+            upstream.setSoTimeout(3000);
+            class Routes implements LocalProxy.DatagramDialer {
+                volatile long active = 101;
+                volatile boolean pauseBind, pauseRead;
+                final CountDownLatch bound = new CountDownLatch(1), publish = new CountDownLatch(1);
+                final CountDownLatch checked = new CountDownLatch(1), finish = new CountDownLatch(1);
+                public LocalProxy.UdpEndpoint connect(String host, int port) throws IOException {
+                    long network = active;
+                    if (pauseBind) {
+                        bound.countDown();
+                        await(publish);
+                    }
+                    return new LocalProxy.UdpEndpoint(new DatagramSocket(0, bind),
+                            (InetSocketAddress)server.getLocalSocketAddress(), network);
+                }
+                public long currentNetwork() {
+                    long network = active;
+                    if (pauseRead) {
+                        checked.countDown();
+                        await(finish);
+                    }
+                    return network;
+                }
+            }
+            Routes routes = new Routes();
+            try (LocalProxy relay = new LocalProxy(bind, 0, gate, (h,p) -> new Socket(bind, upstream.getLocalPort()),
+                    false, true, false, 16, null, ConnectDownloads.NONE, true, routes, null);
+                 Socket tcp = open(relay, "CONNECT", "peer.invalid:443", 200, new byte[0]);
+                 Socket remote = upstream.accept();
+                 Socket old = open(relay, target, 200)) {
+                remote.setSoTimeout(3000);
+                relay.refreshDatagrams();
+                send(old, data);
+                SocketAddress source = receive(server, data);
+                routes.active = 0;
+                relay.refreshDatagrams();
+                send(old, data);
+                assert source.equals(receive(server, data));
+                // Sending keepalives without receiving any reply does not
+                // expire this association. Only the old route must retire.
+                routes.active = 202;
+                try (Socket current = open(relay, target, 200)) {
+                    relay.refreshDatagrams();
+                    assert old.getInputStream().read() == -1;
+                    send(current, data);
+                    reply(server, receive(server, data), data);
+                    read(current, data);
+                    tcp.getOutputStream().write(7);
+                    assert remote.getInputStream().read() == 7;
+                    assert gate.approved;
+
+                    // A delayed network lookup cannot invalidate a socket
+                    // opened after that lookup started.
+                    routes.pauseRead = true;
+                    FutureTask<Void> refresh = new FutureTask<>(relay::refreshDatagrams, null);
+                    new Thread(refresh).start();
+                    await(routes.checked);
+                    routes.active = 303;
+                    try (Socket newer = open(relay, target, 200)) {
+                        routes.finish.countDown();
+                        refresh.get(3, TimeUnit.SECONDS);
+                        routes.pauseRead = false;
+                        relay.refreshDatagrams();
+                        assert current.getInputStream().read() == -1;
+                        send(newer, data);
+                        reply(server, receive(server, data), data);
+                        read(newer, data);
+                    }
+                }
+                // If handover finishes during DNS or binding, never establish
+                // the old channel or forward the queued first datagram.
+                routes.pauseBind = true;
+                FutureTask<Socket> late = new FutureTask<>(() ->
+                        open(relay, target, 502, new byte[]{0, 1, 9}));
+                new Thread(late).start();
+                await(routes.bound);
+                routes.active = 404;
+                relay.refreshDatagrams();
+                routes.publish.countDown();
+                late.get(3, TimeUnit.SECONDS).close();
+                routes.pauseBind = false;
+                try (Socket fresh = open(relay, target, 200)) {
+                    send(fresh, data);
+                    reply(server, receive(server, data), data);
+                    read(fresh, data);
+                    gate.approved = false;
+                    relay.disconnect("127.0.0.1");
+                    assert fresh.getInputStream().read() == -1;
+                }
+                // Five UDP uploads and three replies. The stale early
+                // packet did not reach the origin or consume a reservation.
+                assert gate.remaining == Integer.MAX_VALUE - 8;
+            }
+        }
+        System.out.println("UDP handover PASS: network gap, stale and current bindings, TCP retained, late callbacks, revocation");
     }
 
     private static void failedSendRestoresQuota(Inet4Address bind) throws IOException {
@@ -135,6 +253,7 @@ public final class UdpRelayTest {
 
     public static void main(String[] args) throws Exception {
         Inet4Address bind = (Inet4Address) InetAddress.getByName("127.0.0.1");
+        handover(bind);
         failedSendRestoresQuota(bind);
         framedReads(bind);
         Gate gate = new Gate();

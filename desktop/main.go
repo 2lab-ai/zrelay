@@ -398,8 +398,10 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 	}
 	var active connection
 	stream := newStreamWindow(m)
+	measuring := make(chan struct{}, 1)
 	stop := func() error {
 		m.helperDone = nil
+		m.helperRefresh = nil
 		m.current.Store(nil)
 		stream.stop(m.ui)
 		if active.close != nil {
@@ -448,6 +450,25 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			}
 			command := strings.ToLower(line)
 			switch command {
+			case "latency":
+				if m.ui != nil && m.login == nil && active.close != nil && active.full && active.pin == pin &&
+					!active.expired(time.Now(), system) && m.tunnelReady.Load() {
+					select {
+					case measuring <- struct{}{}:
+						go func(p phone) {
+							defer func() { <-measuring }()
+							m.phoneLatency(ctx, p, requestProof)
+						}(active.phone)
+					default:
+					}
+				}
+			case "repair":
+				p := active.phone
+				if m.ui == nil || m.login != nil || active.close == nil || !p.full || pin == "" ||
+					p.pin != pin || active.expired(time.Now(), system) || !m.matches(p) ||
+					!m.links().contains(p) || !m.tunnelReady.Load() || !m.refreshPrimary() {
+					m.ui.emit("repair", "error")
+				}
 			case "stream":
 				stream.toggle(ctx, m, active, pin)
 			case "login on", "login off", "login status":

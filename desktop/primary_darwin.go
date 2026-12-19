@@ -24,20 +24,20 @@ var macRestoreError = osError{
 
 func init() {
 	flag.BoolVar(&macPrimaryRequested, "mac-primary", false, msg("All apps: make this tunnel the temporary IPv4 default for interface-bound applications", "모든 앱에서 이 터널을 임시 IPv4 기본 경로로 사용합니다"))
-	startPrimary = func(ctx context.Context, name string, p phone) (func() error, func() bool, error) {
+	startPrimary = func(ctx context.Context, name string, p phone) (func() error, func() (bool, error), error) {
 		wifi, err := net.InterfaceByIndex(p.link.index)
-		if err != nil {
+		if err != nil || wifi.HardwareAddr.String() != p.link.device || ctx.Err() != nil || !networks().contains(p) || !macOwnsSplit(macRunTool, name) {
 			return nil, nil, macConflict
 		}
 		closeRoute, err := macStartPrimary(ctx, name, wifi.Name, p.host)
 		if err != nil {
 			return nil, nil, err
 		}
-		if !macWaitDNS(ctx) || !primaryIsActive(macRunTool, name, wifi.Name, p.host) {
+		if !macWaitDNS(ctx) || !primaryIsActive(macRunTool, name, wifi.Name, p.host) || !networks().contains(p) {
 			return nil, nil, errors.Join(macDNSError, closeRoute())
 		}
-		return closeRoute, func() bool {
-			return primaryIsActive(macRunTool, name, wifi.Name, p.host)
+		return closeRoute, func() (bool, error) {
+			return macPrimaryState(macRunTool, name, wifi.Name, p.host)
 		}, nil
 	}
 }
@@ -82,9 +82,33 @@ func macLinked(run macRun, ip, device string) bool {
 	return err == nil && networkFields(out)["interface"] == device
 }
 
-func primaryIsActive(run macRun, name, wifi, host string) bool {
+func macOwnsSplit(run macRun, name string) bool {
+	owners, err := macRouteTable(run)
+	return err == nil && len(owners) == 3 && owners["0.0.0.0/1"] == name &&
+		owners["128.0.0.0/1"] == name && owners["2000::/3"] == name
+}
+
+// Only the original Wi-Fi gateway or a transient absence of a default may
+// trigger repair. macInstallPrimary still requires that gateway before it
+// publishes anything. A conflicting or ambiguous default is terminal.
+func macPrimaryState(run macRun, name, wifi, host string) (bool, error) {
 	g, err := macGatewayTable(run)
-	return err == nil && g == (macGateway{name, macPeer}) && macLinked(run, host, wifi)
+	if err != nil || !macLinked(run, host, wifi) {
+		return false, macConflict
+	}
+	switch g {
+	case macGateway{name, macPeer}:
+		return true, nil
+	case macGateway{wifi, host}, macGateway{}:
+		return false, nil
+	default:
+		return false, macConflict
+	}
+}
+
+func primaryIsActive(run macRun, name, wifi, host string) bool {
+	active, _ := macPrimaryState(run, name, wifi, host)
+	return active
 }
 
 func macStartPrimary(ctx context.Context, name, wifi, host string) (func() error, error) {
@@ -123,6 +147,9 @@ func macInstallPrimary(ctx context.Context, name, wifi, host string, run macRun,
 	}
 	stop := sync.OnceValue(func() error {
 		e := closeValue()
+		if e != nil {
+			e = errors.Join(errCleanup, e)
+		}
 		// A different network may own the default by now. Never overwrite it.
 		// configd may take longer to restore a physical gateway than to activate the tunnel.
 		end := time.Now().Add(restoreWait)
@@ -132,7 +159,7 @@ func macInstallPrimary(ctx context.Context, name, wifi, host string, run macRun,
 				return e
 			}
 			if time.Now().After(end) {
-				return errors.Join(e, macRestoreError)
+				return errors.Join(errCleanup, e, macRestoreError)
 			}
 			time.Sleep(100 * time.Millisecond)
 		}

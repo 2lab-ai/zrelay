@@ -64,7 +64,7 @@ var adminNeeded = osError{"Administrator access is required for All apps.", "모
 // Only the interactive Mac client registers this option. The phone cannot
 // select it. Include it in the request digest verified by the helper.
 var macPrimaryRequested bool
-var startPrimary func(context.Context, string, phone) (restore func() error, healthy func() bool, err error)
+var startPrimary func(context.Context, string, phone) (restore func() error, active func() (bool, error), err error)
 
 // The UI remains unprivileged. The helper gets a single immutable request,
 // bound to the digest supplied at launch. No shell, paths or route instructions
@@ -110,8 +110,22 @@ func (m *monitor) launchTunnel(ctx context.Context, p phone) (func() error, erro
 
 func (m *monitor) startTunnel(ctx context.Context, p phone, launch func(string, string, string) error, notices ...func(bool)) (func() error, error) {
 	done := make(chan struct{})
-	stop, err := startHelper(ctx, p, launch, func(state string) {
+	refresh := make(chan struct{}, 1)
+	stop, err := startHelper(ctx, p, launch, refresh, func(state string) {
+		switch state {
+		case "done", "error":
+			if m.helperPending.Swap(false) {
+				m.ui.emit("repair", state)
+			}
+			return
+		case "restored":
+			m.ui.emit("repair", state)
+			return
+		}
 		m.tunnelReady.Store(state == "ready")
+		if state != "ready" && m.helperPending.Swap(false) {
+			m.ui.emit("repair", "error")
+		}
 		if state == "ready" || state == "failed" {
 			for _, notice := range notices {
 				notice(state == "ready")
@@ -128,11 +142,33 @@ func (m *monitor) startTunnel(ctx context.Context, p phone, launch func(string, 
 	})
 	if err == nil {
 		m.helperDone = done
+		m.helperRefresh = refresh
 	}
 	return stop, err
 }
 
-func startHelper(ctx context.Context, p phone, launch func(string, string, string) error, notify func(string)) (func() error, error) {
+// The watcher queues at most one request for the current ready helper. The
+// same control socket carries the result, never a new address or route.
+func (m *monitor) refreshPrimary() bool {
+	if m.helperRefresh == nil || !m.tunnelReady.Load() || !m.helperPending.CompareAndSwap(false, true) {
+		return false
+	}
+	if !m.tunnelReady.Load() {
+		m.helperPending.Store(false)
+		return false
+	}
+	select {
+	case m.helperRefresh <- struct{}{}:
+		return true
+	default:
+		m.helperPending.Store(false)
+		return false
+	}
+}
+
+const refreshRequest byte = 'R'
+
+func startHelper(ctx context.Context, p phone, launch func(string, string, string) error, refresh <-chan struct{}, notify func(string)) (func() error, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -169,6 +205,7 @@ func startHelper(ctx context.Context, p phone, launch func(string, string, strin
 	}()
 	go func() {
 		defer close(finished)
+		defer cancel()
 		defer listener.Close()
 		defer func() {
 			if session.Err() == nil {
@@ -202,6 +239,21 @@ func startHelper(ctx context.Context, p phone, launch func(string, string, strin
 		c.SetDeadline(time.Time{})
 		stop := context.AfterFunc(session, func() { c.CloseWrite(); c.SetReadDeadline(time.Now().Add(20 * time.Second)) })
 		defer stop()
+		go func() {
+			for {
+				select {
+				case <-session.Done():
+					return
+				case <-refresh:
+					c.SetWriteDeadline(time.Now().Add(time.Second))
+					if _, err := c.Write([]byte{refreshRequest}); err != nil {
+						c.CloseWrite()
+						c.SetReadDeadline(time.Now().Add(20 * time.Second))
+						return
+					}
+				}
+			}
+		}()
 		for {
 			msgline, err := in.ReadSlice('\n')
 			if err != nil {
@@ -212,6 +264,10 @@ func startHelper(ctx context.Context, p phone, launch func(string, string, strin
 				return
 			}
 			switch string(msgline) {
+			case "repair-done\n", "repair-error\n", "repair-restored\n":
+				if session.Err() == nil {
+					notify(string(msgline[len("repair-") : len(msgline)-1]))
+				}
 			case "inactive\n":
 				notify("inactive")
 			case "recovering\n":
@@ -243,6 +299,23 @@ func startHelper(ctx context.Context, p phone, launch func(string, string, strin
 	return func() error { cancel(); listener.Close(); <-finished; return <-done }, nil
 }
 
+// The only instruction after the immutable, digest-bound request is an
+// empty refresh. EOF, invalid bytes and a full queue end the grant.
+func readHelperCommands(in *bufio.Reader, requests chan<- struct{}, cancel context.CancelFunc) {
+	defer cancel()
+	for {
+		command, err := in.ReadByte()
+		if err != nil || command != refreshRequest {
+			return
+		}
+		select {
+		case requests <- struct{}{}:
+		default:
+			return
+		}
+	}
+}
+
 func networkHelper(port, hash string) error {
 	if portNumber(port) == 0 || len(hash) != 64 || !hex32(hash[:32]) || !hex32(hash[32:]) {
 		return os.ErrInvalid
@@ -268,12 +341,13 @@ func networkHelper(port, hash string) error {
 	c.SetDeadline(time.Time{})
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
-	go func() { in.ReadByte(); cancel() }()
+	requests := make(chan struct{}, 1)
+	go readHelperCommands(in, requests, cancel)
 	p, r, err := v.resolve(networks())
 	if err == nil {
 		language = v.Lang
 		err = maintainTunnel(ctx, c, time.Second, func(recovering bool, ready func() error) error {
-			return serveNetwork(ctx, p, r, ready, func() { fmt.Fprintln(c, "inactive") }, v.Primary, recovering)
+			return serveNetwork(ctx, p, r, ready, c, requests, v.Primary, recovering)
 		})
 	}
 	if err != nil {
@@ -359,7 +433,60 @@ func tunnelProofStatus(ctx context.Context, p phone, proof proofResult, recoveri
 	return nil
 }
 
-func serveNetwork(ctx context.Context, p phone, r relay, ready func() error, inactive func(), primary, recovering bool) (result error) {
+// A primary route can disappear even when the phone and the packet tunnel
+// remain healthy. Replace only our temporary primary service in that case.
+// The caller serializes periodic and manual checks with final cleanup.
+type primaryRoute struct {
+	install func() (func() error, func() (bool, error), error)
+	remove  func() error
+	active  func() (bool, error)
+	since   time.Time
+	repairs int
+}
+
+func (p *primaryRoute) open() error {
+	var err error
+	p.remove, p.active, err = p.install()
+	return err
+}
+
+func (p *primaryRoute) close() error {
+	if p.remove == nil {
+		return nil
+	}
+	remove := p.remove
+	p.remove, p.active = nil, nil
+	return remove()
+}
+
+func (p *primaryRoute) ensure(approve func() error) (bool, error) {
+	ok, err := p.active()
+	if err != nil || ok {
+		return false, err
+	}
+	if time.Since(p.since) >= time.Minute {
+		p.since, p.repairs = time.Now(), 0
+	}
+	if p.repairs >= 3 {
+		return false, fullUnavailable
+	}
+	p.repairs++
+	if err := p.close(); err != nil {
+		return false, errors.Join(errCleanup, err)
+	}
+	if err := approve(); err != nil {
+		return false, err
+	}
+	if err := p.open(); err != nil {
+		return false, err
+	}
+	if err := approve(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func serveNetwork(ctx context.Context, p phone, r relay, ready func() error, control io.Writer, requests <-chan struct{}, primary, recovering bool) (result error) {
 	if primary && startPrimary == nil {
 		return os.ErrInvalid
 	}
@@ -403,7 +530,8 @@ func serveNetwork(ctx context.Context, p phone, r relay, ready func() error, ina
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ended := make(chan error, 1)
-	go func() { ended <- runPackets(session, device, r) }()
+	var udp packetUDP
+	go func() { ended <- udp.runPackets(session, device, r) }()
 	restore, err := setupRoutes(name, p)
 	if err != nil {
 		return err
@@ -412,43 +540,101 @@ func serveNetwork(ctx context.Context, p phone, r relay, ready func() error, ina
 		cancel()
 		cleanup(restore)
 	}()
-	var healthy func() bool
+	var route *primaryRoute
 	if primary {
 		if err := checkPhone(); err != nil {
 			return err
 		}
-		closePrimary, check, err := startPrimary(session, name, p)
-		if err != nil {
+		route = &primaryRoute{install: func() (func() error, func() (bool, error), error) {
+			return startPrimary(session, name, p)
+		}}
+		if err := route.open(); err != nil {
 			return err
 		}
 		defer func() {
 			cancel()
-			cleanup(closePrimary)
+			cleanup(route.close)
 		}()
-		healthy = check
 	}
 	if err := checkPhone(); err != nil {
 		return err
 	}
+	// Do not carry a request that raced a disconnect into a new TUN.
+	select {
+	case <-requests:
+		if _, err := fmt.Fprintln(control, "repair-error"); err != nil {
+			return err
+		}
+	default:
+	}
 	if err := ready(); err != nil {
 		return err
 	}
-	defer inactive() // Withdraw readiness before tearing down routes and DNS.
+	defer fmt.Fprintln(control, "inactive") // Withdraw readiness before tearing down routes and DNS.
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
+	verify := func(strict bool) error {
+		if err := tunnelCheck(ctx, p, networks(), recovering || strict); err != nil {
+			return err
+		}
+		if strict && !networks().contains(p) {
+			return fullUnavailable
+		}
+		return nil
+	}
 	for {
+		manual := false
 		select {
 		case <-ctx.Done():
 			return nil
 		case err := <-ended:
 			return err
+		case <-requests:
+			manual = true
 		case <-tick.C:
-			if err := checkPhone(); err != nil {
-				return err
+		}
+		if err := maintainRoutes(ctx, manual, verify, route, udp.reset, control); err != nil {
+			if manual {
+				fmt.Fprintln(control, "repair-error")
 			}
-			if healthy != nil && !healthy() {
-				return fullUnavailable
-			}
+			return err
 		}
 	}
+}
+
+func maintainRoutes(ctx context.Context, manual bool, verify func(bool) error, route *primaryRoute, resetUDP func(), control io.Writer) error {
+	if err := verify(manual); err != nil {
+		return err
+	}
+	var restored bool
+	if route != nil {
+		var err error
+		restored, err = route.ensure(func() error { return verify(true) })
+		if err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if manual {
+		// A stuck flow must not prevent future authorization checks or
+		// hold the helper open after the user disconnects.
+		done := make(chan struct{})
+		go func() { resetUDP(); close(done) }()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+			return fullUnavailable
+		case <-done:
+		}
+		_, err := fmt.Fprintln(control, "repair-done")
+		return err
+	}
+	if restored {
+		_, err := fmt.Fprintln(control, "repair-restored")
+		return err
+	}
+	return nil
 }

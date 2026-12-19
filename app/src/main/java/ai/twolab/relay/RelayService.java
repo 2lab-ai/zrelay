@@ -97,15 +97,34 @@ public final class RelayService extends Service {
     // Run on the main handler. These are hints for waiting workers, never a
     // reason to recreate the private network or reissue an access grant.
     private final ConnectivityManager.NetworkCallback changesToRoute=new ConnectivityManager.NetworkCallback(){
-        @Override public void onAvailable(Network network){routeEvent(route.available(network));}
-        @Override public void onLost(Network network){routeEvent(route.lost(network));}
+        private Network awaitingCapabilities;
+        @Override public void onAvailable(Network network){
+            awaitingCapabilities=network;
+            routeEvent(route.available(network));
+        }
+        @Override public void onLost(Network network){
+            if(network.equals(awaitingCapabilities))awaitingCapabilities=null;
+            routeEvent(route.lost(network));
+        }
         @Override public void onBlockedStatusChanged(Network network,boolean blocked){
-            routeEvent(route.blocked(network,blocked));
+            LinkGuard.DefaultRoute.Event change=route.blocked(network,blocked);
+            routeEvent(change);
+            if(change==LinkGuard.DefaultRoute.Event.UNBLOCKED)refreshDatagrams();
         }
         @Override public void onCapabilitiesChanged(Network network,NetworkCapabilities capabilities){
-            if(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))route.signal();
+            if(!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))return;
+            route.signal();
+            // Recheck once after a new default has Internet capability, not
+            // on every signal-strength update while sharing.
+            if(network.equals(awaitingCapabilities)){
+                awaitingCapabilities=null;
+                refreshDatagrams();
+            }
         }
     };
+    private void refreshDatagrams(){
+        if(!stopped.get()&&proxy!=null&&options.extended)worker.execute(proxy::refreshDatagrams);
+    }
     private void routeEvent(LinkGuard.DefaultRoute.Event change){
         switch(change){
             case LOST: event("Phone lost its default network.","휴대폰의 기본 네트워크가 끊겼어요."); break;
@@ -128,6 +147,8 @@ public final class RelayService extends Service {
                 event("Device idle mode changed.","기기 유휴 모드가 변경됐어요.");
             }else if(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(action)){
                 event("Battery Saver setting changed.","절전 모드 설정이 변경됐어요.");
+            }else if(Intent.ACTION_SCREEN_ON.equals(action)){
+                refreshDatagrams();
             }
             route.signal();
             if(gate==null)return;
@@ -531,7 +552,7 @@ public final class RelayService extends Service {
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
-                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo);
+                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,datagrams,this::echo);
                 if(options.discovery)listener.startWpad(80);
                 final LocalProxy server=listener;
                 ui.post(()->{
@@ -636,17 +657,26 @@ public final class RelayService extends Service {
             return ()->IcmpEcho.ping(n.getNetworkHandle(),address);
         });
     }
-    private LocalProxy.UdpEndpoint datagram(String host,int port)throws IOException{
-        if(!options.extended||port<1||port>65535)throw new DialFailure(Problem.ADDRESS);
-        return onDefault(SystemClock.elapsedRealtime()+10000,n->bindDatagram(n,host,port));
-    }
+    private final LocalProxy.DatagramDialer datagrams=new LocalProxy.DatagramDialer(){
+        @Override public LocalProxy.UdpEndpoint connect(String host,int port)throws IOException{
+            if(!options.extended||port<1||port>65535)throw new DialFailure(Problem.ADDRESS);
+            return onDefault(SystemClock.elapsedRealtime()+10000,n->bindDatagram(n,host,port));
+        }
+        @Override public long currentNetwork(){
+            if(stopped.get()||route.blocked())return 0;
+            try{
+                Network active=activeInternet();
+                return active==null?0:active.getNetworkHandle();
+            }catch(RuntimeException unavailable){return 0;}
+        }
+    };
     private LocalProxy.UdpEndpoint bindDatagram(Network n,String host,int port)throws IOException{
         InetAddress address=resolve(n,host)[0];
         DatagramSocket socket=new DatagramSocket(null);
         try {
             n.bindSocket(socket);
             socket.bind(new InetSocketAddress(0));
-            return new LocalProxy.UdpEndpoint(socket,new InetSocketAddress(address,port));
+            return new LocalProxy.UdpEndpoint(socket,new InetSocketAddress(address,port),n.getNetworkHandle());
         } catch (IOException|RuntimeException ex) {
             socket.close();
             throw ex;

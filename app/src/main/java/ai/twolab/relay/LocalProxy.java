@@ -16,6 +16,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -75,6 +76,9 @@ public final class LocalProxy implements Closeable {
 
     interface DatagramDialer {
         UdpEndpoint connect(String host, int port) throws IOException;
+        // Zero means no confirmed default. A gap or a policy block alone
+        // must not tear down existing associations.
+        default long currentNetwork() { return 0; }
     }
 
     // Some runtimes silently discard empty writes on a connected UDP socket.
@@ -82,10 +86,15 @@ public final class LocalProxy implements Closeable {
     static final class UdpEndpoint {
         final DatagramSocket socket;
         final InetSocketAddress peer;
+        final long network;
         UdpEndpoint(DatagramSocket socket, InetSocketAddress peer) {
+            this(socket, peer, 0);
+        }
+        UdpEndpoint(DatagramSocket socket, InetSocketAddress peer, long network) {
             if (socket.isConnected() || peer.isUnresolved()) throw new IllegalArgumentException();
             this.socket = socket;
             this.peer = peer;
+            this.network = network;
         }
     }
 
@@ -174,6 +183,7 @@ public final class LocalProxy implements Closeable {
     private final Gate gate;
     private final Dialer dialer;
     private final DatagramDialer udpDialer;
+    private final AtomicLong udpRevision = new AtomicLong();
     private final EchoResolver echo;
     private final Semaphore probes = new Semaphore(4);
     private final ServerSocket server;
@@ -379,6 +389,25 @@ public final class LocalProxy implements Closeable {
         for (Session s : sessions) if (s.ip.equals(ip)) s.close();
     }
 
+    // Android pins a datagram socket to a particular Network for life. A
+    // one-way stream of keepalives can otherwise keep an unusable flow alive
+    // indefinitely. Snapshot first so a late callback cannot close newer
+    // bindings using an older route lookup. No payload is replayed.
+    void refreshDatagrams() {
+        if (udpDialer == null || server.isClosed()) return;
+        udpRevision.incrementAndGet();
+        ArrayList<Session> bound = new ArrayList<>();
+        for (Session s : sessions) {
+            UdpEndpoint target = s.udp;
+            if (target != null && target.network != 0) bound.add(s);
+        }
+        if (bound.isEmpty()) return;
+        long current = udpDialer.currentNetwork();
+        if (current != 0) for (Session s : bound) {
+            if (s.udp.network != current) s.close();
+        }
+    }
+
     @Override public void close() {
         discovery = null;
         mac = null;
@@ -414,7 +443,7 @@ public final class LocalProxy implements Closeable {
         final int wpadPort;
         final String ip;
         volatile Socket remote;
-        volatile DatagramSocket udp;
+        volatile UdpEndpoint udp;
         volatile long deadline;
         boolean committed, replied;
         volatile boolean sent;
@@ -442,7 +471,7 @@ public final class LocalProxy implements Closeable {
             }
             quietly(client);
             quietly(remote);
-            quietly(udp);
+            if (udp != null) quietly(udp.socket);
             if (sessions.remove(this) && sessions.isEmpty()) {
                 synchronized (timer) {
                     if (alarm != null && sessions.isEmpty()) {
@@ -621,10 +650,16 @@ public final class LocalProxy implements Closeable {
         }
 
         private void relayUdp(Request req, ClientStream in, DatagramDialer dialer) throws IOException {
+            long before = udpRevision.get();
             UdpEndpoint target = dialer.connect(req.host, req.port);
-            udp = target.socket;
+            udp = target;
             // close() may have run while the network or DNS was being selected.
             if (stopping || state(false) != State.APPROVED) return;
+            // A handover may have missed this not-yet-published socket.
+            if (target.network != 0 && before != udpRevision.get()) {
+                long current = dialer.currentNetwork();
+                if (current != 0 && current != target.network) throw new DialFailure(Problem.OFFLINE);
+            }
             progress.udp();
             OutputStream back = client.getOutputStream();
             committed = true;
@@ -637,7 +672,7 @@ public final class LocalProxy implements Closeable {
                             int n = in.readDatagram(packet);
                             if (!admitPacket(n)) return;
                             try {
-                                udp.send(packet);
+                                target.socket.send(packet);
                             } catch (IOException | RuntimeException failed) {
                                 // A failed UDP send cannot have written a partial datagram.
                                 gate.refundPacket(n);
@@ -659,7 +694,7 @@ public final class LocalProxy implements Closeable {
                 DatagramPacket received = new DatagramPacket(frame, 2, MAX_DATAGRAM + 1);
                 while (!stopping) {
                     received.setLength(MAX_DATAGRAM + 1);
-                    udp.receive(received);
+                    target.socket.receive(received);
                     int n = received.getLength();
                     if (n > MAX_DATAGRAM || received.getPort() != target.peer.getPort()
                             || !target.peer.getAddress().equals(received.getAddress())) continue;

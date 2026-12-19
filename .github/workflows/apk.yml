@@ -167,11 +167,11 @@ jobs:
 
           Install `zRelay.apk`, enable **All apps**, start Wi-Fi and join from the laptop. Run the matching Connect app and approve the laptop IP on the phone. On a Mac with Homebrew, use `brew update` and `brew upgrade 2lab-ai/tap/zrelay` once the tap has updated. Verify the ZIP checksum before opening it. The Mac app uses an ad-hoc signature and is not notarized.
 
-          Mac menu bar indicators show live rates, internet reachability and local Tailscale status separately. Turn off **Check internet automatically** to stop periodic requests to Google and Cloudflare. **Open CHZZK via web proxy** keeps other apps on the tunnel. Temporary network interruptions trigger bounded retries. Check **Connection history** on Android for power restrictions.
+          Mac menu bar indicators show live rates, internet reachability and local Tailscale status separately. Turn off **Check internet automatically** to stop periodic requests to Google and Cloudflare. **Open CHZZK via web proxy** keeps other apps on the tunnel. Use **Ping a Tailscale device…** to compare the phone and peer. **Quick repair · UDP** resets UDP across apps without closing TCP. Temporary network interruptions trigger bounded retries. Check **Connection history** on Android for power restrictions.
 
           휴대폰에 `zRelay.apk`를 설치하세요. **Settings → Language → 한국어 → Save**에서 언어를 바꿀 수 있습니다. **모든 앱**을 켜고 **Wi-Fi 열기**를 누른 뒤 노트북을 연결하세요. 운영체제에 맞는 Connect를 실행하고 휴대폰에서 IP를 대조해 승인하세요. ZIP은 실행 전에 SHA-256을 확인하세요. Mac 앱은 임시 서명되어 있으며 Apple 공증을 받지 않았습니다.
 
-          Mac 메뉴 막대에서 전송률과 인터넷·Tailscale 상태를 확인하세요. **인터넷 자동 확인**을 끄면 Google과 Cloudflare에 주기적인 요청을 보내지 않습니다. **치지직 열기 · 웹 프록시**를 쓰면 다른 앱의 터널 연결을 유지합니다. 일시적인 연결 장애는 자동으로 복구를 시도합니다. Android 절전 관련 제한은 **연결 기록**을 확인하세요.
+          Mac 메뉴 막대에서 전송률과 인터넷·Tailscale 상태를 확인하세요. **인터넷 자동 확인**을 끄면 Google과 Cloudflare에 주기적인 요청을 보내지 않습니다. **치지직 열기 · 웹 프록시**를 쓰면 다른 앱의 터널 연결을 유지합니다. **Tailscale 기기 ping…**으로 휴대전화와 상대 기기 응답을 비교하세요. **빠른 복구 · UDP**는 TCP를 유지하고 모든 앱의 UDP를 초기화합니다. 일시적인 연결 장애는 자동으로 복구를 시도합니다. Android 절전 관련 제한은 **연결 기록**을 확인하세요.
 
           [Setup](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md) · [한국어 안내](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md#한국어) · [Verify downloads](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing)
           NOTES

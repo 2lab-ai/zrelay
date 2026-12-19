@@ -46,10 +46,15 @@ func (d *memoryTUN) Write(buf [][]byte, offset int) (int, error) {
 
 func packetLab(t *testing.T) (*memoryTUN, *net.TCPListener) {
 	t.Helper()
+	return packetLabWithUDP(t, &packetUDP{})
+}
+
+func packetLabWithUDP(t *testing.T, u *packetUDP) (*memoryTUN, *net.TCPListener) {
+	t.Helper()
 	phone := localTCP(t)
 	d := &memoryTUN{inbound: make(chan []byte, 16), outbound: make(chan []byte, 16), done: make(chan struct{})}
 	t.Cleanup(func() { close(d.done) })
-	startForward(t, func(ctx context.Context) error { return runPackets(ctx, d, relay{addr: phone.Addr().String()}) })
+	startForward(t, func(ctx context.Context) error { return u.runPackets(ctx, d, relay{addr: phone.Addr().String()}) })
 	return d, phone
 }
 
