@@ -375,7 +375,7 @@ func run() error {
 			if err := register(ctx, p); err != nil {
 				return nil, registrationError{err}
 			}
-			return launchTunnel(ctx, p, m.ui.helperEvent(p))
+			return m.launchTunnel(ctx, p)
 		}
 		return activate(ctx, p, system)
 	}
@@ -397,8 +397,11 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		m.ui.emit("searching", "")
 	}
 	var active connection
+	stream := newStreamWindow(m)
 	stop := func() error {
+		m.helperDone = nil
 		m.current.Store(nil)
+		stream.stop(m.ui)
 		if active.close != nil {
 			if err := active.stop(); err != nil {
 				return err
@@ -422,6 +425,16 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-m.helperDone:
+			// Signed UDP replies alone must not keep a dead helper "active".
+			// A terminal failure requires an explicit retry or a new session.
+			failed = active.phone
+			if err := stop(); err != nil {
+				return err
+			}
+			m.ui.helperEvent(failed)(false)
+		case <-stream.exited:
+			stream.stop(m.ui)
 		case line, ok := <-input:
 			if !ok {
 				if m.ui != nil {
@@ -435,6 +448,8 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			}
 			command := strings.ToLower(line)
 			switch command {
+			case "stream":
+				stream.toggle(ctx, m, active, pin)
 			case "login on", "login off", "login status":
 				if system || m.login != nil || m.manageLogin == nil {
 					fmt.Println(msg("Login commands require a manual browser session in a terminal.", "터미널에서 일반 브라우저 모드로 직접 실행해야 로그인 설정을 변경할 수 있습니다."))
@@ -480,6 +495,9 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 			}
 		case now := <-ticks:
+			if stream.close != nil && !stream.ready() {
+				stream.stop(m.ui)
+			}
 			if m.login != nil {
 				switch m.login.command() {
 				case "stop":

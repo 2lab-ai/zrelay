@@ -186,3 +186,80 @@ func TestWatchTemporaryLossAndNetworkChange(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchDeadHelperAndExplicitRetry(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	p := verifiedTestPeer()
+	p.full = true
+	input := make(chan string)
+	replies := make(chan observation)
+	done := make(chan error, 1)
+	ended := make(chan struct{})
+	events := make(chan string, 16)
+	m := &monitor{
+		links: func() linkTable { return linkTable{p.link: sampleNetwork()} },
+		ui:    func(state, detail string) { events <- state },
+	}
+	starts, stops := 0, 0
+	connect := func(context.Context, phone, bool) (func() error, error) {
+		starts++
+		if starts == 1 {
+			m.helperDone = ended
+		} else {
+			m.helperDone = make(chan struct{})
+		}
+		m.ui.helperEvent(p)(true)
+		return func() error { stops++; return nil }, nil
+	}
+	go func() { done <- m.watch(ctx, false, "", p.pin, input, replies, nil, connect) }()
+	send := func() {
+		t.Helper()
+		select {
+		case replies <- observation{p, time.Now()}:
+		case <-ctx.Done():
+			t.Fatal("discovery stalled")
+		}
+	}
+	expect := func(want string) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got != want {
+				t.Fatalf("got %s, want %s", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatal("no event", want)
+		}
+	}
+	expect("searching")
+	send()
+	expect("connecting")
+	expect("tunnel")
+	close(ended)
+	expect("disconnected")
+	expect("error")
+	send()
+	send()
+	if m.current.Load() != nil {
+		t.Fatal("UDP extended a dead helper")
+	}
+	select {
+	case input <- "r":
+	case <-ctx.Done():
+		t.Fatal("could not explicitly retry")
+	}
+	expect("searching")
+	send()
+	expect("connecting")
+	expect("tunnel")
+	close(input)
+	select {
+	case err := <-done:
+		if err != nil || starts != 2 || stops != 2 {
+			t.Fatal("unexpected helper lifetime", err, starts, stops)
+		}
+	case <-ctx.Done():
+		t.Fatal("watcher did not exit")
+	}
+}
