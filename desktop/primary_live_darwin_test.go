@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -119,7 +120,7 @@ func TestMacPrimaryLive(t *testing.T) {
 	defer macRunTool(macRoute, "-n", "delete", "-inet", "-host", probe, "-interface", name)
 	check(probe, name, "")
 	t.Log("runner routes protected, test destination isolated")
-	stop, err := macStartPrimary(name, old.device, old.ip)
+	stop, err := macStartPrimary(context.Background(), name, old.device, old.ip)
 	defer func() {
 		if stop != nil {
 			if e := stop(); e != nil {
@@ -151,8 +152,9 @@ func TestMacPrimaryLive(t *testing.T) {
 	}
 }
 
-// Only one TCP request to the documentation target is accepted by this
-// simulator. It never opens an outgoing socket.
+// Accept only the synthetic destination. The optional external check maps
+// its second connection to the fixed public Tailscale key endpoint. TLS
+// stays between the unprivileged test client and Tailscale.
 func liveSystemDial(t *testing.T, device tun.Device, name, probe string) {
 	t.Helper()
 	phone := localTCP(t)
@@ -190,6 +192,33 @@ func liveSystemDial(t *testing.T, device tun.Device, name, probe string) {
 		t.Fatal("test peer did not finish")
 	}
 	t.Log("Connect relayed the TCP exchange to the phone simulator")
+	if os.Getenv("ZRELAY_TEST_CONTROL_KEY") == "1" {
+		phone.SetDeadline(time.Now().Add(4 * time.Second))
+		secure, err := phone.AcceptTCP()
+		if err != nil {
+			t.Fatal("no second CONNECT for public key check")
+		}
+		defer secure.Close()
+		deadline := time.Now().Add(10 * time.Second)
+		secure.SetDeadline(deadline)
+		expected := "CONNECT " + dest + " HTTP/1.1\r\nHost: " + dest + "\r\n\r\n"
+		buf := make([]byte, len(expected))
+		if _, err := io.ReadFull(secure, buf); err != nil || string(buf) != expected {
+			t.Fatal("unexpected key request destination")
+		}
+		remote, err := net.DialTimeout("tcp4", "controlplane.tailscale.com:443", 5*time.Second)
+		if err != nil {
+			t.Fatal("phone simulator could not reach controlplane.tailscale.com")
+		}
+		defer remote.Close()
+		remote.SetDeadline(deadline)
+		if _, err = io.WriteString(secure, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		if err := bridgeTCP(secure, remote.(*net.TCPConn), bufio.NewReader(remote)); err != nil {
+			t.Log("control connection ended", err)
+		}
+	}
 }
 
 func liveBoundPacket(t *testing.T, device tun.Device, probe string) {

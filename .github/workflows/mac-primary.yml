@@ -26,4 +26,4 @@ jobs:
           go test -c -o "$RUNNER_TEMP/primary.test" .
           cd ../tests/mac-primary
           go build -mod=readonly -o "$RUNNER_TEMP/tsdial-check" .
-          "$RUNNER_TEMP/tsdial-check" "$RUNNER_TEMP/primary.test"
+          ZRELAY_TEST_CONTROL_KEY=1 "$RUNNER_TEMP/tsdial-check" "$RUNNER_TEMP/primary.test"

@@ -1,15 +1,17 @@
 // This unprivileged CI driver uses the Tailscale dialer without a daemon,
-// state file, credentials or any external connection. Only the route fixture
-// runs elevated. Test traffic terminates on a phone simulator on loopback.
+// state file or credentials. Only the route fixture
+// runs elevated. The optional public key check uses normal TLS verification.
 package main
 
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -27,6 +29,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func verify() error {
 	if os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || len(os.Args) != 2 {
 		return errors.New("requires a disposable hosted runner and test binary")
@@ -56,7 +59,12 @@ func verify() error {
 		}
 		return false
 	}
-	cmd := exec.Command("/usr/bin/sudo", "-n", "/usr/bin/env", "ZRELAY_TEST_PRIMARY=1", "ZRELAY_TEST_SYSTEMDIAL=1", os.Args[1], "-test.v", "-test.timeout=45s", "-test.run=^TestMacPrimaryLive$")
+	keyCheck := os.Getenv("ZRELAY_TEST_CONTROL_KEY") == "1"
+	args := []string{"-n", "/usr/bin/env", "ZRELAY_TEST_PRIMARY=1", "ZRELAY_TEST_SYSTEMDIAL=1"}
+	if keyCheck {
+		args = append(args, "ZRELAY_TEST_CONTROL_KEY=1")
+	}
+	cmd := exec.Command("/usr/bin/sudo", append(args, os.Args[1], "-test.v", "-test.timeout=45s", "-test.run=^TestMacPrimaryLive$")...)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -78,6 +86,9 @@ func verify() error {
 			} else {
 				fmt.Println("running Tailscale monitor selected the new utun")
 				dialErr = exchange(d)
+				if dialErr == nil && keyCheck {
+					dialErr = checkControlKey(d)
+				}
 			}
 		}
 	}
@@ -112,5 +123,38 @@ func exchange(d *tsdial.Dialer) error {
 		return errors.New("no test response")
 	}
 	fmt.Println("PASS SystemDial TCP/443 through utun and Connect packet loop, both directions")
+	return nil
+}
+
+// Route the TLS stream through the test-only address. The phone simulator
+// maps this one destination to the official control server over IPv4.
+func checkControlKey(d *tsdial.Dialer) error {
+	client := http.Client{
+		Timeout:       10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			if address != "controlplane.tailscale.com:443" {
+				return nil, errors.New("unexpected public endpoint")
+			}
+			c, err := d.SystemDial(ctx, "tcp4", "203.0.113.7:443")
+			if err == nil {
+				if host, _, _ := net.SplitHostPort(c.LocalAddr().String()); host != "198.18.0.1" {
+					c.Close()
+					return nil, errors.New("public key request missed utun")
+				}
+			}
+			return c, err
+		}},
+	}
+	res, err := client.Get("https://controlplane.tailscale.com/key?v=148")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	var response struct{ PublicKey string }
+	if res.StatusCode != 200 || res.TLS == nil || len(res.TLS.VerifiedChains) == 0 || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&response) != nil || response.PublicKey == "" {
+		return fmt.Errorf("control key validation failed (HTTP %d)", res.StatusCode)
+	}
+	fmt.Println("PASS SystemDial through Connect to controlplane.tailscale.com/key?v=148: TLS verified, HTTP 200, public key present")
 	return nil
 }

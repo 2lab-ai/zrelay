@@ -48,7 +48,7 @@ var adminNeeded = osError{"Administrator access is required for All apps.", "모
 // Only the interactive Mac client registers this option. The phone cannot
 // select it. Include it in the request digest verified by the helper.
 var macPrimaryRequested bool
-var startPrimary func(string, phone) (restore func() error, healthy func() bool, err error)
+var startPrimary func(context.Context, string, phone) (restore func() error, healthy func() bool, err error)
 
 // The UI remains unprivileged. The helper gets a single immutable request,
 // bound to the digest supplied at launch. No shell, paths or route instructions
@@ -99,7 +99,11 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 	if err != nil {
 		return nil, err
 	}
-	request, err := json.Marshal(networkRequest{net.JoinHostPort(p.host, strconv.Itoa(p.port)), p.link.address, p.session, p.pin, token, language, p.link.index, macPrimaryRequested})
+	request, err := json.Marshal(networkRequest{
+		Phone: net.JoinHostPort(p.host, strconv.Itoa(p.port)), Local: p.link.address,
+		Session: p.session, Pin: p.pin, Nonce: token, Lang: language,
+		Index: p.link.index, Primary: macPrimaryRequested,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -269,11 +273,17 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 	}()
 	var healthy func() bool
 	if primary {
-		closePrimary, check, err := startPrimary(name, p)
+		if !valid() {
+			return fullUnavailable
+		}
+		closePrimary, check, err := startPrimary(session, name, p)
 		if err != nil {
 			return err
 		}
-		defer func() { result = errors.Join(result, closePrimary()) }()
+		defer func() {
+			cancel()
+			result = errors.Join(result, closePrimary())
+		}()
 		healthy = check
 	}
 	if !valid() {

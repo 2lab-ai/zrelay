@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"net"
@@ -23,17 +24,16 @@ var macRestoreError = osError{
 
 func init() {
 	flag.BoolVar(&macPrimaryRequested, "mac-primary", false, msg("All apps: make this tunnel the temporary IPv4 default for interface-bound applications", "모든 앱에서 이 터널을 임시 IPv4 기본 경로로 사용합니다"))
-	startPrimary = func(name string, p phone) (func() error, func() bool, error) {
+	startPrimary = func(ctx context.Context, name string, p phone) (func() error, func() bool, error) {
 		wifi, err := net.InterfaceByIndex(p.link.index)
 		if err != nil {
 			return nil, nil, macConflict
 		}
-		closeRoute, err := macStartPrimary(name, wifi.Name, p.host)
+		closeRoute, err := macStartPrimary(ctx, name, wifi.Name, p.host)
 		if err != nil {
 			return nil, nil, err
 		}
-		dns, err := macRunTool(macSC, "--dns")
-		if err != nil || !macDNSActive(dns) {
+		if !macWaitDNS(ctx) || !primaryIsActive(macRunTool, name, wifi.Name, p.host) {
 			return nil, nil, errors.Join(macDNSError, closeRoute())
 		}
 		return closeRoute, func() bool {
@@ -87,13 +87,13 @@ func primaryIsActive(run macRun, name, wifi, host string) bool {
 	return err == nil && g == (macGateway{name, macPeer}) && macLinked(run, host, wifi)
 }
 
-func macStartPrimary(name, wifi, host string) (func() error, error) {
-	return macInstallPrimary(name, wifi, host, macRunTool, macTemporaryValue, 3*time.Second)
+func macStartPrimary(ctx context.Context, name, wifi, host string) (func() error, error) {
+	return macInstallPrimary(ctx, name, wifi, host, macRunTool, macTemporaryValue, 3*time.Second)
 }
 
 type macPublish func(key, fields string) (func() error, error)
 
-func macInstallPrimary(name, wifi, host string, run macRun, publish macPublish, wait time.Duration) (func() error, error) {
+func macInstallPrimary(ctx context.Context, name, wifi, host string, run macRun, publish macPublish, wait time.Duration) (func() error, error) {
 	if !macUTUN.MatchString(name) || !strings.HasPrefix(wifi, "en") {
 		return nil, macConflict
 	}
@@ -113,6 +113,9 @@ func macInstallPrimary(name, wifi, host string, run macRun, publish macPublish, 
 	// Let configd rank and restore the physical service. The peer provides
 	// a real gateway, which a bare interface route would not supply.
 	key := "State:/Network/Service/ai.twolab.zrelay." + name + "." + id + "/IPv4"
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	closeValue, err := publish(key, "d.add InterfaceName "+name+"\nd.add Addresses * "+macV4+
 		"\nd.add DestAddresses * "+macPeer+"\nd.add Router "+macPeer+"\nd.add OverridePrimary # 1\n")
 	if err != nil {
@@ -124,7 +127,7 @@ func macInstallPrimary(name, wifi, host string, run macRun, publish macPublish, 
 		end := time.Now().Add(wait)
 		for {
 			now, readErr := macGatewayTable(run)
-			if readErr == nil && now.name != name && now.name != "" {
+			if readErr == nil && now.name != name && (now.name != "" || !macLinked(run, host, wifi)) {
 				return e
 			}
 			if time.Now().After(end) {
@@ -135,12 +138,16 @@ func macInstallPrimary(name, wifi, host string, run macRun, publish macPublish, 
 	})
 	end := time.Now().Add(wait)
 	for {
-		if primaryIsActive(run, name, wifi, host) {
+		if ctx.Err() == nil && primaryIsActive(run, name, wifi, host) {
 			return stop, nil
 		}
 		if time.Now().After(end) {
-			return nil, errors.Join(macPrimaryError, stop())
+			return nil, errors.Join(macPrimaryError, ctx.Err(), stop())
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err(), stop())
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }

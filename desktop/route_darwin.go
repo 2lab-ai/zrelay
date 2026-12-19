@@ -237,23 +237,40 @@ func macTemporaryDNS(name string) (func() error, error) {
 	if !macUTUN.MatchString(name) {
 		return nil, macConflict
 	}
-	key := "State:/Network/Service/ai.twolab.zrelay." + name + "/DNS"
+	id, err := challengeNonce()
+	if err != nil {
+		return nil, err
+	}
+	key := "State:/Network/Service/ai.twolab.zrelay." + name + "." + id + "/DNS"
 	stop, err := macTemporaryValue(key, "d.add ServerAddresses * 1.1.1.1 1.0.0.1\n"+
 		"d.add SupplementalMatchDomains * \"\"\nd.add SupplementalMatchOrders * # 1\n")
 	if err != nil {
 		return nil, errors.Join(macDNSError, err)
 	}
-	// The dynamic store is asynchronous. A stored dictionary by itself does
-	// not prove that the effective default resolver changed.
-	for i := 0; err == nil && i < 20; i++ {
-		var out string
-		out, err = macRunTool(macSC, "--dns")
-		if err == nil && macDNSActive(out) {
-			return stop, nil
+	if macWaitDNS(context.Background()) {
+		return stop, nil
+	}
+	return nil, errors.Join(macDNSError, stop())
+}
+
+// The dynamic store is asynchronous. A stored dictionary by itself does
+// not prove that the effective default resolver changed.
+func macWaitDNS(ctx context.Context) bool {
+	end := time.Now().Add(2 * time.Second)
+	for ctx.Err() == nil {
+		out, err := macRunTool(macSC, "--dns")
+		if err != nil {
+			return false
+		}
+		if macDNSActive(out) {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return nil, errors.Join(macDNSError, err, stop())
+	return false
 }
 
 func macDNSActive(out string) bool {
