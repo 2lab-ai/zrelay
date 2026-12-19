@@ -81,12 +81,17 @@ final class RelaySettings {
         SharedPreferences p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
         // Do not open the keystore or expose the saved password on the UI thread.
         RelaySettings d = DEFAULT;
+        int sessions = p.getInt("maxSessions", d.maxSessions);
+        // Unversioned profiles saved 128 even when the field was never edited.
+        // They cannot distinguish that default from an explicit choice of 128.
+        if (sessions == 128 && p.getInt("capacityVersion", 0) == 0)
+            sessions = LocalProxy.DEFAULT_SESSIONS;
         return new RelaySettings(p.getInt("port", d.port),
                 p.getInt("idle", d.idleMinutes), p.getInt("stop", d.stopMinutes),
                 p.getInt("budget", d.budgetMB), p.getBoolean("discovery", d.discovery), p.getBoolean("page", d.openPage),
                 p.getBoolean("http", d.http), p.getBoolean("https", d.https), p.getBoolean("korean", false),
                 p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "",
-                p.getInt("maxSessions", d.maxSessions), p.getBoolean("splice", d.splice),
+                sessions, p.getBoolean("splice", d.splice),
                 p.getBoolean("extended", d.extended));
     }
 
@@ -203,7 +208,8 @@ final class RelaySettings {
 
     void save(Context context) throws GeneralSecurityException, IOException {
         SharedPreferences.Editor edit = editSettings(context)
-                .putInt("port", port).putInt("maxSessions", maxSessions).putBoolean("splice", splice)
+                .putInt("port", port).putInt("maxSessions", maxSessions).putInt("capacityVersion", 1)
+                .putBoolean("splice", splice)
                 .putBoolean("extended", extended)
                 .putInt("idle", idleMinutes).putInt("stop", stopMinutes)
                 .putInt("budget", budgetMB)

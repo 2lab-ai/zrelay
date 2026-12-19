@@ -1,6 +1,6 @@
 # Measuring relay performance
 
-Use the phone's built-in comparison to choose a relay mode. Use a laptop download to measure how long a file takes over Wi-Fi and the phone's internet connection. The two tests measure different parts of the trip.
+Use the phone’s built-in comparison to choose a relay mode for direct web proxy transfers. Use a laptop download to measure how long a file takes over Wi-Fi and the phone's internet connection. The two tests measure different parts of the trip.
 
 ## Check your phone
 
@@ -18,25 +18,31 @@ Keep **Keep sharing when locked** unchanged during a comparison. This option ret
 
 ## Connection setup
 
-If the preferred TCP connection stalls and the next vetted address belongs to the other IP family, [the connector](../app/src/main/java/ai/twolab/relay/Upstream.java) can try that address after 225 ms. It uses the same Android network and the original deadline. Only the winning socket carries application data. Up to four workers handle alternate attempts. The [stall test](../tests/UpstreamTest.java) isolates address selection from DNS, TLS and the mobile network.
+For a direct request by hostname, if the preferred TCP connection stalls and the next vetted address belongs to the other IP family, [the connector](../app/src/main/java/ai/twolab/relay/Upstream.java) can try that address after 225 ms. It uses the same Android network and the original deadline. Only the winning socket carries application data. Up to four workers handle alternate attempts. The [stall test](../tests/UpstreamTest.java) isolates address selection from DNS, TLS and the mobile network.
 
 ## Data path
 
-[LocalProxy](../app/src/main/java/ai/twolab/relay/LocalProxy.java) drains any buffered data and forwards at least 32 KiB per direction through Java. For eligible streams, the [Android adapter](../app/src/main/java/ai/twolab/relay/KernelRelay.java) then duplicates the socket descriptors. The [ARM64 loop](../app/src/main/cpp/pump_arm64.S) or [C loop](../app/src/main/cpp/pump.c) calls `splice` to move up to 64 KiB per batch through a private kernel pipe. This avoids bringing those payload bytes into Java arrays. The kernel and drivers may still copy data internally.
+In multiplexed **All apps** mode, [Connect](../desktop/mux.go) shares up to four TCP connections over Wi-Fi. On the phone, [MuxServer](../app/src/main/java/ai/twolab/relay/MuxServer.java) uses one selector and worker per shared connection to process many TCP and UDP streams. Each stream still needs a destination socket. Multiplexed streams use framed I/O and never use `splice`.
+
+For direct transfers, [LocalProxy](../app/src/main/java/ai/twolab/relay/LocalProxy.java) drains any buffered data and forwards at least 32 KiB per direction through Java. For eligible streams, the [Android adapter](../app/src/main/java/ai/twolab/relay/KernelRelay.java) then duplicates the socket descriptors. The [ARM64 loop](../app/src/main/cpp/pump_arm64.S) or [C loop](../app/src/main/cpp/pump.c) calls `splice` to move up to 64 KiB per batch through a private kernel pipe. This avoids bringing those payload bytes into Java arrays. The kernel and drivers may still copy data internally.
 
 Both directions of a CONNECT tunnel and unbounded HTTP responses qualify. Fixed-length request bodies stay in Java so the proxy can enforce the declared length. Each active pipe uses four extra descriptors. Up to 32 directions can use pipes at once. If no pipe is available, normal copying continues. Recoverable write failures drain outstanding bytes before returning to Java. Irrecoverable errors close the connection.
 
 ## Capacity and memory
 
-The default limit is 128 simultaneous forwards across approved devices, adjustable from 16 to 192. One browser can open many connections. Eight extra workers leave room for setup and status requests. When the slots are full a forward receives HTTP 503 if a worker is free. If all workers are busy, the proxy closes the incoming socket.
+Approved devices share a budget of 16–32,768 simultaneous forwards (default 32,768). At session start, if the phone can read its process file limit and open descriptor count, it reduces the advertised capacity as needed to leave room for control traffic, listeners, shared connections and kernel pipes. Memory, network and destination limits can reduce actual capacity further.
 
-Each direction starts with an 8 KiB buffer. Up to 64 directions can hold 64 KiB buffers, a total of 4 MiB for those large buffers. Socket buffers, thread stacks and other allocations are additional. Idle TCP connections time out after 180 seconds. Device approvals have their own timer. The [capacity test](../tests/LocalProxyTest.java) checks 16 and 128 simultaneous tunnels, overload handling, bidirectional traffic, revocation and recovery.
+Direct forwards share that budget and have a separate ceiling of 192. The upload and client worker pools allow eight workers beyond the direct limit. Multiplexing adds up to 16 carrier workers across the phone, with at most four carriers per approved laptop IP. The process may advertise fewer when file descriptors are constrained. A busy proxy can return HTTP 503 for a direct request or BUSY for a new stream. If all client workers are occupied, the proxy closes the incoming socket.
 
-The phone reuses its request buffer for outbound UDP frames. Only larger frames grow that buffer. The receive side reserves a full datagram plus an extra byte to detect oversized replies. On the laptop, the all-apps tunnel copies incoming packets into stack-owned storage once and reuses the outgoing TUN buffer. UDP replies fitting in the handshake reader borrow its storage until the write completes.
+On the direct path each direction starts with an 8 KiB buffer. Up to 64 directions can hold 64 KiB buffers, a total of 4 MiB for those large buffers. Socket buffers, thread stacks and other allocations are additional. Idle TCP connections time out after 180 seconds. Device approvals have their own timer. The [capacity test](../tests/LocalProxyTest.java) checks 16 and 128 simultaneous tunnels, overload handling, bidirectional traffic, revocation and recovery.
+
+Run `bash scripts/test-transport.sh` for the Go and Java loopback checks. On an isolated host with at least 65,536 open files per process, run `ZRELAY_MUX_SCALE=1 bash scripts/test-transport.sh` for the [multiplexing test](../desktop/mux_interop_test.go). It holds 30,000 TCP sockets open at the destinations before exchanging distinct data on each stream. It also checks byte counts, revocation and a fresh approval. This tests host capacity. It does not establish how many connections an Android device or mobile network can sustain.
+
+For direct UDP, the phone reuses its request buffer for outbound frames. Only larger frames grow that buffer. The receive side reserves a full datagram plus an extra byte to detect oversized replies. On the laptop, the all-apps tunnel copies incoming packets into stack-owned storage once and reuses the outgoing TUN buffer. UDP replies fitting in the handshake reader borrow its storage until the write completes.
 
 ## Background work
 
-- An empty proxy has no scheduled socket sweep. Active connections share one alarm for the nearest deadline. When a byte limit is set, active sessions still check for exhaustion at least once a second.
+- An empty proxy has no scheduled socket sweep. Direct connections and shared Wi-Fi connections use one alarm for the nearest deadline. Each multiplexing worker also checks its own stream deadlines. When a byte limit is set, active sessions still check for exhaustion at least once a second.
 - With no idle or stop timer set, the service checks a healthy link every four seconds. Faults and Wi-Fi change notifications bring checks forward. The local page pauses status requests in hidden tabs and refreshes when visible.
 - The All apps helper requests a signed session and approval check together. The signature covers the challenge, phone identity, session, mode and the laptop address observed by the phone. A signed identity-only reply still requires a separate approval request. A denial or invalid signature stops the check. Health checks never renew an idle grant.
 

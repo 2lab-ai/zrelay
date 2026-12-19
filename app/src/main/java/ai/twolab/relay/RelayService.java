@@ -17,6 +17,8 @@ import android.os.*;
 import java.io.*;
 import java.net.*;
 import java.util.*;
+import java.nio.channels.DatagramChannel;
+import java.nio.channels.SocketChannel;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -498,7 +500,8 @@ public final class RelayService extends Service {
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
-                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo);
+                        options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo,
+                        options.allApps() ? muxConnector : null);
                 if(options.discovery)listener.startWpad(80);
                 final LocalProxy server=listener;
                 ui.post(()->{
@@ -572,6 +575,51 @@ public final class RelayService extends Service {
         return retries==0?label:label+tr("  ·  Fallbacks ","  ·  일반 중계 전환 ")+retries;
     }
     String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
+    // A binary OPEN contains one numeric address. Validate it against the
+    // selected network's NAT64 prefix and bind on that very same network.
+    private Network muxNetwork(InetAddress address) throws IOException {
+        if (stopped.get() || !options.allApps()) throw new DialFailure(Problem.OFFLINE);
+        Network n = cm.getActiveNetwork();
+        NetworkCapabilities cap = n == null ? null : cm.getNetworkCapabilities(n);
+        if (cap == null || !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+            throw new DialFailure(Problem.OFFLINE);
+        LinkProperties link = cm.getLinkProperties(n);
+        if (link == null) throw new DialFailure(Problem.OFFLINE);
+        IpPrefix prefix = link.getNat64Prefix();
+        if (Upstream.candidates(new InetAddress[]{address}, prefix == null ? null : prefix.getAddress().getAddress(),
+                prefix == null ? 0 : prefix.getPrefixLength()).length != 1)
+            throw new DialFailure(Problem.ADDRESS);
+        return n;
+    }
+    private final MuxServer.Connector muxConnector = new MuxServer.Connector() {
+        @Override public SocketChannel tcp(InetAddress address, int port) throws IOException {
+            Network n = muxNetwork(address);
+            SocketChannel c = SocketChannel.open();
+            try {
+                n.bindSocket(c.socket());
+                c.configureBlocking(false);
+                c.connect(new InetSocketAddress(address, port));
+                return c;
+            } catch (IOException | RuntimeException e) {
+                c.close();
+                throw e;
+            }
+        }
+        @Override public DatagramChannel udp(InetAddress address, int port) throws IOException {
+            Network n = muxNetwork(address);
+            DatagramChannel c = DatagramChannel.open();
+            try {
+                n.bindSocket(c.socket());
+                c.configureBlocking(false);
+                c.bind(new InetSocketAddress(0));
+                return c;
+            } catch (IOException | RuntimeException e) {
+                c.close();
+                throw e;
+            }
+        }
+    };
+
     private Socket dial(String host,int port) throws IOException{
         if(stopped.get()||port<1||port>65535
                 ||(!options.extended && !(port==80&&options.http) && !(port==443&&options.https)))

@@ -76,7 +76,16 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}, {Destination: header.IPv6EmptySubnet, NIC: 1}})
 	flows := newFlowPool()
-	tf := tcp.NewForwarder(s, 0, maxRelayFlows, func(req *tcp.ForwarderRequest) {
+	var mux *muxClient
+	maxOpening := maxRelayFlows
+	if r.muxCapacity != 0 {
+		mux = newMuxClient(ctx, r, r.muxCapacity)
+		defer mux.Close()
+		flows.limit = r.muxCapacity
+		flows.multiplex = true
+		maxOpening = muxMaxOpening
+	}
+	openTCP := func(req *tcp.ForwarderRequest) {
 		dest, ok := flowTarget(req.ID())
 		if !ok {
 			req.Complete(true)
@@ -95,7 +104,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		// Reject the SYN if the phone denies the connection. Do not report
 		// a connected TCP socket to an app until the origin has accepted it.
 		completed := false
-		err := r.tunnel(ctx, "CONNECT", dest, func(remote *net.TCPConn, in *bufio.Reader, h http.Header) error {
+		err := r.packetTunnel(ctx, mux, "CONNECT", dest, func(remote tcpStream, in *bufio.Reader, h http.Header) error {
 			slot.connected(h)
 			var wq waiter.Queue
 			conn, err := req.CreateEndpoint(&wq)
@@ -112,7 +121,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		if !completed {
 			req.Complete(err != errRelayBusy)
 		}
-	})
+	}
 	uf := udp.NewForwarder(s, func(req *udp.ForwarderRequest) {
 		dest, ok := flowTarget(req.ID())
 		if !ok {
@@ -138,7 +147,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		}
 		go func() {
 			closeLocal := closeOnCancel(slot.ctx, local)
-			err := r.tunnel(slot.ctx, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, h http.Header) error {
+			err := r.packetTunnel(slot.ctx, mux, "ZUDP", dest, func(remote tcpStream, in *bufio.Reader, h http.Header) error {
 				slot.connected(h)
 				return bridgeUDP(local, remote, in, idle)
 			})
@@ -146,7 +155,20 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 			slot.release(err)
 		}()
 	})
-	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tf.HandlePacket)
+	// A half-open laptop handshake occupies gVisor even after the phone
+	// replies. Isolate TCP DNS here as well as in the shared OPEN budget.
+	handleTCP := tcp.NewForwarder(s, 0, maxOpening, openTCP).HandlePacket
+	if mux != nil {
+		normal := handleTCP
+		dns := tcp.NewForwarder(s, 0, muxMaxOpening/32, openTCP)
+		handleTCP = func(id stack.TransportEndpointID, pkt *stack.PacketBuffer) bool {
+			if id.LocalPort == 53 {
+				return dns.HandlePacket(id, pkt)
+			}
+			return normal(id, pkt)
+		}
+	}
+	s.SetTransportProtocolHandler(tcp.ProtocolNumber, handleTCP)
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, uf.HandlePacket)
 	var writing sync.Mutex
 	var batch [1][]byte
@@ -239,6 +261,21 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 	}
 }
 
+// Only a legacy phone without an advertisement uses direct tunnels.
+func (r relay) packetTunnel(ctx context.Context, mux *muxClient, method, dest string, use func(tcpStream, *bufio.Reader, http.Header) error) error {
+	if mux == nil {
+		return r.tunnel(ctx, method, dest, func(c *net.TCPConn, in *bufio.Reader, h http.Header) error {
+			return use(c, in, h)
+		})
+	}
+	stream, err := mux.open(ctx, dest, method == "ZUDP")
+	if err != nil {
+		return err
+	}
+	defer closeOnCancel(ctx, stream)()
+	return use(stream, nil, nil)
+}
+
 func flowTarget(id stack.TransportEndpointID) (string, bool) {
 	addr, ok := netip.AddrFromSlice(id.LocalAddress.AsSlice())
 	if !ok || !addr.IsGlobalUnicast() || addr.IsPrivate() || id.LocalPort == 0 {
@@ -275,6 +312,7 @@ func releaseUDPFrame(frame *bytes.Buffer) {
 // One connected datagram endpoint per 5-tuple. Maintain exact message
 // boundaries in both directions, including zero-length datagrams.
 func bridgeUDP(local udpFlow, remote net.Conn, in *bufio.Reader, idle time.Duration) error {
+	stream, multiplex := remote.(*muxStream)
 	refresh := func() {
 		now := time.Now()
 		if local.activity != nil {
@@ -310,17 +348,34 @@ func bridgeUDP(local udpFlow, remote net.Conn, in *bufio.Reader, idle time.Durat
 				continue
 			}
 			refresh()
-			binary.BigEndian.PutUint16(frame.Bytes(), uint16(result.Total))
-			if _, err := remote.Write(frame.Bytes()); err != nil {
+			payload := frame.Bytes()
+			if multiplex {
+				payload = payload[2:]
+			} else {
+				binary.BigEndian.PutUint16(payload, uint16(result.Total))
+			}
+			if _, err := remote.Write(payload); err != nil {
 				return
 			}
 		}
 	}()
-	return readUDPFrames(in, func(payload []byte) error {
+	deliver := func(payload []byte) error {
 		refresh()
 		_, err := local.Write(payload)
 		return err
-	})
+	}
+	if multiplex {
+		for {
+			payload, err := stream.readPacket(maxDatagram)
+			if err != nil {
+				return err
+			}
+			if err := deliver(payload); err != nil {
+				return err
+			}
+		}
+	}
+	return readUDPFrames(in, deliver)
 }
 
 // readUDPFrames borrows the reader's storage for ordinary datagrams. The

@@ -27,19 +27,31 @@ func useAllApps(p phone, system, unattended bool) bool {
 }
 
 func laptopApproved(ctx context.Context, p phone) bool {
+	_, approved := relayStatus(ctx, p)
+	return approved
+}
+
+func relayStatus(ctx context.Context, p phone) (int, bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"status", nil)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	client := http.Client{Timeout: 1800 * time.Millisecond, Transport: localTransport(net.ParseIP(p.link.address)),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32))
-	return err == nil && resp.StatusCode == 200 && string(body) == "approved"
+	if err != nil || resp.StatusCode != http.StatusOK || string(body) != "approved" || ctx.Err() != nil {
+		return 0, false
+	}
+	if !p.full {
+		return 0, true
+	}
+	capacity, err := muxAdvertisement(resp.Header)
+	return capacity, err == nil
 }
 
 // Deployed phones that ignore the optional check header return a signed
@@ -247,6 +259,13 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 	if !valid() {
 		return fullUnavailable
 	}
+	// Select a transport only after the helper verified the signed peer,
+	// the local interface and approval. This request never registers a device.
+	capacity, approved := relayStatus(ctx, p)
+	if !approved {
+		return fullUnavailable
+	}
+	r.muxCapacity = capacity
 	name, err := deviceName()
 	if err != nil {
 		return err

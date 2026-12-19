@@ -1,6 +1,7 @@
 package main
 
 import (
+	"container/list"
 	"context"
 	"net/http"
 	"strconv"
@@ -21,25 +22,57 @@ const (
 	dnsFlow
 )
 
+// Apply the same priorities to in-flight opens and established sockets.
+// DNS consumes its own reserve first. Bursts of UDP or DNS leave TCP space.
+type flowCounts struct{ used, dns int }
+
+func (a flowCounts) permits(kind flowKind, limit int) bool {
+	reserve := max(1, limit/32)
+	keep := max(0, reserve-a.dns)
+	switch kind {
+	case regularUDP:
+		keep += reserve
+	case dnsFlow:
+		if a.dns < reserve {
+			keep = 0
+		} else {
+			keep = reserve
+		}
+	}
+	return a.used < limit-keep
+}
+
+func (a *flowCounts) change(dns bool, delta int) {
+	a.used += delta
+	if dns {
+		a.dns += delta
+	}
+}
+
 // One budget per All apps session. The phone shares its own limit with other
 // clients, so its admission decision still takes precedence.
 type flowPool struct {
 	mu        sync.Mutex
 	limit     int
-	used, dns int
+	active    flowCounts
 	busyUntil time.Time
-	udp       map[*flowSlot]time.Time
+	udp       list.List // ordinary UDP mappings, least recently used first
+	multiplex bool
+	pending   flowCounts
 }
 
 type flowSlot struct {
-	pool   *flowPool
-	dns    bool
-	ctx    context.Context
-	cancel context.CancelFunc // only ordinary UDP mappings can be reclaimed
+	pool    *flowPool
+	dns     bool
+	opening bool
+	last    time.Time
+	element *list.Element
+	ctx     context.Context
+	cancel  context.CancelFunc // only ordinary UDP mappings can be reclaimed
 }
 
 func newFlowPool() *flowPool {
-	return &flowPool{limit: defaultRelayFlows, udp: make(map[*flowSlot]time.Time)}
+	return &flowPool{limit: defaultRelayFlows}
 }
 
 // Never wait for a socket or a worker in the TUN reader. Under pressure,
@@ -48,35 +81,18 @@ func newFlowPool() *flowPool {
 func (p *flowPool) acquire(ctx context.Context, kind flowKind, now time.Time) *flowSlot {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if ctx.Err() != nil || now.Before(p.busyUntil) {
+	if ctx.Err() != nil || now.Before(p.busyUntil) || (p.multiplex && !p.pending.permits(kind, muxMaxOpening)) {
 		return nil
 	}
-	reserve := max(1, p.limit/32)
-	// Count outstanding lookups against their reserve. Excess DNS traffic
-	// competes for ordinary slots so a DNS burst cannot shut out TCP.
-	keep := max(0, reserve-p.dns)
-	free := p.limit - p.used
-	if free <= keep+reserve {
+	if !p.active.permits(regularUDP, p.limit) {
 		p.reclaim(now)
 	}
-	switch kind {
-	case regularUDP:
-		keep += reserve
-	case dnsFlow:
-		if p.dns < reserve {
-			keep = 0
-		} else {
-			keep = reserve
-		}
-	}
-	if free <= keep {
+	if !p.active.permits(kind, p.limit) {
 		return nil
 	}
-	p.used++
-	f := &flowSlot{pool: p, ctx: ctx, dns: kind == dnsFlow}
-	if f.dns {
-		p.dns++
-	}
+	f := &flowSlot{pool: p, ctx: ctx, opening: true, dns: kind == dnsFlow}
+	p.active.change(f.dns, 1)
+	p.pending.change(f.dns, 1)
 	if kind == regularUDP {
 		f.ctx, f.cancel = context.WithCancel(ctx)
 	}
@@ -85,16 +101,13 @@ func (p *flowPool) acquire(ctx context.Context, kind flowKind, now time.Time) *f
 
 // p.mu is held. Never reclaim a stream, pending handshake or active mapping.
 func (p *flowPool) reclaim(now time.Time) {
-	cutoff := now.Add(-10 * time.Second)
-	var oldest *flowSlot
-	for f, last := range p.udp {
-		if last.Before(cutoff) {
-			oldest, cutoff = f, last
+	if head := p.udp.Front(); head != nil {
+		oldest := head.Value.(*flowSlot)
+		if now.Sub(oldest.last) > 10*time.Second {
+			p.udp.Remove(head)
+			oldest.element = nil
+			oldest.cancel()
 		}
-	}
-	if oldest != nil {
-		delete(p.udp, oldest)
-		oldest.cancel()
 	}
 }
 
@@ -103,21 +116,25 @@ func (f *flowSlot) connected(h http.Header) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// Only a successful relay handshake can update the session budget.
-	if v := h.Values("X-ZRelay-Capacity"); len(v) == 1 {
+	p.pending.change(f.dns, -1)
+	f.opening = false
+	if v := h.Values("X-ZRelay-Capacity"); !p.multiplex && len(v) == 1 {
 		if n, err := strconv.Atoi(v[0]); err == nil && n >= 16 && n <= maxRelayFlows && strconv.Itoa(n) == v[0] {
 			p.limit = n
 		}
 	}
 	if f.cancel != nil {
-		p.udp[f] = time.Now()
+		f.last = time.Now()
+		f.element = p.udp.PushBack(f)
 	}
 }
 
 func (f *flowSlot) touch(now time.Time) {
 	p := f.pool
 	p.mu.Lock()
-	if last, ok := p.udp[f]; ok && now.After(last) {
-		p.udp[f] = now
+	if f.element != nil && now.After(f.last) {
+		f.last = now
+		p.udp.MoveToBack(f.element)
 	}
 	p.mu.Unlock()
 }
@@ -129,11 +146,14 @@ func (f *flowSlot) release(err error) {
 	p := f.pool
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.udp, f)
-	p.used--
-	if f.dns {
-		p.dns--
+	if f.element != nil {
+		p.udp.Remove(f.element)
+		f.element = nil
 	}
+	if f.opening {
+		p.pending.change(f.dns, -1)
+	}
+	p.active.change(f.dns, -1)
 	if err == errRelayBusy {
 		// Avoid a burst of fresh dials while other clients fill the phone.
 		now := time.Now()

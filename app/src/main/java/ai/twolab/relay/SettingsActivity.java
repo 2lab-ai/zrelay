@@ -89,10 +89,10 @@ public final class SettingsActivity extends RelayScreen {
         LinearLayout network=card(tr("Proxy","프록시"));
         port=number(network,tr("Port","포트"),tr("1024–65535 except 48787","1024~65535 · 48787 제외"),3);
         String range=LocalProxy.MIN_SESSIONS+"–"+LocalProxy.MAX_SESSIONS;
-        maxSessions=number(network,tr("Concurrent TCP connections","동시 TCP 연결"),
+        maxSessions=number(network,tr("Concurrent TCP and UDP connections","동시 TCP·UDP 연결"),
                 tr(range+" across all devices",range+" · 모든 기기 합계"),16);
-        text(network,tr("Higher values use more memory under load. Each laptop can open many connections.",
-                "한 노트북에서도 여러 연결을 사용합니다. 값을 높이면 사용량이 많을 때 메모리를 더 씁니다."),13,muted,false,5);
+        text(network,tr("All apps shares this limit across devices. Direct connections are capped at 192. Your phone may support fewer.",
+                "모든 앱 모드에서는 전 기기가 이 한도를 공유합니다. 직접 연결은 최대 192개이며, 휴대전화에 따라 실제 연결 수가 더 적을 수 있습니다."),13,muted,false,5);
         http=option(network,"HTTP  ·  80",4);
         https=option(network,"HTTPS  ·  443",5);
         text(network,tr("Plain HTTP can expose addresses, passwords and page contents in transit. Keep it off unless required.",
@@ -407,7 +407,7 @@ public final class SettingsActivity extends RelayScreen {
         if(p<0)return;
         if(p==RelaySettings.DISCOVERY_PORT){fail(port,tr("Port 48787 is reserved for discovery.","48787은 자동 연결 전용 포트입니다."));return;}
         int sessions=read(maxSessions,LocalProxy.MIN_SESSIONS,LocalProxy.MAX_SESSIONS,
-                tr("Concurrent TCP connections","동시 TCP 연결"));
+                tr("Concurrent TCP and UDP connections","동시 TCP·UDP 연결"));
         if(sessions<0)return;
         int cap=read(budget,0,999999,tr("Data limit (MB)","데이터 한도(MB)"));
         if(cap<0)return;

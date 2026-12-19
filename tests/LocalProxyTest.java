@@ -363,12 +363,12 @@ public final class LocalProxyTest {
     /** Keep every tunnel open through the final exchange. Never dial outside loopback. */
     private static void capacity(Inet4Address addr, LocalProxy.Gate gate, LocalProxy.Dialer dialer,
                                  ServerSocket upstream, int limit) throws Exception {
-        int count = limit == 0 ? LocalProxy.DEFAULT_SESSIONS : limit;
+        int count = limit == 0 ? 128 : limit;
         String ok = "HTTP/1.1 200 Connection Established" + EOL
                 + (limit == 0 ? "" : "X-ZRelay-Capacity: " + limit + EOL) + EOL;
         Socket[] clients = new Socket[count], peers = new Socket[count];
         approved = true;
-        try (LocalProxy proxy = limit == 0 ? new LocalProxy(addr, 0, gate, dialer)
+        try (LocalProxy proxy = limit == 0 ? new LocalProxy(addr, 0, gate, dialer, true, true, false, count)
                 : new LocalProxy(addr, 0, gate, dialer, true, true, false, limit,
                         null, ConnectDownloads.NONE, true, null, null)) {
             int port = proxy.port();
@@ -553,6 +553,7 @@ public final class LocalProxyTest {
                 testSetup(port);
                 testBoundaries(port);
                 status(port, CONNECT.replace("CONNECT", "ZUDP").replace(":443",":53"), 403);
+                status(port, "ZMUX /mux HTTP/1.1\r\nHost: " + LOCAL_IP + ":" + port + EOL + EOL, 403);
                 status(port, CONNECT, 403);
                 status(port, GET + EOL, 403);
                 approved = true;
