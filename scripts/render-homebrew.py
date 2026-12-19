@@ -103,7 +103,12 @@ class Zrelay < Formula
 
   test do
     assert_predicate bin/"zrelay-connect", :executable?
-    if OS.linux? && !WSL && ENV["DISPLAY"].to_s.empty? && ENV["WAYLAND_DISPLAY"].to_s.empty?
+    assert_predicate bin/"zrelay", :executable?
+    if OS.mac?
+      # AppKit needs a GUI session. CI runs the menu self-test after brew test.
+      assert_predicate libexec/"zRelay.app/Contents/MacOS/zRelay", :executable?
+      assert_match "-mac-primary", shell_output("#{bin}/zrelay-connect -h 2>&1")
+    elsif !WSL && ENV["DISPLAY"].to_s.empty? && ENV["WAYLAND_DISPLAY"].to_s.empty?
       system bin/"zrelay", "--check-installation"
     else
       system bin/"zrelay", "--self-test"
