@@ -131,6 +131,13 @@ with tempfile.TemporaryDirectory() as work:
     assert 'version "1.2.3"' in formula
     assert f'url "{project}/releases/download/v1.2.3/zRelay-Connect-#{{target}}.zip"' in formula
     assert "sha256 CHECKSUMS.fetch(target)" in formula
+    # Keep the menu bar smoke test in the runner's GUI session. Homebrew's
+    # package test must also work when there is no desktop session.
+    mac_test = formula.split("  test do", 1)[1].split("    elsif", 1)[0]
+    assert "if OS.mac?" in mac_test
+    assert "zRelay.app/Contents/MacOS/zRelay" in mac_test and ":executable?" in mac_test
+    assert "zrelay-connect -h" in mac_test and "-mac-primary" in mac_test
+    assert "--self-test" not in mac_test
     for target in TARGETS:
         digest = sha256(files[f"zRelay-Connect-{target}.zip"]).hexdigest()
         assert f'"{target}" => "{digest}"' in formula
