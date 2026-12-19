@@ -50,14 +50,16 @@ func (links linkTable) owns(ip net.IP) bool {
 // The watcher alone updates current. Discovery may read an immutable snapshot
 // only after successful pinning and activation, and never across a link change.
 type monitor struct {
-	ui          uiEvents
-	login       *loginConfig
-	manageLogin func(string) error // Only set for a manual browser session on a terminal.
-	current     atomic.Pointer[observation]
-	links       func() linkTable
-	wake        chan struct{}
-	tunnelReady atomic.Bool     // Only the helper can confirm active routes and DNS.
-	helperDone  <-chan struct{} // Only the watcher swaps or clears it, one per launch.
+	ui            uiEvents
+	login         *loginConfig
+	manageLogin   func(string) error // Only set for a manual browser session on a terminal.
+	current       atomic.Pointer[observation]
+	links         func() linkTable
+	wake          chan struct{}
+	tunnelReady   atomic.Bool // Only the helper can confirm active routes and DNS.
+	helperRefresh chan struct{}
+	helperPending atomic.Bool
+	helperDone    <-chan struct{} // Only the watcher swaps or clears it, one per launch.
 }
 
 func (m *monitor) paired(all linkTable, manual net.IP) *observation {

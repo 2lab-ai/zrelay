@@ -89,9 +89,48 @@ func copyPacket(dst []byte, pkt *stack.PacketBuffer) []byte {
 	return dst
 }
 
+// Each helper session owns a separate UDP cancellation scope. Reset closes
+// both pending ZUDP handshakes and open associations before admitting another
+// one. The next datagram makes a fresh, authorized connection. Never replay
+// packets or disturb TCP, DNS settings or routes.
+type packetUDP struct {
+	mu     sync.Mutex
+	ctx    context.Context
+	cancel context.CancelFunc
+	active sync.WaitGroup
+}
+
+func (u *packetUDP) begin(parent context.Context) context.Context {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if parent.Err() != nil {
+		return nil
+	}
+	if u.ctx == nil {
+		u.ctx, u.cancel = context.WithCancel(parent)
+	}
+	u.active.Add(1)
+	return u.ctx
+}
+
+func (u *packetUDP) reset() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.cancel != nil {
+		u.cancel()
+		u.active.Wait()
+		u.ctx, u.cancel = nil, nil
+	}
+}
+
+func runPackets(parent context.Context, device tun.Device, r relay) error {
+	var u packetUDP
+	return u.runPackets(parent, device, r)
+}
+
 // This stack terminates the laptop side only. Every Internet socket is opened
 // on Android, subject to the same approval, destination and quota checks.
-func runPackets(parent context.Context, device tun.Device, r relay) error {
+func (u *packetUDP) runPackets(parent context.Context, device tun.Device, r relay) error {
 	ctx, cancel := context.WithCancel(parent)
 	s := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
@@ -100,6 +139,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 	ep := channel.New(512, tunnelMTU, "")
 	defer ep.Close()
 	defer s.Destroy()
+	defer u.reset()
 	defer cancel()
 	for _, problem := range []tcpip.Error{s.CreateNIC(1, ep), s.SetPromiscuousMode(1, true), s.SetSpoofing(1, true)} {
 		if problem != nil {
@@ -145,14 +185,20 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		if !ok {
 			return
 		}
+		scope := u.begin(ctx)
+		if scope == nil {
+			return
+		}
 		release := flows.acquire(udp.ProtocolNumber, req.ID().LocalPort)
 		if release == nil {
+			u.active.Done()
 			return
 		}
 		var wq waiter.Queue
 		conn, err := req.CreateEndpoint(&wq)
 		if err != nil {
 			release()
+			u.active.Done()
 			return
 		}
 		local := newUDPFlow(conn, &wq)
@@ -161,9 +207,10 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 			idle = 5 * time.Second
 		}
 		go func() {
+			defer u.active.Done()
 			defer release()
-			defer closeOnCancel(ctx, local)()
-			_ = r.tunnel(ctx, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
+			defer closeOnCancel(scope, local)()
+			_ = r.tunnel(scope, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
 				return bridgeUDP(local, remote, in, idle)
 			})
 		}()
@@ -270,13 +317,17 @@ func flowTarget(id stack.TransportEndpointID) (string, bool) {
 }
 
 type udpFlow struct {
-	*gonet.UDPConn
 	endpoint tcpip.Endpoint
 	queue    *waiter.Queue
 }
 
 func newUDPFlow(ep tcpip.Endpoint, q *waiter.Queue) udpFlow {
-	return udpFlow{gonet.NewUDPConn(q, ep), ep, q}
+	return udpFlow{ep, q}
+}
+
+func (f udpFlow) Close() error {
+	f.endpoint.Close()
+	return nil
 }
 
 // Short flows can reuse an MTU-sized frame. Erase the whole backing array
@@ -293,10 +344,14 @@ func releaseUDPFrame(frame *bytes.Buffer) {
 	}
 }
 
+// Only a blocked write to the local phone is bounded here. UDP peers may
+// legitimately send or receive indefinitely without traffic in reverse.
+const udpWriteLimit = 5 * time.Second
+
 // One connected datagram endpoint per 5-tuple. Maintain exact message
 // boundaries in both directions, including zero-length datagrams.
 func bridgeUDP(local udpFlow, remote net.Conn, in *bufio.Reader, idle time.Duration) error {
-	refresh := func() { remote.SetDeadline(time.Now().Add(idle)) }
+	refresh := func() { remote.SetReadDeadline(time.Now().Add(idle)) }
 	refresh()
 	done := make(chan struct{})
 	defer func() { local.Close(); remote.Close(); <-done }()
@@ -324,17 +379,35 @@ func bridgeUDP(local udpFlow, remote net.Conn, in *bufio.Reader, idle time.Durat
 			if result.Total > maxDatagram || result.Count != result.Total {
 				continue
 			}
-			refresh()
+			// Replies cannot extend a pending upload. Once a write stalls,
+			// close this association so later datagrams can start afresh.
+			now := time.Now()
+			remote.SetReadDeadline(now.Add(idle))
+			remote.SetWriteDeadline(now.Add(min(idle, udpWriteLimit)))
 			binary.BigEndian.PutUint16(frame.Bytes(), uint16(result.Total))
 			if _, err := remote.Write(frame.Bytes()); err != nil {
 				return
 			}
 		}
 	}()
+	// Never wait on a full UDP send buffer. Its readiness edge can pass
+	// between the failed write and a waiter registration, stalling both
+	// delivery and shutdown. Recheck once if no bytes were accepted.
+	// A persistently full queue loses only the congested datagram.
+	var reply bytes.Reader
 	return readUDPFrames(in, func(payload []byte) error {
 		refresh()
-		_, err := local.Write(payload)
-		return err
+		reply.Reset(payload)
+		n, problem := local.endpoint.Write(&reply, tcpip.WriteOptions{})
+		if _, blocked := problem.(*tcpip.ErrWouldBlock); blocked && n == 0 && reply.Len() == len(payload) {
+			_, problem = local.endpoint.Write(&reply, tcpip.WriteOptions{})
+		}
+		if problem != nil {
+			if _, blocked := problem.(*tcpip.ErrWouldBlock); !blocked {
+				return errors.New(problem.String())
+			}
+		}
+		return nil
 	})
 }
 

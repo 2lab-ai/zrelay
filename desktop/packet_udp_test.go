@@ -45,9 +45,10 @@ type udpTestRelay struct {
 	io.Writer
 }
 
-func (r udpTestRelay) Write(b []byte) (int, error) { return r.Writer.Write(b) }
-func (udpTestRelay) SetDeadline(time.Time) error   { return nil }
-func (udpTestRelay) Close() error                  { return nil }
+func (r udpTestRelay) Write(b []byte) (int, error)    { return r.Writer.Write(b) }
+func (udpTestRelay) SetReadDeadline(time.Time) error  { return nil }
+func (udpTestRelay) SetWriteDeadline(time.Time) error { return nil }
+func (udpTestRelay) Close() error                     { return nil }
 
 func testUDPBridge(ep *udpTestEndpoint, out io.Writer, in *bufio.Reader) error {
 	var queue waiter.Queue

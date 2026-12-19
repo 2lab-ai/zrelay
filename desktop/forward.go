@@ -139,13 +139,31 @@ func closeOnCancel(ctx context.Context, c io.Closer) func() {
 	}
 }
 
+// Opening a numeric UDP flow only needs a private Wi-Fi connection and
+// phone-side socket setup. An unanswered handshake otherwise holds a queue
+// of stale realtime packets. Do not retransmit any of them automatically.
+const numericUDPSetup = 3 * time.Second
+
 func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TCPConn, *bufio.Reader, http.Header) error) error {
-	c, err := r.dial.DialContext(ctx, "tcp4", r.addr)
+	dial := r.dial
+	var until time.Time
+	if method == "ZUDP" {
+		if _, parseErr := netip.ParseAddrPort(dest); parseErr == nil {
+			until = time.Now().Add(numericUDPSetup)
+			if dial.Deadline.IsZero() || until.Before(dial.Deadline) {
+				dial.Deadline = until
+			}
+		}
+	}
+	c, err := dial.DialContext(ctx, "tcp4", r.addr)
 	if err != nil {
 		return err
 	}
 	defer closeOnCancel(ctx, c)()
-	if err = c.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+	if until.IsZero() {
+		until = time.Now().Add(20 * time.Second)
+	}
+	if err = c.SetDeadline(until); err != nil {
 		return err
 	}
 	if _, err = fmt.Fprintf(c, "%s %s HTTP/1.1\r\nHost: %s\r\n\r\n", method, dest, dest); err != nil {
@@ -171,6 +189,9 @@ func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TC
 	}
 	if resp.ContentLength > 0 || len(resp.TransferEncoding) != 0 {
 		return errors.New(msg("Unexpected relay body.", "예상하지 못한 중계 응답 본문입니다."))
+	}
+	if !time.Now().Before(until) {
+		return context.DeadlineExceeded
 	}
 	bounded.N = math.MaxInt64
 	if err = c.SetDeadline(time.Time{}); err != nil {

@@ -50,6 +50,8 @@ Keep the app running. Select **Disconnect** to restore network settings, then ta
 
 **Mac network status** · The menu bar shows the relay, internet (globe), Tailscale (T) and current download and upload rates. ✓ means connected, × means unavailable or off, ! needs attention and ? is unknown. Open the menu to see both check times or select **Check internet and Tailscale now**. Turn off **Check internet automatically** to stop periodic HTTPS requests to Google and Cloudflare.
 
+**Slow Tailscale peer** · Select **Ping a Tailscale device…** and enter the other device’s Tailscale IPv4 address. In All apps mode, compare the phone response with the peer’s TSMP time. Try **Quick repair · UDP** and repeat the check before using **Reconnect all apps**. Repair resets UDP for all apps and can briefly interrupt calls. Existing TCP sessions stay open.
+
 **CHZZK live video** · If a stream works over the web proxy, keep **All apps** connected and select **Open CHZZK via web proxy** on Mac. zRelay opens a temporary Chrome, Edge or Chromium profile. Sign in there if needed. Other apps keep their existing routes.
 
 **Automatic connection on Mac** · To start Connect when you join the phone’s Wi-Fi, disconnect the menu bar app and open [`zRelay.command` from the Mac ZIP](docs/CONNECT.md#mac-wi-fi). Choose **Set up automatically**. Select **Remember this Mac** on the phone and verify both the Mac code and IP before confirming. macOS asks for administrator approval each time.

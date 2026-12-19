@@ -117,21 +117,59 @@ private struct LocalStatus: Decodable {
         }
     }
 
-    // Prefer the installed Homebrew daemon's CLI over the GUI and legacy
-    // wrappers. Read just the local node, never change profiles or start a login.
-    static func read() -> NetworkState {
+    // Prefer Homebrew's CLI over the GUI and wrappers. Never change profiles
+    // or start a login.
+    private static var executable: String? {
         let paths = [
             "/opt/homebrew/opt/tailscale/bin/tailscale",
             "/opt/homebrew/bin/tailscale",
             "/usr/local/opt/tailscale/bin/tailscale",
             "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
         ]
-        guard let path = paths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            return .missing
+        return paths.first(where: { FileManager.default.isExecutableFile(atPath: $0) })
+    }
+
+    static func read() -> NetworkState {
+        guard let path = executable else { return .missing }
+        guard let data = run(path, ["status", "--json", "--peers=false"]) else { return .unknown }
+        return classify(data)
+    }
+
+    static func pingArguments(_ ip: String) -> [String]? {
+        guard (10...15).contains(ip.utf8.count) else { return nil }
+        let bytes = ip.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard bytes.count == 4, bytes[0] == 100, (64...127).contains(bytes[1]),
+              bytes.map({ String($0) }).joined(separator: ".") == ip else { return nil }
+        return ["ping", "--tsmp", "--c=1", "--timeout=12s", ip]
+    }
+
+    static func ping(_ ip: String) -> Double? {
+        guard let args = pingArguments(ip), let path = executable,
+              let data = run(path, args, timeout: 13) else { return nil }
+        return latency(data)
+    }
+
+    // The CLI also exits successfully for the local address. Accept only a
+    // single pong and its rounded TSMP duration, never process startup time.
+    static func latency(_ data: Data) -> Double? {
+        guard let line = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .newlines),
+              line.hasPrefix("pong from "), line.contains(" via "),
+              !line.contains("\n"), !line.contains("\r"),
+              let separator = line.range(of: " in ", options: .backwards) else { return nil }
+        let duration = line[separator.upperBound...]
+        let milliseconds = duration.hasSuffix("ms")
+        guard duration.hasSuffix("s"), let amount = Double(duration.dropLast(milliseconds ? 2 : 1)) else {
+            return nil
         }
+        let value = milliseconds ? amount : amount * 1000
+        guard value.isFinite, value >= 0, value <= 12_000 else { return nil }
+        return value.rounded()
+    }
+
+    private static func run(_ path: String, _ arguments: [String], timeout: Int = 3) -> Data? {
         let command = Process()
         command.executableURL = URL(fileURLWithPath: path)
-        command.arguments = ["status", "--json", "--peers=false"]
+        command.arguments = arguments
         command.environment = ProcessInfo.processInfo.environment.merging(["TAILSCALE_BE_CLI": "1"]) { _, new in new }
         let pipe = Pipe()
         command.standardInput = FileHandle.nullDevice
@@ -139,11 +177,11 @@ private struct LocalStatus: Decodable {
         command.standardOutput = pipe
         let finished = DispatchSemaphore(value: 0)
         command.terminationHandler = { _ in finished.signal() }
-        do { try command.run() } catch { return .unknown }
+        do { try command.run() } catch { return nil }
 
         // Bound both pipe I/O and process exit. A stuck child can close stdout
         // early or leave its write end open. Only signal the spawned CLI.
-        let deadline = DispatchTime.now() + 3
+        let deadline = DispatchTime.now() + .seconds(timeout)
         guard let data = output(pipe.fileHandleForReading, until: deadline),
               finished.wait(timeout: deadline) == .success else {
             if command.isRunning {
@@ -153,10 +191,10 @@ private struct LocalStatus: Decodable {
                     _ = Darwin.kill(command.processIdentifier, SIGKILL)
                 }
             }
-            return .unknown
+            return nil
         }
-        guard command.terminationStatus == 0 else { return .unknown }
-        return classify(data)
+        guard command.terminationReason == .exit, command.terminationStatus == 0 else { return nil }
+        return data
     }
 
     static func output(_ file: FileHandle, until deadline: DispatchTime) -> Data? {
@@ -252,6 +290,7 @@ final class NetworkMonitor: NSObject {
     private var sampling = false
     private var previous: InterfaceSample?
     private var readingStatus = false
+    private var checkingPeer = false
     private var nextStatus: TimeInterval = 0
     private var nextWeb: TimeInterval = 0
     private var web: URLSession?
@@ -303,6 +342,25 @@ final class NetworkMonitor: NSObject {
     }
 
     func refresh() { check(manual: true) }
+
+    static func validPeer(_ input: String) -> Bool { LocalStatus.pingArguments(input) != nil }
+
+    // Manual only. Neither the peer address nor the CLI's output is persisted.
+    func checkPeer(_ ip: String, completion: @escaping (Double?) -> Void) {
+        guard timer != nil, !sleeping, !checkingPeer, !readingStatus, Self.validPeer(ip) else {
+            completion(nil)
+            return
+        }
+        checkingPeer = true
+        let epoch = generation
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let latency = LocalStatus.ping(ip)
+            DispatchQueue.main.async {
+                self?.checkingPeer = false
+                completion(self?.generation == epoch ? latency : nil)
+            }
+        }
+    }
 
     // Reset immediately and let the next tick coalesce route changes.
     func networkChanged() {
@@ -366,7 +424,7 @@ final class NetworkMonitor: NSObject {
     private func check(manual: Bool) {
         guard timer != nil, !sleeping else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if !readingStatus && (manual || now >= nextStatus) {
+        if !readingStatus && !checkingPeer && (manual || now >= nextStatus) {
             nextStatus = now + 15
             readingStatus = true
             let epoch = generation
@@ -418,6 +476,23 @@ final class NetworkMonitor: NSObject {
         precondition(local(#"{"BackendState":"Running","Self":{"Online":true},"TailscaleIPs":["192.0.2.1"],"Health":["warning"]}"#) == .degraded)
         precondition(local("{") == .unknown)
 
+        precondition(validPeer("100.64.0.0") && validPeer("100.127.255.255"))
+        for invalid in ["100.63.255.255", "100.128.0.0", "100.64.0.256", "100.064.0.1",
+                        "100.64.1", "100..64.0.1", "100.64.+1.1", "100.64.0.1\n",
+                        "100.64.0.1:80", "--help", "localhost", "::1", "192.0.2.1"] {
+            precondition(!validPeer(invalid))
+        }
+        precondition(LocalStatus.pingArguments("100.64.1.2") ==
+                     ["ping", "--tsmp", "--c=1", "--timeout=12s", "100.64.1.2"])
+        func ping(_ duration: String) -> Double? {
+            LocalStatus.latency(Data("pong from peer (100.64.1.2) via TSMP in \(duration)\n".utf8))
+        }
+        precondition(ping("0s") == 0 && ping("24ms") == 24 && ping("1.001s") == 1001)
+        precondition(ping("10.132s") == 10132 && ping("12s") == 12000)
+        precondition(ping("12.001s") == nil && ping("nan") == nil && ping("-1ms") == nil)
+        precondition(LocalStatus.latency(Data("100.64.1.2 is local Tailscale IP".utf8)) == nil)
+        precondition(LocalStatus.latency(Data("ping timed out".utf8)) == nil)
+
         let pipe = Pipe()
         let payload = Data("status".utf8)
         pipe.fileHandleForWriting.write(payload)
@@ -455,6 +530,8 @@ final class NetworkMonitor: NSObject {
         let monitor = NetworkMonitor()
         monitor.refresh()
         monitor.setAutomatic(true)
-        precondition(monitor.web == nil && !monitor.readingStatus)
+        var declined = false
+        monitor.checkPeer("100.64.1.2") { declined = $0 == nil }
+        precondition(declined && monitor.web == nil && !monitor.readingStatus && !monitor.checkingPeer)
     }
 }

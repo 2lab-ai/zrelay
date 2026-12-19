@@ -77,9 +77,12 @@ enum Phase: String {
     }
 }
 
+enum Repair: String { case done, error, restored }
 enum Streaming: String { case ready, closed, error }
 
 struct Event {
+    var repair: Repair?
+    var phoneMicroseconds: Int?
     var manualChecks = false
     var streaming: Streaming?
     let phase: Phase
@@ -89,6 +92,18 @@ struct Event {
         let parts = String(decoding: bytes, as: UTF8.self)
             .split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "@zrelay" else { return nil }
+        if parts[1] == "repair", let state = Repair(rawValue: String(parts[2])) {
+            repair = state
+            phase = .idle
+            detail = ""
+            return
+        }
+        if parts[1] == "latency", let us = Int(parts[2]), (0...1_500_000).contains(us) {
+            phoneMicroseconds = us
+            phase = .idle
+            detail = ""
+            return
+        }
         if parts[1] == "checks", parts[2] == "manual" {
             manualChecks = true
             phase = .idle
@@ -144,6 +159,14 @@ final class RelayApp: NSObject, NSApplicationDelegate {
     private let modeItem = NSMenuItem()
     private let checkItem = NSMenuItem()
     private let errorItem = NSMenuItem()
+    private let repairItem = NSMenuItem()
+    private let peerItem = NSMenuItem()
+    private var repairStart: TimeInterval?
+    private var repairMessage: String?
+    private var repairSequence = 0
+    private var pingSequence = 0
+    private var checkingPeer = false
+    private var phoneMs: Double?
     private let streamItem = NSMenuItem()
     private var streamOpen = false
     private var streamBusy = false
@@ -234,6 +257,9 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         add(connectItem, "", "power", #selector(toggle))
         add(codeItem, text("Enter pairing code…", "연결 코드 입력…"), "key", #selector(pair))
+        add(repairItem, "", "bolt", #selector(repair))
+        repairItem.toolTip = text("Check the route and reopen UDP flows on demand. Calls and games may pause briefly. TCP connections stay open.",
+                                   "경로를 점검하고 다음 패킷부터 UDP 연결을 새로 엽니다. 통화나 게임은 잠시 멈출 수 있습니다. TCP 연결은 유지합니다.")
         add(retryItem, text("Reconnect", "다시 연결"), "arrow.clockwise", #selector(retry), key: "r")
         add(streamItem, "", "play.rectangle", #selector(toggleStream))
         streamItem.toolTip = text("Private browser profile using the phone’s HTTP/HTTPS proxy. Other apps stay connected.",
@@ -243,6 +269,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         add(modeItem, text("Tailscale compatibility", "Tailscale 호환 모드"), nil, #selector(toggleMode))
         modeItem.toolTip = text("Disconnect to change modes. Requires All apps. Temporarily changes the IPv4 default.",
                                 "연결을 해제한 뒤 변경하세요. 모든 앱 모드에서 임시 IPv4 기본 경로를 설정합니다.")
+        add(peerItem, "", "timer", #selector(pingPeer))
         add(checkItem, "", "stethoscope", #selector(check))
         checkItem.toolTip = text("Connect in Tailscale compatibility mode to check the Homebrew daemon.",
                                  "Tailscale 호환 모드로 연결하면 Homebrew 데몬을 검사할 수 있습니다.")
@@ -259,7 +286,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         let running = worker != nil
         let available = running && phase != .stopping && phase != .fatal
         titleLabel.stringValue = phase.title
-        detailLabel.stringValue = phase.subtitle(detail, primary: primary)
+        detailLabel.stringValue = repairMessage ?? phase.subtitle(detail, primary: primary)
         detailLabel.toolTip = detailLabel.stringValue
         let needsIP = [Phase.approval, .connecting, .browser, .tunnel].contains(phase)
         phoneItem.isHidden = !needsIP || detail.isEmpty
@@ -274,6 +301,14 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         connectItem.isEnabled = !running || available
         codeItem.isHidden = !available || !phase.needsCode
         retryItem.isEnabled = available && !phase.needsCode
+        retryItem.title = phase == .tunnel ? text("Reconnect all apps", "전체 다시 연결") : text("Reconnect", "다시 연결")
+        repairItem.isHidden = phase != .tunnel
+        repairItem.isEnabled = available && phase == .tunnel && repairStart == nil
+        repairItem.title = repairStart == nil ? text("Quick repair · UDP", "빠른 복구 · UDP") :
+            text("Checking the route…", "경로 확인 중…")
+        peerItem.title = checkingPeer ? text("Waiting for peer…", "기기 응답 대기 중…") :
+            text("Ping a Tailscale device…", "Tailscale 기기 ping…")
+        peerItem.isEnabled = !checkingPeer && !quitting
         errorItem.isHidden = !phase.failed
         modeItem.state = primary ? .on : .off
         modeItem.isEnabled = !running
@@ -315,6 +350,95 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         updateNetwork()
     }
 
+    @objc private func repair() {
+        guard phase == .tunnel, repairItem.isEnabled else { return }
+        repairSequence += 1
+        let id = repairSequence
+        repairStart = ProcessInfo.processInfo.systemUptime
+        repairMessage = text("Checking the phone and route…", "휴대전화와 경로 확인 중…")
+        refresh()
+        send("repair")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self = self, self.repairSequence == id, self.repairStart != nil else { return }
+            self.repairResult(.error)
+        }
+    }
+
+    private func repairResult(_ result: Repair) {
+        guard phase == .tunnel else { return }
+        if result == .restored {
+            guard repairStart == nil else { return }
+            repairMessage = text("Temporary default restored", "임시 기본 경로 복원됨")
+        } else {
+            guard let start = repairStart else { return }
+            repairStart = nil
+            let duration = String(format: "%.2f s", ProcessInfo.processInfo.systemUptime - start)
+            repairMessage = result == .done ? text("UDP reset · ", "UDP 초기화 완료 · ") + duration :
+                text("Repair unconfirmed · check phone", "복구 미확인 · 휴대전화 확인 필요")
+        }
+        repairSequence += 1
+        let id = repairSequence
+        if result != .error { monitor.networkChanged() }
+        refresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard let self = self, self.repairSequence == id else { return }
+            self.repairMessage = nil
+            self.refresh()
+        }
+    }
+
+    @objc private func pingPeer() {
+        guard !checkingPeer else { return }
+        let prompt = NSAlert()
+        prompt.messageText = text("Ping a Tailscale device", "Tailscale 기기 ping")
+        prompt.informativeText = text("Enter the other device’s Tailscale IPv4 address. Sends one TSMP ping and waits up to 12 seconds. The address is not saved.",
+                                      "상대 기기의 Tailscale IPv4 주소를 입력하세요. TSMP ping을 한 번 보내고 최대 12초 기다립니다. 주소는 저장하지 않습니다.")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
+        field.placeholderString = "100.x.x.x"
+        prompt.accessoryView = field
+        prompt.window.initialFirstResponder = field
+        prompt.addButton(withTitle: text("Ping", "측정"))
+        prompt.addButton(withTitle: text("Cancel", "취소"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        let ip = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard NetworkMonitor.validPeer(ip) else {
+            show("Tailscale", text("Use an address from 100.64.0.0 through 100.127.255.255.",
+                                   "100.64.0.0부터 100.127.255.255 사이의 주소를 입력하세요."), warning: true)
+            return
+        }
+        pingSequence += 1
+        let id = pingSequence
+        let compare = phase == .tunnel
+        checkingPeer = true
+        phoneMs = nil
+        refresh()
+        let start = ProcessInfo.processInfo.systemUptime
+        if compare { send("latency") }
+        monitor.checkPeer(ip) { [weak self] latency in
+            guard let self = self, self.pingSequence == id else { return }
+            // Collect both results even when the peer responds first.
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            let wait = compare && self.phoneMs == nil ? max(0, 1.65 - elapsed) : 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self = self, self.pingSequence == id, !self.quitting else { return }
+                self.checkingPeer = false
+                self.refresh()
+                let peer = latency.map { String(format: "%.0f ms", $0) } ?? text("No verified reply", "응답 미확인")
+                var body = text("Peer · TSMP   ", "상대 기기 · TSMP   ") + peer
+                if compare {
+                    let phone = self.phoneMs.map { String(format: "%.1f ms", $0) } ?? text("No verified reply", "응답 미확인")
+                    body += text("\nPhone · signed HTTP   ", "\n휴대전화 · 서명된 HTTP   ") + phone
+                }
+                if latency == nil {
+                    body += text("\n\nCheck the local login, peer address and route. A timeout or route change can also prevent measurement.",
+                                 "\n\n로그인 상태, 상대 기기 주소와 경로를 확인하세요. 시간 초과나 경로 전환 중에도 측정이 실패할 수 있습니다.")
+                }
+                self.show(text("Tailscale round trip", "Tailscale 왕복 시간"), body)
+            }
+        }
+    }
+
     @objc private func toggleStream() {
         guard streamItem.isEnabled, phase == .tunnel else { return }
         streamBusy = true
@@ -327,7 +451,15 @@ final class RelayApp: NSObject, NSApplicationDelegate {
             limited = false
             monitor.setAutomatic(automatic)
         }
+        if phase != value {
+            pingSequence += 1
+            checkingPeer = false
+            phoneMs = nil
+        }
         if value != .tunnel {
+            repairSequence += 1
+            repairStart = nil
+            repairMessage = nil
             cancelCheck()
             streamOpen = false
             streamBusy = false
@@ -390,6 +522,14 @@ final class RelayApp: NSObject, NSApplicationDelegate {
 
     private func handle(_ event: Event, from process: Process) {
         guard worker === process, phase != .stopping || event.phase == .fatal else { return }
+        if let result = event.repair {
+            repairResult(result)
+            return
+        }
+        if let us = event.phoneMicroseconds {
+            if checkingPeer && phase == .tunnel { phoneMs = Double(us) / 1000 }
+            return
+        }
         if event.manualChecks {
             limited = true
             monitor.setAutomatic(false)
@@ -564,7 +704,16 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         precondition(!checkItem.isEnabled && codeItem.isHidden && streamItem.isHidden)
         display(.tunnel, "192.168.49.1")
         precondition(checkItem.isEnabled && !phoneItem.isHidden && phoneItem.title.contains("192.168.49.1"))
-        precondition(streamItem.isEnabled && !streamItem.isHidden)
+        precondition(streamItem.isEnabled && !streamItem.isHidden && repairItem.isEnabled)
+        repair()
+        precondition(!repairItem.isEnabled && repairStart != nil && phase == .tunnel)
+        handle(Event(Array("@zrelay\trepair\tdone".utf8))!, from: worker!)
+        precondition(repairItem.isEnabled && repairStart == nil && phase == .tunnel)
+        handle(Event(Array("@zrelay\trepair\trestored".utf8))!, from: worker!)
+        precondition(phase == .tunnel && !repairItem.isHidden)
+        precondition(Event(Array("@zrelay\tlatency\t10100".utf8))?.phoneMicroseconds == 10100)
+        precondition(Event(Array("@zrelay\tlatency\t-1".utf8)) == nil)
+        precondition(Event(Array("@zrelay\trepair\tinvalid".utf8)) == nil)
         handle(Event(Array("@zrelay\tchecks\tmanual".utf8))!, from: worker!)
         precondition(limited && !autoItem.isEnabled && autoItem.state == .off)
         toggleStream()
@@ -602,7 +751,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         disconnect()
         precondition(phase == .stopping && !connectItem.isEnabled)
         try! pipe.fileHandleForWriting.close()
-        precondition(pipe.fileHandleForReading.readDataToEndOfFile() == Data("stream\nr\nq\n".utf8))
+        precondition(pipe.fileHandleForReading.readDataToEndOfFile() == Data("repair\nstream\nr\nq\n".utf8))
     }
 }
 
