@@ -107,7 +107,6 @@ public final class LocalProxy implements Closeable {
     private static final Pattern LENGTH = Pattern.compile("[0-9]{1,19}");
     private static final Pattern METHODS = Pattern.compile("GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS");
     private static final Pattern DISCOVERY_PATH = Pattern.compile("/discover/[0-9a-f]{32}");
-    private static final byte[] ESTABLISHED = latin("HTTP/1.1 200 Connection Established\r\n\r\n");
 
     enum Problem { OFFLINE, DNS, ADDRESS, CONNECT, DATAGRAM, ECHO, BUSY, NO_REPLY }
 
@@ -196,6 +195,7 @@ public final class LocalProxy implements Closeable {
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor workers, uploads;
     private final Semaphore forwards;
+    private final byte[] established;
     // At most 4 MiB in large copy buffers. A busy relay still moves data in 8 KiB chunks.
     private final Semaphore bulk = new Semaphore(64);
     private final boolean unmetered;
@@ -255,6 +255,9 @@ public final class LocalProxy implements Closeable {
         this.korean = korean;
         this.downloads = downloads;
         forwards = new Semaphore(maxSessions);
+        // Connect uses the configured total, not a snapshot of other clients' activity.
+        established = latin("HTTP/1.1 200 Connection Established\r\n"
+                + (extended ? "X-ZRelay-Capacity: " + maxSessions + "\r\n" : "") + "\r\n");
         // Local setup and signed checks can run at full forwarding capacity. A closed
         // tunnel's upload worker may still be exiting when a new one takes its place.
         workers = pool("zRelay-client", maxSessions + HEADROOM);
@@ -519,7 +522,7 @@ public final class LocalProxy implements Closeable {
                 OutputStream back = client.getOutputStream();
                 if (req.tunnel) {
                     committed = true;
-                    back.write(ESTABLISHED);
+                    back.write(established);
                     CountDownLatch uploaded = new CountDownLatch(1);
                     uploads.execute(() -> {
                         try {
@@ -628,7 +631,7 @@ public final class LocalProxy implements Closeable {
             OutputStream back = client.getOutputStream();
             committed = true;
             try {
-                back.write(ESTABLISHED);
+                back.write(established);
                 uploads.execute(() -> {
                     try {
                         DatagramPacket packet = new DatagramPacket(in.buffer(), 0, target.peer);

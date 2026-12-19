@@ -139,6 +139,8 @@ func closeOnCancel(ctx context.Context, c io.Closer) func() {
 	}
 }
 
+var errRelayBusy = errors.New("zRelay HTTP 503")
+
 func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TCPConn, *bufio.Reader, http.Header) error) error {
 	c, err := r.dial.DialContext(ctx, "tcp4", r.addr)
 	if err != nil {
@@ -164,6 +166,8 @@ func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TC
 		return errors.New(msg("HTTP 403: check device approval, relay settings and data limit.", "HTTP 403: 기기 승인, 중계 설정과 데이터 한도를 확인하세요."))
 	case 502:
 		return errors.New(msg("HTTP 502: destination or relay unavailable.", "HTTP 502: 목적지 또는 중계를 사용할 수 없습니다."))
+	case 503:
+		return errRelayBusy
 	case 504:
 		return errors.New(msg("HTTP 504: the phone timed out waiting for a reply.", "HTTP 504: 휴대전화의 응답 대기 시간이 지났습니다."))
 	default:

@@ -75,26 +75,28 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 		}
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}, {Destination: header.IPv6EmptySubnet, NIC: 1}})
-	flows := make(chan struct{}, 120)
-	acquire := func() bool {
-		select {
-		case flows <- struct{}{}:
-			return true
-		default:
-			return false
-		}
-	}
-	tf := tcp.NewForwarder(s, 0, 120, func(req *tcp.ForwarderRequest) {
+	flows := newFlowPool()
+	tf := tcp.NewForwarder(s, 0, maxRelayFlows, func(req *tcp.ForwarderRequest) {
 		dest, ok := flowTarget(req.ID())
-		if !ok || !acquire() {
+		if !ok {
 			req.Complete(true)
 			return
 		}
-		defer func() { <-flows }()
+		kind := regularTCP
+		if req.ID().LocalPort == 53 {
+			kind = dnsFlow
+		}
+		slot := flows.acquire(ctx, kind, time.Now())
+		if slot == nil {
+			// Let the laptop retransmit its SYN. No payload has been sent.
+			req.Complete(false)
+			return
+		}
 		// Reject the SYN if the phone denies the connection. Do not report
 		// a connected TCP socket to an app until the origin has accepted it.
 		completed := false
-		_ = r.tunnel(ctx, "CONNECT", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
+		err := r.tunnel(ctx, "CONNECT", dest, func(remote *net.TCPConn, in *bufio.Reader, h http.Header) error {
+			slot.connected(h)
 			var wq waiter.Queue
 			conn, err := req.CreateEndpoint(&wq)
 			req.Complete(err != nil)
@@ -106,32 +108,42 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 			defer closeOnCancel(ctx, local)()
 			return bridgeTCP(local, remote, in)
 		})
+		slot.release(err)
 		if !completed {
-			req.Complete(true)
+			req.Complete(err != errRelayBusy)
 		}
 	})
 	uf := udp.NewForwarder(s, func(req *udp.ForwarderRequest) {
 		dest, ok := flowTarget(req.ID())
-		if !ok || !acquire() {
+		if !ok {
+			return
+		}
+		kind, idle := regularUDP, 90*time.Second
+		if req.ID().LocalPort == 53 {
+			kind, idle = dnsFlow, 5*time.Second
+		}
+		slot := flows.acquire(ctx, kind, time.Now())
+		if slot == nil {
 			return
 		}
 		var wq waiter.Queue
 		conn, err := req.CreateEndpoint(&wq)
 		if err != nil {
-			<-flows
+			slot.release(nil)
 			return
 		}
 		local := newUDPFlow(conn, &wq)
-		idle := 90 * time.Second
-		if req.ID().LocalPort == 53 {
-			idle = 5 * time.Second
+		if kind == regularUDP {
+			local.activity = slot.touch
 		}
 		go func() {
-			defer func() { <-flows }()
-			defer closeOnCancel(ctx, local)()
-			_ = r.tunnel(ctx, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, _ http.Header) error {
+			closeLocal := closeOnCancel(slot.ctx, local)
+			err := r.tunnel(slot.ctx, "ZUDP", dest, func(remote *net.TCPConn, in *bufio.Reader, h http.Header) error {
+				slot.connected(h)
 				return bridgeUDP(local, remote, in, idle)
 			})
+			closeLocal()
+			slot.release(err)
 		}()
 	})
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tf.HandlePacket)
@@ -239,10 +251,11 @@ type udpFlow struct {
 	*gonet.UDPConn
 	endpoint tcpip.Endpoint
 	queue    *waiter.Queue
+	activity func(time.Time)
 }
 
 func newUDPFlow(ep tcpip.Endpoint, q *waiter.Queue) udpFlow {
-	return udpFlow{gonet.NewUDPConn(q, ep), ep, q}
+	return udpFlow{UDPConn: gonet.NewUDPConn(q, ep), endpoint: ep, queue: q}
 }
 
 // Short flows can reuse an MTU-sized frame. Erase the whole backing array
@@ -262,7 +275,13 @@ func releaseUDPFrame(frame *bytes.Buffer) {
 // One connected datagram endpoint per 5-tuple. Maintain exact message
 // boundaries in both directions, including zero-length datagrams.
 func bridgeUDP(local udpFlow, remote net.Conn, in *bufio.Reader, idle time.Duration) error {
-	refresh := func() { remote.SetDeadline(time.Now().Add(idle)) }
+	refresh := func() {
+		now := time.Now()
+		if local.activity != nil {
+			local.activity(now)
+		}
+		remote.SetDeadline(now.Add(idle))
+	}
 	refresh()
 	done := make(chan struct{})
 	defer func() { local.Close(); remote.Close(); <-done }()
