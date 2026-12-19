@@ -179,7 +179,8 @@ If Android drops the group or its control channel, the running service can reope
 - **Settings → Screen lock → Keep sharing when locked** is on by default and uses extra battery. If traffic stops, open **Battery settings** and allow unrestricted use for zRelay if available. Android may still limit background activity.
 - Closing the app from Recents keeps sharing active. If Android terminates it, recovery on the same boot requires saved Wi-Fi, unchanged settings, screen-off sharing enabled, no data limit and no stop timer. After recovery, approve any pending devices again. **Stop sharing** in the app or notification ends the session.
 - Under **Devices and timers**, set **Idle timeout** to 0 to keep approvals for the session. Revoke unused addresses because IPs can be reassigned. Check the stop timer and data limit separately. The data limit counts relayed uploads and downloads across all devices. Your carrier’s figures may differ.
-- Under **Proxy**, the default is 128 concurrent TCP connections across devices, adjustable from 16 to 192. One browser can use many connections. Retry a 503 after other transfers finish. Idle TCP tunnels close after 180 seconds independently of approval.
+- **Proxy → Concurrent TCP connections** sets a shared limit for all devices (default 128, range 16–192). UDP tunnels also count. Idle TCP tunnels close after 180 seconds independently of approval.
+- In **All apps**, Connect uses 128 as its limit until the phone reports its setting. It reserves room for DNS and new TCP connections and releases idle UDP tunnels under load. If the phone is full (HTTP 503), leave Connect running. New connections can succeed as others finish. If an app times out, retry the request in that app. You don’t need to choose **Reconnect** for this.
 - Connect tries signed HTTP checks after six seconds without UDP replies. On an unchanged link it waits up to 90 seconds after the last verified reply in browser mode or about 12 seconds in system mode. Losing the adapter or address can end the session sooner.
 
 **Save before disconnecting.** Press `q` then Enter to quit a manual session. In browser mode, exiting or disconnecting closes the dedicated window and removes its temporary profile.
@@ -384,7 +385,8 @@ Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 
 - **화면 잠금 → 잠금 상태에서 공유 유지**는 기본으로 켜져 있고 배터리를 더 씁니다. 끊긴다면 **배터리 설정 열기**에서 zRelay를 찾아 제한 없는 사용을 허용하세요. Android 절전 정책에 따라 통신이 제한될 수 있습니다.
 - 최근 앱에서 닫아도 공유는 계속됩니다. 안드로이드가 앱을 종료해도 재부팅 전에는 복구될 수 있습니다. 저장된 Wi-Fi, 변경 없는 설정, 잠금 중 공유 유지가 필요하며 데이터 한도와 자동 종료는 꺼져 있어야 합니다. 복구 후 승인 대기 중인 기기를 다시 승인하세요. 앱이나 알림의 **공유 종료**는 공유를 완전히 끝냅니다.
 - **기기와 시간 → 미사용 시 승인 만료**를 0으로 두면 공유 중 승인이 유지됩니다. IP가 재할당될 수 있으니 쓰지 않는 주소는 차단하세요. 자동 종료와 데이터 한도는 별개입니다. 데이터 한도는 모든 기기의 송수신량 합계로 계산해 통신사 집계와 다를 수 있습니다.
-- **프록시 → 동시 TCP 연결**은 모든 기기가 함께 쓰며 기본 128개, 조정 범위는 16~192개입니다. 한 브라우저도 여러 연결을 씁니다. 503이 뜨면 다른 전송이 끝난 뒤 재시도하세요. 180초간 쓰지 않은 터널은 승인 상태와 별도로 닫힙니다.
+- **프록시 → 동시 TCP 연결**에서 모든 기기가 함께 쓰는 한도를 설정합니다. 기본 128개이며 16~192개로 바꿀 수 있습니다. UDP 터널도 한도에 포함됩니다. 180초간 쓰지 않은 TCP 터널은 승인 상태와 별도로 닫힙니다.
+- **모든 앱**에서 Connect는 휴대폰의 설정값을 받기 전까지 128개를 기준으로 삼습니다. DNS 조회와 새 TCP 연결을 위해 여유를 두고, 연결이 몰리면 쓰지 않는 UDP 터널을 정리합니다. 휴대폰의 연결이 가득 차도(HTTP 503) Connect를 켜 두세요. 다른 전송이 끝나면 새로 연결할 수 있습니다. 앱에서 시간 초과가 뜨면 그 앱에서 요청만 다시 시도하세요. Connect에서 **다시 연결**을 누를 필요는 없습니다.
 - UDP 응답이 6초간 없으면 Connect가 서명된 HTTP 응답을 확인합니다. 어댑터와 IP가 유지되면 마지막 확인 후 전용 창은 최대 90초, 시스템 프록시 모드는 약 12초 기다립니다. 어댑터나 IP가 바뀌면 더 일찍 종료될 수 있습니다.
 
 **연결을 끊기 전에 저장하세요.** 수동 실행 중 `q`와 Enter로 종료합니다. 브라우저 모드에서는 종료하거나 연결이 끊기면 전용 창이 닫히고 임시 프로필이 삭제됩니다.

@@ -50,6 +50,12 @@ public final class UdpRelayTest {
             header.append((char)b);
         }
         assert header.toString().startsWith("HTTP/1.1 " + code + " ") : header;
+        if (code == 200) {
+            assert header.toString().equals("HTTP/1.1 200 Connection Established\r\n"
+                    + "X-ZRelay-Capacity: 16\r\n\r\n") : header;
+        } else {
+            assert header.indexOf("X-ZRelay-Capacity:") < 0 : header;
+        }
         return s;
     }
 

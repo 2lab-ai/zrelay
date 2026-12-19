@@ -55,18 +55,24 @@ public final class LocalProxyTest {
         return result.toString("ISO-8859-1");
     }
 
+    private static String readHeader(DataInputStream in) throws IOException {
+        StringBuilder header = new StringBuilder();
+        int tail = 0;
+        while (tail != 0x0d0a0d0a) {
+            check(header.length() < 32768, "Oversized response header");
+            int b = in.readUnsignedByte();
+            header.append((char)b);
+            tail = (tail << 8) | b;
+        }
+        return header.toString();
+    }
+
     private static String status(int port, String text, int code) throws IOException {
         try (Socket c = request(port, text)) {
             // An oversized request may cause a reset after the complete error response.
             DataInputStream in = new DataInputStream(new BufferedInputStream(c.getInputStream()));
-            StringBuilder header = new StringBuilder();
-            int tail = 0;
-            while (tail != 0x0d0a0d0a) {
-                check(header.length() < 32768, "Oversized response header");
-                int b = in.readUnsignedByte();
-                header.append((char)b);
-                tail = (tail << 8) | b;
-            }
+            String header = readHeader(in);
+            check(!header.contains("X-ZRelay-Capacity:"), "Capacity outside successful tunnel");
             Matcher length = LENGTH.matcher(header);
             check(length.find(), "Missing Content-Length");
             int size = Integer.parseInt(length.group(1));
@@ -358,15 +364,18 @@ public final class LocalProxyTest {
     private static void capacity(Inet4Address addr, LocalProxy.Gate gate, LocalProxy.Dialer dialer,
                                  ServerSocket upstream, int limit) throws Exception {
         int count = limit == 0 ? LocalProxy.DEFAULT_SESSIONS : limit;
-        String ok = "HTTP/1.1 200 Connection Established\r\n\r\n";
+        String ok = "HTTP/1.1 200 Connection Established" + EOL
+                + (limit == 0 ? "" : "X-ZRelay-Capacity: " + limit + EOL) + EOL;
         Socket[] clients = new Socket[count], peers = new Socket[count];
         approved = true;
         try (LocalProxy proxy = limit == 0 ? new LocalProxy(addr, 0, gate, dialer)
-                : new LocalProxy(addr, 0, gate, dialer, true, true, false, limit)) {
+                : new LocalProxy(addr, 0, gate, dialer, true, true, false, limit,
+                        null, ConnectDownloads.NONE, true, null, null)) {
             int port = proxy.port();
             for (int i = 0; i < count; i++) {
                 clients[i] = request(port, CONNECT);
-                check(ok.equals(read(clients[i], ok.length())), "Rejected tunnel " + (i + 1));
+                String header = readHeader(new DataInputStream(clients[i].getInputStream()));
+                check(ok.equals(header), "Wrong capacity for tunnel " + (i + 1) + ": " + header);
                 peers[i] = upstream.accept();
                 peers[i].setSoTimeout(3500);
             }
@@ -413,7 +422,7 @@ public final class LocalProxyTest {
                 check(name.equals("test.invalid"), "Wrong destination");
                 target.set(port);
                 return new Socket(bind, endpoint.getLocalPort());
-             }, false, true, false, 16, null, ConnectDownloads.NONE, true, null, null)) {
+             }, false, true, false, 192, null, ConnectDownloads.NONE, true, null, null)) {
             int port = relay.port();
             endpoint.setSoTimeout(3000);
             approved = false;
@@ -428,7 +437,7 @@ public final class LocalProxyTest {
             }
             status(port, CONNECT.replaceFirst(":443", ":22"), 400);
             check(target.get() == 0, "Invalid request dialed upstream");
-            String ok = "HTTP/1.1 200 Connection Established" + EOL + EOL;
+            String ok = "HTTP/1.1 200 Connection Established" + EOL + "X-ZRelay-Capacity: 192" + EOL + EOL;
             long beforeUp = up.get(), beforeDown = down.get();
             for (int dest : new int[]{1, 22, 80, 443, 3306, 65535}) {
                 try (Socket c = request(port, CONNECT.replace(":443", ":" + dest) + "AB");

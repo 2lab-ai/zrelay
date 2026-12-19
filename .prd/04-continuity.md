@@ -1,3 +1,5 @@
+Status: in-progress
+
 # Session continuity and recovery
 
 | Requirement | Acceptance |
@@ -8,6 +10,12 @@
 | T19 · Capacity | Exercise 128 concurrent authenticated tunnels at the default setting. Keep the local setup page reachable at capacity. Bound socket and buffer use independently of approved device count. |
 | T20 · Signing | Enforce the pinned certificate for a trusted APK. Missing or mismatched credentials must stop release signing. Exclude private keys from source, tests and artifacts. See [build verification](../docs/BUILD.md). |
 | T21 · Evidence | Test the same sources used to assemble the APK. Report host, emulator and [physical-device results](relay/loop.md) separately. |
+
+## T40 · All apps at capacity
+
+- Keep room for DNS and new TCP connections during a burst of ordinary UDP traffic. Reclaim idle UDP mappings under pressure without closing established TCP streams.
+- Fill the local connection budget or return HTTP 503 to CONNECT. Neither condition alone may trigger a TCP reset or a successful handshake. Free capacity, retransmit the SYN and verify data transfer on the same tunnel without **Reconnect**.
+- Keep the phone’s approval, signed session checks and data limits in force. A denial (HTTP 403) must still reject the connection. See [transport limits](08-transport.md#동시-연결).
 
 ## When a connection disappears
 

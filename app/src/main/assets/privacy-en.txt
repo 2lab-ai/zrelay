@@ -13,7 +13,7 @@ Nearby devices can see the network name. Devices on the private network can requ
 
 The proxy forwards traffic from approved local IP addresses, including requests made by laptop apps in the background. Android resolves hostnames sent to the proxy. DNS providers and network operators may observe connection details. Sites receive requests and the internet connection’s public IP address. The optional web test opens example.com. Those providers and sites apply their own retention policies.
 
-If you enable TCP, UDP and ping, approved laptops can send traffic to public servers on any TCP or UDP port and request ICMP Echo checks from the phone. The servers see your connection’s public IP address. Use encrypted applications. The relay does not add encryption.
+If you enable TCP, UDP and ping, approved laptops can send traffic to public servers on any TCP or UDP port and request ICMP Echo checks from the phone. The phone tells approved laptops its configured limit on simultaneous connections. The servers see your connection’s public IP address. Use encrypted applications. The relay does not add encryption.
 
 With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
 

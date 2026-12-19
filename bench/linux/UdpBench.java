@@ -17,7 +17,7 @@ public final class UdpBench {
     private static final int SIZE = 1200, BATCH = 8, SESSIONS = 64, WARMUP = 2048, ROUNDS = 8192;
     private static final byte[] REQUEST = "ZUDP bench.invalid:443 HTTP/1.1\r\nHost: bench.invalid:443\r\n\r\n"
             .getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] OK = "HTTP/1.1 200 Connection Established\r\n\r\n"
+    private static final byte[] OK = "HTTP/1.1 200 Connection Established\r\nX-ZRelay-Capacity: 16\r\n\r\n"
             .getBytes(StandardCharsets.US_ASCII);
     private static final ThreadMXBean METER = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
     private final byte[] frames = new byte[BATCH * (SIZE + 2)], payload = new byte[SIZE + 1];
