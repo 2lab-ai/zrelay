@@ -10,6 +10,12 @@ Use the phone's built-in comparison to choose a relay mode. Use a laptop downloa
 
 See [screen lock diagnostics](CONNECT.md#test-with-the-screen-locked) to investigate interrupted sessions.
 
+## Check battery use
+
+Measure idle sharing and downloads separately. For an idle test, keep the same laptop connected with no downloads, close the setup page and lock the phone. For an active test, use the same file, connection count and duration. Repeat both with the same screen state, starting charge, signal, temperature and background apps. Alternate test order. Record charge consumed per hour at idle and per GiB during transfers. Include an idle baseline with sharing off. A short run with no change in the displayed battery percentage is inconclusive.
+
+Keep **Keep sharing when locked** unchanged during a comparison. This option retains a partial wake lock to protect the connection. Stop sharing when finished to release it. CPU time, allocated bytes and timer counts help explain a result, but none measures energy directly.
+
 ## Connection setup
 
 If the preferred TCP connection stalls and the next vetted address belongs to the other IP family, [the connector](../app/src/main/java/ai/twolab/relay/Upstream.java) can try that address after 225 ms. It uses the same Android network and the original deadline. Only the winning socket carries application data. Up to four workers handle alternate attempts. The [stall test](../tests/UpstreamTest.java) isolates address selection from DNS, TLS and the mobile network.
@@ -25,6 +31,14 @@ Both directions of a CONNECT tunnel and unbounded HTTP responses qualify. Fixed-
 The default limit is 128 simultaneous forwards across approved devices, adjustable from 16 to 192. One browser can open many connections. Eight extra workers leave room for setup and status requests. When the slots are full a forward receives HTTP 503 if a worker is free. If all workers are busy, the proxy closes the incoming socket.
 
 Each direction starts with an 8 KiB buffer. Up to 64 directions can hold 64 KiB buffers, a total of 4 MiB for those large buffers. Socket buffers, thread stacks and other allocations are additional. Idle TCP connections time out after 180 seconds. Device approvals have their own timer. The [capacity test](../tests/LocalProxyTest.java) checks 16 and 128 simultaneous tunnels, overload handling, bidirectional traffic, revocation and recovery.
+
+The phone reuses its request buffer for outbound UDP frames. Only larger frames grow that buffer. The receive side reserves a full datagram plus an extra byte to detect oversized replies. On the laptop, the all-apps tunnel copies incoming packets into stack-owned storage once and reuses the outgoing TUN buffer. UDP replies fitting in the handshake reader borrow its storage until the write completes.
+
+## Background work
+
+- An empty proxy has no scheduled socket sweep. Active connections share one alarm for the nearest deadline. When a byte limit is set, active sessions still check for exhaustion at least once a second.
+- With no idle or stop timer set, the service checks a healthy link every four seconds. Faults and Wi-Fi change notifications bring checks forward. The local page pauses status requests in hidden tabs and refreshes when visible.
+- The All apps helper requests a signed session and approval check together. The signature covers the challenge, phone identity, session, mode and the laptop address observed by the phone. A signed identity-only reply still requires a separate approval request. A denial or invalid signature stops the check. Health checks never renew an idle grant.
 
 ## Linux benchmark
 
@@ -46,6 +60,17 @@ The benchmark runs three warm-ups for each configuration. Each transfer must pas
 - **Rate** measures combined payload per second across the streams, including socket setup, validation and end of stream.
 - **First byte** measures time per connection from socket creation to the first payload byte, including the CONNECT handshake where applicable.
 - **Delta** compares the medians of process medians. Higher throughput and lower latency are favorable. Variation in the direct TCP control helps identify host load.
+
+To simulate an origin with limited bandwidth, pass a fourth argument in decimal Mbit/s **per stream**. Compare CONNECT with Direct in the same process. Keep these logs separate from unrestricted runs. Two streams at 500 Mbit/s can send 1,000 Mbit/s together. An origin cap can hide differences in peak throughput. Always check first-byte latency too.
+
+```bash
+bash bench/linux/run.sh AB 8 5 100
+bash bench/linux/run.sh AB 16 7 500
+bash bench/linux/udp.sh
+(cd desktop && GOMAXPROCS=1 go test -run '^$' -bench '^BenchmarkPacket' -benchmem -benchtime=300ms -count=5)
+```
+
+The UDP loopback benchmark checks 1,200-byte payloads and reports Java allocations on relay threads per new session and per echo. The Go benchmarks isolate TUN packet handling and a short UDP flow with a simulated endpoint. Allocated bytes per operation exclude unrelated work and do not describe the resident memory of either app.
 
 For Java alone, run `bash bench/linux/run.sh A 1 2`. For cancellation and descriptor cleanup, run `bash bench/linux/cancel.sh`. For a native-only check, run `bash scripts/test-native.sh --bench`. The host adapter uses Linux file descriptors and a loopback dialer. These tests exclude Android scheduling, DNS, TLS, Wi-Fi and carrier service.
 

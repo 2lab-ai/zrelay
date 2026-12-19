@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -27,7 +28,10 @@ struct flow {
     int splice, eof, result;
     size_t size;
     unsigned char *payload;
-    double wall, cpu;
+    double wall, cpu, relay_cpu;
+    size_t batches;
+    long voluntary_switches;
+    int measure;
 };
 
 static void tcp(int *sender, int *receiver) {
@@ -124,7 +128,13 @@ static void partial(void) {
 static void *relay(void *arg) {
     struct flow *f = arg;
     unsigned char block[BLOCK];
-    size_t total = 0;
+    size_t total = 0, batches = 0;
+    struct rusage before, after;
+    double start_cpu = 0;
+    if (f->measure) {
+        CHECK(getrusage(RUSAGE_THREAD, &before) == 0);
+        start_cpu = seconds(CLOCK_THREAD_CPUTIME_ID);
+    }
     while (total < f->size) {
         int n;
         if (f->splice) {
@@ -137,8 +147,17 @@ static void *relay(void *arg) {
             send_all(f->dst, block, (size_t)n);
         }
         total += (size_t)n;
+        ++batches;
     }
+    if (f->measure) {
+        f->relay_cpu = seconds(CLOCK_THREAD_CPUTIME_ID) - start_cpu;
+        CHECK(getrusage(RUSAGE_THREAD, &after) == 0);
+        f->voluntary_switches = after.ru_nvcsw - before.ru_nvcsw;
+        CHECK(f->voluntary_switches >= 0 && f->relay_cpu >= 0);
+    }
+    f->batches = batches;
     CHECK(total == f->size);
+    CHECK(batches >= (total + BLOCK - 1) / BLOCK && batches <= total);
     if (f->eof) {
         CHECK(pump(f) == 0);
         CHECK(shutdown(f->dst, SHUT_WR) == 0);
@@ -243,6 +262,7 @@ static double median(double v[RUNS]) {
 
 static void bench(void) {
     struct flow f = start();
+    f.measure = 1;
     f.size = 64*MIB;
     f.payload = malloc(f.size);
     unsigned char *out = malloc(f.size);
@@ -252,7 +272,9 @@ static void bench(void) {
         x ^= x << 13; x ^= x >> 17; x ^= x << 5;
         f.payload[i] = (unsigned char)x;
     }
-    double rates[2][RUNS], costs[2][RUNS];
+    double rates[2][RUNS], costs[2][RUNS], relay_costs[2][RUNS];
+    double batches[2][RUNS], switches[2][RUNS];
+    double mib = (double)f.size / MIB;
     printf("TCP loopback, same two TCP connections, 64 MiB, pipe %d bytes, 1 warmup + %d samples per path\n",
             fcntl(f.p[0], F_GETPIPE_SZ), RUNS);
     for (int i=0; i<=RUNS; i++) {
@@ -261,8 +283,11 @@ static void bench(void) {
             f.splice = k;
             transfer(&f, out);
             if (!i) continue;
-            rates[k][i-1] = 64/f.wall;
-            costs[k][i-1] = 1000*f.cpu/64;
+            rates[k][i-1] = mib/f.wall;
+            costs[k][i-1] = 1000*f.cpu/mib;
+            relay_costs[k][i-1] = 1000*f.relay_cpu/mib;
+            batches[k][i-1] = f.batches/mib;
+            switches[k][i-1] = f.voluntary_switches/mib;
             printf("%d %-5s %7.1f MiB/s  %.3f CPU ms/MiB\n",
                     i, k ? "pump" : "copy", rates[k][i-1], costs[k][i-1]);
         }
@@ -270,6 +295,9 @@ static void bench(void) {
     for (int k=0; k<2; k++) {
         printf("median %-5s %7.1f MiB/s  %.3f CPU ms/MiB (whole process)\n",
                 k ? "pump" : "copy", median(rates[k]), median(costs[k]));
+        // A batch can need several syscalls. A context switch is not a device wakeup.
+        printf("relay  %-5s %.3f CPU ms/MiB  %.2f batches/MiB  %.2f voluntary switches/MiB\n",
+                k ? "pump" : "copy", median(relay_costs[k]), median(batches[k]), median(switches[k]));
     }
     free(f.payload);
     free(out);

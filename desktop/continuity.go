@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -97,20 +98,36 @@ func localTransport(ip net.IP) *http.Transport {
 	return tr
 }
 
-func verifyHTTPReply(p phone, local *net.IPNet, nonce string, res *http.Response) bool {
+type proofResult int
+
+const (
+	invalidProof proofResult = iota
+	identityProof
+	approvalProof
+)
+
+func verifyHTTPReply(p phone, local *net.IPNet, nonce string, res *http.Response, checkApproval bool) proofResult {
 	if res.StatusCode != http.StatusOK || res.ContentLength > 512 {
-		return false
+		return invalidProof
 	}
 	media, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if err != nil || media != "text/plain" {
-		return false
+		return invalidProof
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, 513))
 	if err != nil || len(body) > 512 {
-		return false
+		return invalidProof
 	}
-	verified, ok := verifyStatement(string(body), net.ParseIP(p.host), local, nonce)
-	return ok && p.sameSession(verified)
+	raw := string(body)
+	approval := checkApproval && p.full && strings.HasPrefix(raw, "ZRA ")
+	verified, ok := verifyStatement(raw, net.ParseIP(p.host), local, nonce, approval)
+	if !ok || !p.sameSession(verified) {
+		return invalidProof
+	}
+	if approval {
+		return approvalProof
+	}
+	return identityProof
 }
 
 // No redirects, cookies, environment proxy or third-party endpoint. An HTTP
@@ -137,13 +154,20 @@ func (m *monitor) matches(p phone) bool {
 }
 
 func httpProof(ctx context.Context, p phone, local *net.IPNet) bool {
+	return requestProof(ctx, p, local, false) == identityProof
+}
+
+func requestProof(ctx context.Context, p phone, local *net.IPNet, checkApproval bool) proofResult {
 	nonce, err := challengeNonce()
 	if err != nil {
-		return false
+		return invalidProof
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"discover/"+nonce, nil)
 	if err != nil {
-		return false
+		return invalidProof
+	}
+	if checkApproval {
+		req.Header.Set("X-ZRelay-Check", "approval")
 	}
 	const timeout = 1500 * time.Millisecond
 	client := http.Client{Timeout: timeout, Transport: localTransport(local.IP),
@@ -151,11 +175,12 @@ func httpProof(ctx context.Context, p phone, local *net.IPNet) bool {
 	started := time.Now()
 	res, err := client.Do(req)
 	if err != nil {
-		return false
+		return invalidProof
 	}
 	defer res.Body.Close()
-	if !verifyHTTPReply(p, local, nonce, res) || elapsed(time.Now(), started, timeout) {
-		return false
+	proof := verifyHTTPReply(p, local, nonce, res, checkApproval)
+	if elapsed(time.Now(), started, timeout) {
+		return invalidProof
 	}
-	return true
+	return proof
 }

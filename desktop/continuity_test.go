@@ -81,7 +81,7 @@ func TestSignedHTTPLiveness(t *testing.T) {
 	p.pin = pin
 	verify := func(peer phone, nonce, raw string, status int, media string) bool {
 		res := &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{media}}, Body: io.NopCloser(strings.NewReader(raw)), ContentLength: -1}
-		return verifyHTTPReply(peer, sampleNetwork(), nonce, res)
+		return verifyHTTPReply(peer, sampleNetwork(), nonce, res, false) == identityProof
 	}
 	if !verify(p, challenge, packet, 200, "text/plain; charset=utf-8") {
 		t.Fatal("valid HTTP signature rejected")

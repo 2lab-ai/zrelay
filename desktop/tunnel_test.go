@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -59,6 +60,31 @@ func TestTunnelScope(t *testing.T) {
 		if _, _, err := x.resolve(a); err == nil {
 			t.Fatal("accepted", key)
 		}
+	}
+}
+
+func TestApprovalProbeRequests(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/status" {
+			t.Error("unexpected approval path")
+		}
+		calls.Add(1)
+		fmt.Fprint(w, "approved")
+	}))
+	defer srv.Close()
+	p := phone{host: "127.0.0.1", port: srv.Listener.Addr().(*net.TCPAddr).Port, full: true, link: linkID{address: "127.0.0.1"}}
+	ctx := context.Background()
+	if !tunnelApproved(ctx, p, approvalProof) || tunnelApproved(ctx, p, invalidProof) || calls.Load() != 0 {
+		t.Fatal("combined proof or failed check triggered another HTTP connection")
+	}
+	if !tunnelApproved(ctx, p, identityProof) || calls.Load() != 1 {
+		t.Fatal("identity-only response skipped approval check")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if tunnelApproved(ctx, p, approvalProof) || tunnelApproved(ctx, p, identityProof) || calls.Load() != 1 {
+		t.Fatal("cancelled setup accepted a proof or retried")
 	}
 }
 

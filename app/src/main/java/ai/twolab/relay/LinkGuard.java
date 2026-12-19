@@ -14,6 +14,15 @@ final class LinkGuard {
     int generation() { return generation; }
     boolean current(int token) { return !stopped && token == generation; }
     boolean checking() { return misses > 0; }
+    long checkInterval(boolean hint) { return checking() || hint ? 1000L : 4000L; }
+
+    // A late framework reply must not cause a zero-delay loop. Timers still
+    // need their one-second elapsed-realtime sweep, including after sleep.
+    long monitorDelay(boolean hint, long sinceCheck, boolean inFlight, boolean timed) {
+        long delay = Math.max(0L, checkInterval(hint) - sinceCheck);
+        if (delay == 0 && inFlight) return 1000L;
+        return timed ? Math.min(delay, 1000L) : delay;
+    }
     void stop() { stopped = true; ++generation; }
     void ready(long now) {
         misses = absent = 0;

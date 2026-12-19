@@ -95,7 +95,8 @@ public final class LocalProxyTest {
         String request = local(port, path), proof = "ZR1 " + nonce + " 127.0.0.1 " + port + " proof==";
         status(port, request, 404);
         AtomicInteger calls = new AtomicInteger();
-        proxy.setDiscoveryResponder(bytes -> {
+        proxy.setDiscoveryResponder((bytes, ip) -> {
+            check(ip == null, "Ordinary liveness requested an approval");
             calls.incrementAndGet();
             check(("ZR1 " + nonce).equals(new String(bytes, StandardCharsets.US_ASCII)), "Wrong challenge");
             return proof.getBytes(StandardCharsets.US_ASCII);
@@ -115,9 +116,35 @@ public final class LocalProxyTest {
                 status(port, local(port, malformed), 404);
             }
             check(calls.get() == 1, "Malformed or non-local request reached signer");
-            proxy.setDiscoveryResponder(bytes -> null);
+            String auth = request.replace("Host:", "X-ZRelay-Check: approval" + EOL + "Host:");
+            proxy.setDiscoveryResponder((bytes, ip) -> {
+                check(LOCAL_IP.equals(ip), "Approval did not use socket peer");
+                calls.incrementAndGet();
+                return proof.getBytes(StandardCharsets.US_ASCII);
+            });
+            status(port, auth, 403);
+            exhausted = false;
+            status(port, auth, 403);
+            approved = true;
+            try {
+                status(port, auth, 200);
+                status(port, auth.replace("approval", "anything"), 400);
+                status(port, auth.replace("Host:", "X-ZRelay-Check: approval" + EOL + "Host:"), 400);
+                status(port, auth.replace(path, "/"), 400);
+                status(port, auth.replace(path, "http://test.invalid/").replace(LOCAL_IP + ":" + port, "test.invalid"), 400);
+                check(calls.get() == 2, "Denied or malformed request reached signer");
+                proxy.setDiscoveryResponder((bytes, ip) -> {
+                    exhausted = true;
+                    return proof.getBytes(StandardCharsets.US_ASCII);
+                });
+                status(port, auth, 403);
+                exhausted = false;
+            } finally {
+                approved = false;
+            }
+            proxy.setDiscoveryResponder((bytes, ip) -> null);
             status(port, request, 503);
-            proxy.setDiscoveryResponder(bytes -> { throw new IOException("Unavailable"); });
+            proxy.setDiscoveryResponder((bytes, ip) -> { throw new IOException("Unavailable"); });
             status(port, request, 503);
         } finally {
             proxy.setDiscoveryResponder(null);
@@ -424,6 +451,34 @@ public final class LocalProxyTest {
         }
     }
 
+    private static void idleTimer(Inet4Address local, LocalProxy.Gate gate) throws Exception {
+        java.lang.reflect.Field field = LocalProxy.class.getDeclaredField("timer");
+        field.setAccessible(true);
+        java.util.concurrent.ScheduledThreadPoolExecutor timer;
+        try (LocalProxy relay = new LocalProxy(local, 0, new SessionMeter(gate, 0),
+                (host, port) -> { throw new AssertionError("Unexpected upstream"); })) {
+            timer = (java.util.concurrent.ScheduledThreadPoolExecutor)field.get(relay);
+            check(timer.getQueue().isEmpty(), "Idle relay scheduled a heartbeat");
+            int wpad = relay.startWpad(0);
+            try (Socket regular = request(relay.port(), "GET ")) {
+                for (int n = 0; n < 200 && timer.getQueue().isEmpty(); n++) Thread.sleep(5);
+                check(timer.getQueue().size() == 1, "Missing header alarm");
+                try (Socket early = request(wpad, "GET ")) {
+                    early.setSoTimeout(6000);
+                    closed(early);
+                }
+                for (int n = 0; n < 200 && timer.getCompletedTaskCount() == 0; n++) Thread.sleep(5);
+                check(timer.getCompletedTaskCount() == 1 && timer.getQueue().size() == 1,
+                        "WPAD did not replace and rearm the header alarm");
+                send(regular, local(relay.port(), "/status").substring(4));
+                check(read(regular, 12).equals("HTTP/1.1 200"), "Regular header expired with WPAD");
+                for (int n = 0; n < 200 && !timer.getQueue().isEmpty(); n++) Thread.sleep(5);
+                check(timer.getQueue().isEmpty(), "Last socket did not disarm the timer");
+            }
+        }
+        check(timer.isShutdown() && timer.getQueue().isEmpty(), "Timer survived shutdown");
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address local = (Inet4Address)InetAddress.getByName(LOCAL_IP);
         LocalProxy.Gate gate = new LocalProxy.Gate() {
@@ -445,6 +500,7 @@ public final class LocalProxyTest {
                 down.addAndGet(in);
             }
         };
+        idleTimer(local, gate);
         int port;
         try (ServerSocket upstream = new ServerSocket(0, 5, local)) {
             upstream.setSoTimeout(3500);

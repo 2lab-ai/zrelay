@@ -2,6 +2,7 @@ package ai.twolab.relay;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -13,6 +14,7 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import java.util.zip.CRC32;
 
 /** JVM transport benchmark. No DNS, TLS, radio or internet access. */
@@ -23,7 +25,7 @@ public final class RelayBench {
     private static final byte[] OK = "HTTP/1.1 200 Connection Established\r\n\r\n"
             .getBytes(StandardCharsets.US_ASCII);
     private final Inet4Address loop;
-    private final int mib;
+    private final int mib, mbps;
     private final byte[] block = new byte[MIB];
     private final long expected;
     private final ExecutorService workers = Executors.newFixedThreadPool(4, r -> {
@@ -32,8 +34,9 @@ public final class RelayBench {
         return t;
     });
 
-    RelayBench(int mib) throws IOException {
+    RelayBench(int mib, int mbps) throws IOException {
         this.mib = mib;
+        this.mbps = mbps;
         loop = (Inet4Address) InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
         new Random(42).nextBytes(block);
         CRC32 crc = new CRC32();
@@ -49,7 +52,33 @@ public final class RelayBench {
             s.setSoTimeout(10000);
             if (s.getInputStream().read() != 42) throw new IOException("Bad trigger");
             OutputStream out = s.getOutputStream();
-            for (int i = 0; i < mib; i++) out.write(block);
+            if (mbps == 0) {
+                for (int i = 0; i < mib; i++) out.write(block);
+            } else {
+                pacedSend(out);
+            }
+        }
+    }
+
+    private void pacedSend(OutputStream out) throws IOException {
+        // One clock per stream. Use absolute deadlines so scheduler delays do not accumulate.
+        int chunk = Math.min(MIB, mbps * 125); // One millisecond at the requested decimal Mbit/s.
+        long start = System.nanoTime();
+        out.write(block, 0, 1); // Keep the first-byte measurement free of the pacing interval.
+        for (int i = 0; i < mib; i++) {
+            int offset = i == 0 ? 1 : 0;
+            while (offset < MIB) {
+                int n = Math.min(chunk, MIB - offset);
+                long bytes = (long)i * MIB + offset + n;
+                long deadline = start + bytes * 8000L / mbps;
+                long wait;
+                while ((wait = deadline - System.nanoTime()) > 0) {
+                    LockSupport.parkNanos(wait);
+                    if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+                }
+                out.write(block, offset, n);
+                offset += n;
+            }
         }
     }
 
@@ -87,6 +116,7 @@ public final class RelayBench {
             throws Exception {
         // Alternate direct and tunneled rounds. Both include startup, payload checks and EOF.
         double[][] rates = new double[2][rounds], first = new double[2][rounds * streams];
+        long timeout = 30 + (mbps == 0 ? 0 : (long)mib * MIB * 8 / (mbps * 1_000_000L));
         for (int r = -WARMUP; r < rounds; r++) {
             for (int mode = 0; mode <= 1; mode++) {
                 boolean tunnel = mode == 1;
@@ -99,7 +129,7 @@ public final class RelayBench {
                 for (int i = 0; i < streams; i++)
                     receive[i] = workers.submit(() -> download(port, tunnel));
                 for (int i = 0; i < streams; i++) {
-                    long elapsed = (long) receive[i].get(30, TimeUnit.SECONDS);
+                    long elapsed = (long) receive[i].get(timeout, TimeUnit.SECONDS);
                     if (r >= 0) first[mode][r * streams + i] = elapsed / 1e6;
                 }
                 long elapsed = System.nanoTime() - start;
@@ -135,8 +165,10 @@ public final class RelayBench {
                  return new Socket(loop, origin.getLocalPort());
              }, true, true, false, LocalProxy.DEFAULT_SESSIONS, kernel)) {
             origin.setSoTimeout(10000);
-            System.out.printf("Loopback only, approved test gate, %d MiB/stream, %d warmups, %d rounds.%n",
-                    mib, WARMUP, rounds);
+            // Keep paced logs out of the unrestricted benchmark's summary.
+            String cap = mbps == 0 ? "" : "origin " + mbps + " Mbit/s per stream, ";
+            System.out.printf("Loopback only, approved test gate, %d MiB/stream, %s%d warmups, %d rounds.%n",
+                    mib, cap, WARMUP, rounds);
             System.out.println("Path    N   Median total rate   Median first payload byte");
             measure(origin, proxy, 1, rounds);
             measure(origin, proxy, 2, rounds);
@@ -157,15 +189,18 @@ public final class RelayBench {
     public static void main(String[] args) throws Exception {
         int size = args.length > 0 ? Integer.parseInt(args[0]) : 64;
         int rounds = args.length > 1 ? Integer.parseInt(args[1]) : 9;
-        boolean splice = args.length == 3 && args[2].equals("splice");
-        if (size < 1 || size > 1024 || rounds < 1 || rounds > 1000 || (args.length > 2 && !splice))
-            throw new IllegalArgumentException("Usage: scripts/bench.sh [MiB 1..1024] [rounds 1..1000]");
+        boolean splice = args.length > 2 && args[2].equals("splice");
+        int rateIndex = splice ? 3 : 2;
+        int mbps = args.length > rateIndex ? Integer.parseInt(args[rateIndex]) : 0;
+        if (size < 1 || size > 1024 || rounds < 1 || rounds > 1000 || args.length > rateIndex + 1 ||
+                (args.length > rateIndex && (mbps < 1 || mbps > 10000)))
+            throw new IllegalArgumentException("Usage: RelayBench [MiB 1..1024] [rounds 1..1000] [splice] [Mbit/s per stream 1..10000]");
         LocalProxy.Kernel kernel = null;
         if (splice) {
             kernel = (LocalProxy.Kernel)Class.forName("ai.twolab.relay.KernelRelay")
                     .getDeclaredMethod("available").invoke(null);
             if (kernel == null) throw new AssertionError("Kernel relay unavailable");
         }
-        new RelayBench(size).run(rounds, kernel);
+        new RelayBench(size, mbps).run(rounds, kernel);
     }
 }
