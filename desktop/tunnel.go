@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -32,26 +34,31 @@ func laptopApproved(ctx context.Context, p phone) bool {
 }
 
 func relayStatus(ctx context.Context, p phone) (int, bool) {
+	capacity, _, approved := relayCapabilities(ctx, p)
+	return capacity, approved
+}
+
+func relayCapabilities(ctx context.Context, p phone) (capacity int, udpSource, approved bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"status", nil)
 	if err != nil {
-		return 0, false
+		return 0, false, false
 	}
 	client := http.Client{Timeout: 1800 * time.Millisecond, Transport: localTransport(net.ParseIP(p.link.address)),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, false
+		return 0, false, false
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32))
 	if err != nil || resp.StatusCode != http.StatusOK || string(body) != "approved" || ctx.Err() != nil {
-		return 0, false
+		return 0, false, false
 	}
 	if !p.full {
-		return 0, true
+		return 0, false, true
 	}
-	capacity, err := muxAdvertisement(resp.Header)
-	return capacity, err == nil
+	capacity, err = muxAdvertisement(resp.Header)
+	return capacity, capacity > 0 && offersUDPSource(resp.Header), err == nil
 }
 
 // Deployed phones that ignore the optional check header return a signed
@@ -79,7 +86,7 @@ var startPrimary func(context.Context, string, phone) (restore func() error, hea
 type networkRequest struct {
 	Phone, Local, Session, Pin, Nonce, Lang string
 	Index                                   int
-	Primary                                 bool
+	Primary, UI                             bool
 }
 
 func (v networkRequest) resolve(links linkTable) (phone, relay, error) {
@@ -101,17 +108,17 @@ func (v networkRequest) resolve(links linkTable) (phone, relay, error) {
 	return phone{}, relay{}, fullUnavailable
 }
 
-func launchTunnel(ctx context.Context, p phone, events ...func(bool)) (func() error, error) {
+func launchTunnel(ctx context.Context, p phone, events helperEvents) (func() error, error) {
 	if !p.full || !laptopApproved(ctx, p) {
 		return nil, registrationError{fullUnavailable}
 	}
-	return startNetworkHelper(ctx, p, runElevated, events...)
+	return startNetworkHelper(ctx, p, runElevated, events)
 }
 
-func startNetworkHelper(ctx context.Context, p phone, launch func(string, string, string) error, events ...func(bool)) (func() error, error) {
+func startNetworkHelper(ctx context.Context, p phone, launch func(string, string, string) error, events helperEvents) (func() error, error) {
 	notify := func(ready bool) {
-		for _, event := range events {
-			event(ready)
+		if events.state != nil {
+			events.state(ready)
 		}
 	}
 	exe, err := os.Executable()
@@ -125,7 +132,7 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 	request, err := json.Marshal(networkRequest{
 		Phone: net.JoinHostPort(p.host, strconv.Itoa(p.port)), Local: p.link.address,
 		Session: p.session, Pin: p.pin, Nonce: token, Lang: language,
-		Index: p.link.index, Primary: macPrimaryRequested,
+		Index: p.link.index, Primary: macPrimaryRequested, UI: events.ui != nil,
 	})
 	if err != nil {
 		return nil, err
@@ -181,6 +188,8 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 		c.SetDeadline(time.Time{})
 		stop := context.AfterFunc(session, func() { c.CloseWrite(); c.SetReadDeadline(time.Now().Add(20 * time.Second)) })
 		defer stop()
+		ready := false
+		var sending atomic.Bool
 		for {
 			msgline, err := in.ReadSlice('\n')
 			if err != nil {
@@ -190,8 +199,23 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				done <- errors.New(msg("Could not verify network cleanup.", "네트워크 설정 복구를 확인하지 못했습니다."))
 				return
 			}
+			if body, ok := bytes.CutPrefix(msgline, []byte(linkStatsPrefix)); ok {
+				if ready && events.ui != nil && session.Err() == nil {
+					if detail, valid := decodeLinkStats(body[:len(body)-1]); valid && sending.CompareAndSwap(false, true) {
+						// A stalled UI must never hold up shutdown or accumulate samples.
+						go func() {
+							defer sending.Store(false)
+							if session.Err() == nil {
+								events.ui.emit("linkstats", detail)
+							}
+						}()
+					}
+				}
+				continue
+			}
 			switch string(msgline) {
 			case "ready\n":
+				ready = true
 				notify(true)
 				if macPrimaryRequested {
 					fmt.Println(msg("Temporary IPv4 default active · phone reachable over Wi-Fi", "임시 IPv4 기본 경로 적용 완료 · 휴대전화 Wi-Fi 경로 확인"))
@@ -238,7 +262,7 @@ func networkHelper(port, hash string) error {
 	p, r, err := v.resolve(networks())
 	if err == nil {
 		language = v.Lang
-		err = serveNetwork(ctx, p, r, c, v.Primary)
+		err = serveNetwork(ctx, p, r, c, v.Primary, v.UI)
 	}
 	if err != nil {
 		fmt.Fprintln(c, err)
@@ -247,25 +271,31 @@ func networkHelper(port, hash string) error {
 	return err
 }
 
-func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, primary bool) (result error) {
+func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, primary, ui bool) (result error) {
 	if primary && startPrimary == nil {
 		return os.ErrInvalid
 	}
 	// Re-check the signed identity and authorization after the OS prompt.
+	var phoneUs int64
 	valid := func() bool {
 		links := networks()
-		return ctx.Err() == nil && links.contains(p) && tunnelApproved(ctx, p, requestProof(ctx, p, links[p.link], true))
+		if ctx.Err() != nil || !links.contains(p) {
+			return false
+		}
+		proof, elapsed := timedProof(ctx, p, links[p.link], true)
+		phoneUs = elapsed.Microseconds()
+		return tunnelApproved(ctx, p, proof)
 	}
 	if !valid() {
 		return fullUnavailable
 	}
 	// Select a transport only after the helper verified the signed peer,
 	// the local interface and approval. This request never registers a device.
-	capacity, approved := relayStatus(ctx, p)
+	capacity, udpSource, approved := relayCapabilities(ctx, p)
 	if !approved {
 		return fullUnavailable
 	}
-	r.muxCapacity = capacity
+	r.muxCapacity, r.udpSource = capacity, udpSource
 	name, err := deviceName()
 	if err != nil {
 		return err
@@ -294,7 +324,8 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ended := make(chan error, 1)
-	go func() { ended <- runPackets(session, device, r) }()
+	packets := newPacketSession(session, r)
+	go func() { ended <- packets.run(device) }()
 	restore, err := setupRoutes(name, p)
 	if err != nil {
 		return err
@@ -324,9 +355,22 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 	if _, err := fmt.Fprintln(control, "ready"); err != nil {
 		return err
 	}
+	link := ""
+	if ui {
+		if iface, err := net.InterfaceByIndex(p.link.index); err == nil {
+			link = deviceLabel(iface.Name)
+		}
+	}
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	for {
+		if ui && ctx.Err() == nil {
+			stats := packets.snapshot()
+			stats.PhoneUs, stats.Iface, stats.Link, stats.Primary = phoneUs, deviceLabel(name), link, primary
+			if err := stats.writeTo(control); err != nil {
+				return err
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return nil

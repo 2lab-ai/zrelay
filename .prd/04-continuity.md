@@ -19,6 +19,12 @@ Status: in-progress
 - Fill the local connection budget, return HTTP 503 to CONNECT or return BUSY on a stream. No reset or successful handshake should reach the app merely because capacity ran out. Free capacity, retransmit the SYN and verify data transfer on the same tunnel without **Reconnect**.
 - Keep the phone’s approval, signed session checks and data limits in force. A denial (HTTP 403) must still reject the connection. See [transport limits](08-transport.md#동시-연결).
 
+## T41 · Network status during interruptions
+
+- Use the existing signed phone check to update [Mac network status](10-network-status.md). Keep the phone response separate from the selected Tailscale device and Internet checks. Status reads never extend a grant.
+- Clear measurements across sleep, interface changes and tunnel replacement. Ignore late results from the prior connection. Restore the selected device check on wake. Stopping the check forgets the selection.
+- Compare signed phone response time, tunnel rates, peer replies and path before and after phone screen lock. Record interruptions separately from test results on an unlocked phone. Leave system power settings unchanged.
+
 ## When a connection disappears
 
 - T35 · Keep live tunnels during a transient address lookup failure. Block new access while checking. Stop for a conflicting owner, changed address, lost permission or disabled Wi-Fi.

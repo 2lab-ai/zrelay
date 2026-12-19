@@ -42,6 +42,7 @@ func (o *relayOptions) selected() bool {
 
 type relay struct {
 	muxCapacity int
+	udpSource   bool
 	addr        string
 	dial        net.Dialer
 }

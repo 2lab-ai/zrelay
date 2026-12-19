@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 final class MuxProtocol {
     static final int OPEN_TCP = 1, OPEN_UDP = 2, READY = 3, DATA = 4;
     static final int FIN = 5, RESET = 6, BUSY = 7, WINDOW = 8;
+    static final int OPEN_UDP_SOURCE = 9;
     static final int HEADER = 7, TCP_SIZE = 16384, UDP_SIZE = 65507, CREDIT = 65536;
 
     private MuxProtocol() {}
@@ -24,6 +25,9 @@ final class MuxProtocol {
             case OPEN_TCP:
             case OPEN_UDP:
                 if (length == 6 || length == 18) return;
+                break;
+            case OPEN_UDP_SOURCE:
+                if (length == 8 || length == 20) return;
                 break;
             case DATA:
                 if (length <= UDP_SIZE) return;

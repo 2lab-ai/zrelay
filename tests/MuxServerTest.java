@@ -2,9 +2,11 @@ package ai.twolab.relay;
 
 import java.io.*;
 import java.net.*;
-import java.nio.channels.DatagramChannel;
+import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** End-to-end loopback checks of admission, framing and the shared forwarding budget. */
@@ -55,7 +57,7 @@ public final class MuxServerTest {
     private static void reject(int port, String raw, int code) throws IOException {
         try (Socket c = request(port, raw)) {
             String reply = header(c, code);
-            if (reply.contains("X-ZRelay-Mux:") || reply.contains("X-ZRelay-Capacity:"))
+            if (reply.contains("X-ZRelay-UDP-Source:") || reply.contains("X-ZRelay-Mux:") || reply.contains("X-ZRelay-Capacity:"))
                 throw new AssertionError("Exposed capabilities");
         }
     }
@@ -141,8 +143,188 @@ public final class MuxServerTest {
         assert tiny.carriers == 4 && tiny.streams == 16 && tiny.pipes == 0;
     }
 
+    // Map approved numeric targets to owned loopback ports. The real selector,
+    // packet accounting and nonblocking sockets remain in use.
+    private static final class UdpLab implements MuxServer.Connector, Closeable {
+        final DatagramSocket[] origins = new DatagramSocket[17];
+        final CopyOnWriteArrayList<DatagramSocket> bound = new CopyOnWriteArrayList<>();
+        final byte[] prefix = InetAddress.getByName("64:ff9b::").getAddress();
+        volatile Object network = this;
+
+        UdpLab(InetAddress loop) throws IOException {
+            for (int i = 0; i < origins.length; i++) {
+                origins[i] = new DatagramSocket(0, loop);
+                origins[i].setSoTimeout(3000);
+            }
+        }
+
+        public SocketChannel tcp(InetAddress address, int port) { throw new AssertionError("Unexpected TCP"); }
+
+        public MuxServer.UdpRoute udp(InetAddress address, int port) throws IOException {
+            if (address.isLoopbackAddress()) throw new AssertionError("Private destination reached connector");
+            if (Upstream.candidates(new InetAddress[]{address}, prefix, 96).length != 1)
+                throw new LocalProxy.DialFailure(LocalProxy.Problem.ADDRESS);
+            DatagramSocket dst = origins[port == 53 ? 0 : port - 100];
+            return new MuxServer.UdpRoute(network, (InetSocketAddress) dst.getLocalSocketAddress(), socket -> {
+                bound.add(socket);
+                if (port == 100) throw new SocketException("ENOBUFS");
+            });
+        }
+
+        public void close() { for (DatagramSocket s : origins) s.close(); }
+    }
+
+    private static byte[] target(String ip, int port, int token) throws IOException {
+        byte[] address = InetAddress.getByName(ip).getAddress();
+        return ByteBuffer.allocate(address.length + 4).put(address).putShort((short) port).putShort((short) token).array();
+    }
+
+    private static void openUDP(Socket c, int id, int port) throws IOException {
+        send(c, 9, id, target("1.1.1.1", port, 65535));
+        receive(c, 3, id, 0);
+    }
+
+    private static SocketAddress upload(Socket c, int id, DatagramSocket dst, byte... payload) throws IOException {
+        send(c, 4, id, payload);
+        DatagramPacket packet = new DatagramPacket(new byte[payload.length + 1], payload.length + 1);
+        dst.receive(packet);
+        if (!Arrays.equals(payload, Arrays.copyOf(packet.getData(), packet.getLength())))
+            throw new AssertionError("UDP payload or boundary changed");
+        return packet.getSocketAddress();
+    }
+
+    private static void reply(DatagramSocket from, SocketAddress dst, byte... payload) throws IOException {
+        from.send(new DatagramPacket(payload, payload.length, dst));
+    }
+
+    private static void sharedUDP(Inet4Address loop) throws Exception {
+        Gate gate = new Gate();
+        SessionMeter meter = new SessionMeter(gate, 1);
+        try (UdpLab lab = new UdpLab(loop);
+             LocalProxy proxy = new LocalProxy(loop, 0, meter, (h,p) -> { throw new AssertionError("Direct"); },
+                     false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, lab)) {
+            int port = proxy.port();
+            String mux = get(port, "/mux").replace("GET ", "ZMUX ");
+            reject(port, mux, 403);
+            gate.approved = true;
+            for (byte[] invalid : new byte[][] {TARGET, new byte[18], target("1.1.1.1", 101, 0),
+                    target("1.1.1.1", 0, 1)}) {
+                try (Socket c = request(port, mux)) {
+                    header(c, 200);
+                    send(c, 9, 1, invalid);
+                    closed(c);
+                }
+            }
+            assert lab.bound.isEmpty();
+            DatagramSocket a = lab.origins[1], b = lab.origins[2], unrelated = lab.origins[3];
+            try (Socket c = request(port, mux); Socket other = request(port, mux)) {
+                header(c, 200);
+                header(other, 200);
+                openUDP(c, 1, 101);
+                openUDP(c, 2, 102);
+                assert lab.bound.size() == 1 && !lab.bound.get(0).getChannel().isBlocking();
+                SocketAddress source = upload(c, 1, a, (byte)7);
+                reply(unrelated, source, (byte)1);
+                if ("Linux".equals(System.getProperty("os.name"))) {
+                    try (DatagramSocket wrongIP = new DatagramSocket(a.getLocalPort(), InetAddress.getByName("127.0.0.2"))) {
+                        reply(wrongIP, source, (byte)1);
+                    }
+                }
+                reply(b, source, (byte)2); // OPEN without a successful send grants no reply access.
+                reply(a, source, (byte)3);
+                assert receive(c, 4, 1, 1)[0] == 3;
+                assert source.equals(upload(c, 2, b)); // Empty packets count as sends.
+                reply(b, source);
+                receive(c, 4, 2, 0);
+                assert meter.total() == 2 && meter.remaining() == 999998;
+
+                send(c, 9, 3, target("1.1.1.1", 101, 65535)); // Duplicate must not replace the owner.
+                receive(c, 6, 3, 0);
+                send(c, 9, 4, target(IP, 103, 65535));
+                receive(c, 6, 4, 0);
+                send(c, 9, 5, target("64:ff9b::101:101", 101, 65535));
+                receive(c, 3, 5, 0);
+                assert !source.equals(upload(c, 5, a, (byte)4)); // Other address family.
+                send(c, 9, 6, target("64:ff9b::a00:1", 103, 65535)); // Private NAT64 on reuse.
+                receive(c, 6, 6, 0);
+                send(c, 6, 5);
+                openUDP(other, 1, 101);
+                assert !source.equals(upload(other, 1, a, (byte)5));
+                send(other, 6, 1);
+                send(other, 9, 2, target(IP, 103, 65535));
+                receive(other, 6, 2, 0);
+                lab.network = new Object();
+                openUDP(c, 7, 101);
+                assert !source.equals(upload(c, 7, a, (byte)6)); // Same carrier, other network.
+                send(c, 6, 7);
+                lab.network = lab;
+                reply(a, source, (byte)7);
+                assert receive(c, 4, 1, 1)[0] == 7;
+
+                send(c, 6, 1);
+                send(c, 4, 1, (byte)8); // Canceled stream.
+                openUDP(c, 8, 53);
+                reply(a, source, (byte)9);
+                reply(b, source, (byte)10);
+                assert receive(c, 4, 2, 1)[0] == 10;
+                assert source.equals(upload(c, 8, lab.origins[0], (byte)11));
+                c.setSoTimeout(8500);
+                receive(c, 6, 8, 0);
+                c.setSoTimeout(3000);
+                reply(lab.origins[0], source, (byte)12);
+                reply(b, source, (byte)13);
+                assert receive(c, 4, 2, 1)[0] == 13;
+                assert !lab.bound.get(0).isClosed();
+                send(c, 6, 2);
+                send(c, 9, 9, target("1.1.1.1", 100, 65535));
+                receive(c, 7, 9, 0);
+                for (DatagramSocket socket : lab.bound) assert socket.isClosed();
+
+                // Logical streams each consume a permit even with just one descriptor.
+                for (int i = 0; i < 16; i++) openUDP(c, 10 + i, 101 + i);
+                send(c, 9, 26, target("1.1.1.1", 53, 65535));
+                receive(c, 7, 26, 0);
+                send(c, 6, 10);
+                openUDP(c, 27, 101);
+                for (int i = 11; i < 26; i++) send(c, 6, i);
+                openUDP(c, 28, 102);
+                // A failed upstream socket retires its members without
+                // taking down the carrier or an independent source.
+                send(c, 9, 29, target("1.1.1.1", 103, 44));
+                receive(c, 3, 29, 0);
+                lab.bound.get(lab.bound.size() - 1).close();
+                receive(c, 6, 29, 0);
+                long accounted = meter.total();
+                meter.reserve((int)meter.remaining() - 3);
+                send(c, 4, 27, (byte)1, (byte)2, (byte)3, (byte)4);
+                receive(c, 6, 27, 0);
+                assert meter.remaining() == 3;
+                a.setSoTimeout(150);
+                try {
+                    a.receive(new DatagramPacket(new byte[4], 4));
+                    throw new AssertionError("Canceled or over-budget UDP escaped");
+                } catch (SocketTimeoutException expected) { }
+                source = upload(c, 28, b, (byte)14);
+                reply(b, source, (byte)1, (byte)2, (byte)3);
+                receive(c, 6, 28, 0);
+                assert meter.remaining() == 2 && meter.total() == accounted + 1;
+                openUDP(c, 30, 102);
+                source = upload(c, 30, b, (byte)15);
+                gate.approved = false;
+                reply(b, source, (byte)16);
+                proxy.disconnect(IP);
+                closed(c);
+                closed(other);
+                assert meter.remaining() == 1;
+                reject(port, mux, 403);
+            }
+        }
+        System.out.println("Shared UDP PASS: source isolation, exact replies, NAT64, expiry, cleanup, quota and revoke");
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address loop = (Inet4Address) InetAddress.getByName(IP);
+        sharedUDP(loop);
         Gate gate = new Gate();
         SessionMeter meter = new SessionMeter(gate, 1);
         try (ServerSocket endpoint = new ServerSocket(0, 32, loop)) {
@@ -158,7 +340,7 @@ public final class MuxServerTest {
                     c.connect(endpoint.getLocalSocketAddress());
                     return c;
                 }
-                public DatagramChannel udp(InetAddress a, int p) { throw new AssertionError("Unexpected UDP"); }
+                public MuxServer.UdpRoute udp(InetAddress a, int p) { throw new AssertionError("Unexpected UDP"); }
             };
             try (LocalProxy proxy = new LocalProxy(loop, 0, meter, (h,p) -> { throw new AssertionError("Direct"); },
                     false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, connector)) {
@@ -178,11 +360,13 @@ public final class MuxServerTest {
                 if (dials.get() != 0) throw new AssertionError("Handshake escaped");
                 try (Socket c = request(port, get(port, "/status"))) {
                     String status = header(c, 200);
+                    assert status.contains("X-ZRelay-UDP-Source: 1\r\n");
                     assert status.contains("X-ZRelay-Mux: 1\r\n") && status.contains("X-ZRelay-Capacity: 16\r\n");
                 }
                 try (Socket c = request(port, mux); Socket other = request(port, mux)) {
                     for (Socket peer : new Socket[]{c, other}) {
                         String response = header(peer, 200);
+                        assert response.contains("X-ZRelay-UDP-Source: 1\r\n");
                         assert response.contains("X-ZRelay-Mux: 1\r\n") && response.contains("X-ZRelay-Capacity: 16\r\n");
                     }
                     send(c, 1, 1, (byte)127,(byte)0,(byte)0,(byte)1,(byte)1,(byte)1);

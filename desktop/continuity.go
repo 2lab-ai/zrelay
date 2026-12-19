@@ -158,13 +158,18 @@ func httpProof(ctx context.Context, p phone, local *net.IPNet) bool {
 }
 
 func requestProof(ctx context.Context, p phone, local *net.IPNet, checkApproval bool) proofResult {
+	proof, _ := timedProof(ctx, p, local, checkApproval)
+	return proof
+}
+
+func timedProof(ctx context.Context, p phone, local *net.IPNet, checkApproval bool) (proofResult, time.Duration) {
 	nonce, err := challengeNonce()
 	if err != nil {
-		return invalidProof
+		return invalidProof, 0
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin()+"discover/"+nonce, nil)
 	if err != nil {
-		return invalidProof
+		return invalidProof, 0
 	}
 	if checkApproval {
 		req.Header.Set("X-ZRelay-Check", "approval")
@@ -175,12 +180,13 @@ func requestProof(ctx context.Context, p phone, local *net.IPNet, checkApproval 
 	started := time.Now()
 	res, err := client.Do(req)
 	if err != nil {
-		return invalidProof
+		return invalidProof, 0
 	}
 	defer res.Body.Close()
 	proof := verifyHTTPReply(p, local, nonce, res, checkApproval)
-	if elapsed(time.Now(), started, timeout) {
-		return invalidProof
+	finished := time.Now()
+	if proof == invalidProof || elapsed(finished, started, timeout) {
+		return invalidProof, 0
 	}
-	return proof
+	return proof, finished.Sub(started)
 }

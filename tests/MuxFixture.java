@@ -7,7 +7,6 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.nio.channels.DatagramChannel;
 import java.nio.channels.SocketChannel;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -44,17 +43,8 @@ public final class MuxFixture {
                 }
             }
 
-            public DatagramChannel udp(InetAddress address, int port) throws IOException {
-                InetSocketAddress dst = target(address, port);
-                DatagramChannel c = DatagramChannel.open();
-                try {
-                    c.configureBlocking(false);
-                    c.connect(dst);
-                    return c;
-                } catch (IOException | RuntimeException e) {
-                    c.close();
-                    throw e;
-                }
+            public MuxServer.UdpRoute udp(InetAddress address, int port) throws IOException {
+                return new MuxServer.UdpRoute(this, target(address, port), socket -> {});
             }
         };
         LocalProxy.Dialer direct = (host, port) -> {

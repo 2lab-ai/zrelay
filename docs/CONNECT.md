@@ -1,6 +1,6 @@
 # Connect a laptop to zRelay
 
-[한국어 안내](#한국어) · [First connection](#first-connection) · [All apps](#all-apps) · [Automatic setup on Mac](#mac-wi-fi) · [Ping and Tailscale](#ping-and-tailscale) · [Optional browser setup](#optional-browser-setup) · [Browser startup at login](#start-at-login) · [Screen lock test](#test-with-the-screen-locked)
+[한국어 안내](#한국어) · [First connection](#first-connection) · [Mac menu bar](#mac-status) · [All apps](#all-apps) · [Automatic setup on Mac](#mac-wi-fi) · [Ping and Tailscale](#ping-and-tailscale) · [Optional browser setup](#optional-browser-setup) · [Browser startup at login](#start-at-login) · [Screen lock test](#test-with-the-screen-locked)
 
 Use an Android 11+ phone with internet access. Before tapping **Start Wi-Fi**, choose **All apps** on the phone’s home screen to use your usual laptop apps. For web access only, leave it off and choose [a browser window](#optional-browser-setup) or [PAC](#web-proxy). Web proxy access is the default.
 
@@ -17,7 +17,7 @@ If you downloaded a ZIP, extract the entire folder. Only run one copy of Connect
 
 | Platform | Open | Controls |
 |---|---|---|
-| macOS 12+ | `zRelay.app` | Click **zRelay** in the menu bar. While disconnected, choose **Tailscale compatibility** for the temporary IPv4 default. Select **Connect**, then **Check Tailscale** to test the control path. |
+| macOS 12+ | `zRelay.app` | Click **zRelay** in the menu bar. While disconnected, choose **Tailscale compatibility** for the temporary IPv4 default. Select **Connect**, then **Check Tailscale control path…** to test the control path. |
 | Windows | `zRelay.exe` | Select **Connect**. Minimize to the notification area. Click the icon to reopen the window. Keep the Wintun DLL in the same folder. |
 | Linux | `zrelay` | Use a graphical session with GTK 3.24+ and select **Connect**. Keep the helper, desktop file and icon together. |
 
@@ -32,6 +32,26 @@ zrelay
 If Homebrew reports `No available formula` or suggests `zwallet`, run `brew update` and retry the install. If the error persists, check the registered tap with `brew tap-info 2lab-ai/tap`.
 
 The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the ZIP.
+
+<a id="mac-status"></a>
+
+## Mac menu bar
+
+From left to right, the icons show zRelay’s connection, the Internet check (globe), local Tailscale status (T) and the round-trip time in milliseconds. Click the icons for the full labels. VoiceOver reads the connection state, the current measurement and any speed warning.
+
+| Indicator | How to read it |
+|---|---|
+| zRelay | A plain link means disconnected. A circled link means All apps is connected. A key means pairing or approval is pending. |
+| Globe and T | ✓ means connected, × means unreachable or off, ! means check the menu for details and ? means no fresh result. The app reads Homebrew Tailscale’s local status every 15 seconds. That status expires after 25 seconds. |
+| Time | With All apps connected, the default is the signed phone response time. It expires after 9 seconds. Selecting a Tailscale device switches the display to its ping. A dash means no fresh reading. A single ! flags a slow response and !! flags a very slow one. |
+
+**Check a device.** With Homebrew Tailscale running, choose **Choose a Tailscale device…**, select a name or enter its IPv4 address in `100.64.0.0/10`, then click **Start ping**. The app checks ICMP about every 5 seconds, waiting for the previous check to finish. A separate probe after a reply reports **Direct** or **DERP** with a relay region when available. The path can change between probes. A peer reply alone cannot confirm Internet access or which connection carried it.
+
+**Read a delay.** `>3 s…` means the check is still pending. `>3 s` means a reply took over three seconds. **Network details…** shows the last ten attempts with timestamps. Average, minimum and maximum use replies only. Loss counts timed-out pings among replies and timeouts. Unknown attempts are separate. Peer results expire after 35 seconds. **Stop peer ping** and **Quit zRelay** clear the selection and history. Disconnecting the relay alone leaves the checks running.
+
+**Check Internet access.** **Refresh network and ping** contacts Google and Cloudflare with HTTPS HEAD requests and refreshes the local and selected device checks. **Automatic HTTPS checks** are off at launch. Enable them to repeat the requests every 30 seconds. Both sites must return HTTP 204 for a check mark. One success means limited access. A redirect may indicate Wi-Fi sign-in. Open **Network details…** to see both results and elapsed times. Results expire after 45 seconds. These checks may use mobile data. [Privacy policy](../PRIVACY.md)
+
+**Compare the links.** If the phone responds quickly but the selected device is slow, check its path and compare another device. If both slow down, check the local Wi-Fi and compare phone response times with the screen on and locked. Details show routing mode, interfaces, TCP and UDP counts, pending requests, DNS activity and connection limits. **zRelay tunnel** rates use tunnel traffic. **Mac total** includes other traffic on active Wi-Fi and Ethernet interfaces.
 
 ## All apps
 
@@ -84,6 +104,8 @@ A successful peer ping alone does not identify the upstream network. On macOS th
 ### Traffic scope
 
 Connect uses a virtual interface (TUN) for public outbound IPv4 and IPv6 (`2000::/3`) TCP and UDP ports 1–65535, including 80 and 443, and ICMP Echo. It configures Cloudflare DNS (`1.1.1.1` and `1.0.0.1`). Apps with their own DNS settings and more specific routes can take a different path. This mode adds no VPN encryption. Use encrypted applications.
+
+When both sides support it, **All apps** can reuse one phone UDP socket for traffic from the same laptop source port and IP family to multiple public destinations. The phone accepts replies only from the addresses and ports contacted. **UDP (shared)** in Mac network details indicates that this option is active on the transport. Other connections can use separate sockets. A carrier may rewrite the public port or block UDP, so a direct Tailscale path is never guaranteed.
 
 The laptop’s ping payload stays local. Connect returns a reply only after the phone receives a matching Echo response. Raw IP forwarding, traceroute and inbound port opening are unsupported. [How it works](HOW-IT-WORKS.md#all-apps)
 
@@ -180,7 +202,7 @@ If Android drops the group or its control channel, the running service can reope
 - Closing the app from Recents keeps sharing active. If Android terminates it, recovery on the same boot requires saved Wi-Fi, unchanged settings, screen-off sharing enabled, no data limit and no stop timer. After recovery, approve any pending devices again. **Stop sharing** in the app or notification ends the session.
 - Under **Devices and timers**, set **Idle timeout** to 0 to keep approvals for the session. Revoke unused addresses because IPs can be reassigned. Check the stop timer and data limit separately. The data limit counts relayed uploads and downloads across all devices. Your carrier’s figures may differ.
 - **Proxy → Concurrent TCP and UDP connections** sets the limit shared by all devices. The default is 32,768 (range 16–32,768). Set a lower value here to restrict the number of connections. Idle TCP tunnels close after 180 seconds independently of approval.
-- In **All apps**, Connect can carry many streams over up to four Wi-Fi connections to the phone. A phone without multiplexing support uses individual tunnels. Direct connections are limited to 192 or the configured limit, whichever is lower. The phone still needs a socket for each destination. Available memory, open file limits, the carrier and destination servers can reduce capacity. The 30,000-connection test used loopback on a host. That count is unverified on physical Android devices.
+- In **All apps**, Connect can carry many streams over up to four Wi-Fi connections to the phone. A phone without multiplexing support uses individual tunnels. Direct connections are limited to 192 or the configured limit, whichever is lower. Each destination still counts toward the connection limit even when UDP sockets are shared. Available memory, open file limits, the carrier and destination servers can reduce capacity. The 30,000-connection test used loopback on a host. That count is unverified on physical Android devices.
 - Connect keeps room for DNS and new TCP connections and releases idle UDP tunnels under load. If the phone is full, leave Connect running. As other transfers finish, retry any timed-out request in its app without choosing **Reconnect**.
 - Connect tries signed HTTP checks after six seconds without UDP replies. On an unchanged link it waits up to 90 seconds after the last verified reply in browser mode or about 12 seconds in system mode. Losing the adapter or address can end the session sooner.
 
@@ -224,7 +246,7 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 ## 한국어
 
-[첫 연결](#첫-연결) · [모든 앱](#모든-앱) · [Mac 자동 설정](#mac-wi-fi-ko) · [ping과 Tailscale](#ping과-tailscale) · [전용 브라우저 자동 설정](#전용-브라우저-자동-설정) · [로그인 시 브라우저 자동 실행](#로그인할-때-자동-실행하기) · [화면 잠금 진단](#화면-잠금-진단)
+[첫 연결](#첫-연결) · [Mac 메뉴 막대](#mac-status-ko) · [모든 앱](#모든-앱) · [Mac 자동 설정](#mac-wi-fi-ko) · [ping과 Tailscale](#ping과-tailscale) · [전용 브라우저 자동 설정](#전용-브라우저-자동-설정) · [로그인 시 브라우저 자동 실행](#로그인할-때-자동-실행하기) · [화면 잠금 진단](#화면-잠금-진단)
 
 인터넷에 연결된 Android 11 이상 휴대폰을 준비하세요. 평소 쓰던 노트북 앱을 그대로 연결하려면 **Wi-Fi 열기**를 누르기 전에 첫 화면에서 **모든 앱**을 켜세요. 기본값인 웹 프록시만 사용하려면 이 스위치를 끄고 [전용 브라우저](#전용-브라우저-자동-설정) 또는 [PAC](#웹-프록시)를 선택하세요.
 
@@ -243,7 +265,7 @@ ZIP을 받았다면 폴더 전체의 압축을 푸세요. Connect는 한 번에 
 
 | 플랫폼 | 실행 파일 | 사용 방법 |
 |---|---|---|
-| macOS 12 이상 | `zRelay.app` | 상단 메뉴 막대에서 **zRelay**를 클릭하세요. 임시 IPv4 기본 경로가 필요하면 연결 전에 **Tailscale 호환 모드**를 켜고 연결 후 **Tailscale 검사**를 누르세요. |
+| macOS 12 이상 | `zRelay.app` | 상단 메뉴 막대에서 **zRelay**를 클릭하세요. 임시 IPv4 기본 경로가 필요하면 연결 전에 **Tailscale 호환 모드**를 켜고 연결 후 **Tailscale 제어 경로 검사…**를 누르세요. |
 | Windows | `zRelay.exe` | 최소화하면 알림 영역에 표시됩니다. 아이콘을 클릭해 다시 여세요. Wintun DLL을 같은 폴더에 두세요. |
 | Linux | `zrelay` | GTK 3.24 이상이 있는 데스크톱에서 실행하세요. 연결 프로그램과 아이콘, 데스크톱 파일을 함께 두세요. |
 
@@ -258,6 +280,26 @@ zrelay
 Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하면 `brew update`로 탭을 갱신한 다음 설치를 다시 시도하세요. 계속 실패하면 `brew tap-info 2lab-ai/tap`으로 등록된 탭을 확인하세요.
 
 CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 스크립트는 ZIP에 있습니다.
+
+<a id="mac-status-ko"></a>
+
+### Mac 메뉴 막대
+
+왼쪽부터 zRelay 연결, 인터넷 검사(지구본), 이 Mac의 Tailscale 상태(T), 왕복 시간(ms)이 표시됩니다. 아이콘을 누르면 각 상태를 글로 확인할 수 있습니다. VoiceOver로 연결 상태와 현재 측정값, 지연 경고를 들을 수 있습니다.
+
+| 표시 | 읽는 법 |
+|---|---|
+| zRelay | 고리만 보이면 연결 해제, 원 안에 고리가 있으면 모든 앱 연결 상태입니다. 열쇠는 등록이나 승인을 기다린다는 뜻입니다. |
+| 지구본과 T | ✓는 연결됨, ×는 응답 없음 또는 꺼짐, !는 상세 확인 필요, ?는 최근 결과 없음입니다. Homebrew Tailscale의 로컬 상태는 15초마다 확인하고 25초 뒤에 만료됩니다. |
+| 시간 | 모든 앱으로 연결하면 기본으로 휴대전화의 서명 응답 시간이 나옵니다. 9초 뒤에 만료됩니다. Tailscale 기기를 선택하면 해당 기기의 ping으로 바뀝니다. 대시는 최근 측정값 없음, !는 느림, !!는 매우 느림을 뜻합니다. |
+
+**기기 확인** · Homebrew Tailscale이 실행 중일 때 **Tailscale 기기 선택…**에서 이름을 고르거나 `100.64.0.0/10` 범위의 Tailscale IPv4 주소를 입력하고 **ping 시작**을 누르세요. 약 5초마다 ICMP 요청을 보냅니다. 앞선 검사가 진행 중이면 끝날 때까지 기다립니다. 응답을 받으면 경로를 별도로 확인해 **직접 연결** 또는 **DERP**와 중계 지역을 표시합니다. 두 검사 사이에 경로가 바뀔 수 있습니다. 기기 응답만으로는 인터넷 접속 여부나 사용한 회선을 알 수 없습니다.
+
+**지연 확인** · `>3 s…`는 검사 대기 중이고 `>3 s`는 응답에 3초 넘게 걸렸다는 뜻입니다. **네트워크 상세 정보…**에서 최근 10회 측정값과 시각을 확인하세요. 평균·최소·최대는 응답이 온 경우만 계산합니다. 손실은 응답과 시간 초과를 합한 횟수 중 시간 초과 횟수입니다. 미확인은 따로 표시합니다. 기기 측정값은 35초 뒤에 만료됩니다. **기기 ping 중지**나 **zRelay 종료**를 누르면 선택과 기록이 지워집니다. 중계 연결만 해제하면 검사는 계속됩니다.
+
+**인터넷 확인** · **네트워크 및 ping 새로 고침**을 누르면 Google과 Cloudflare에 HTTPS HEAD 요청을 보내고 로컬 상태와 선택한 기기 응답을 다시 확인합니다. 앱을 시작할 때 **HTTPS 자동 확인**은 꺼져 있습니다. 켜면 30초마다 요청합니다. 두 곳 모두 HTTP 204가 오면 ✓가 표시됩니다. 한 곳만 성공하면 일부 제한으로 표시하고, 리디렉션은 Wi-Fi 로그인이 필요하다는 신호일 수 있습니다. **네트워크 상세 정보…**에서 두 곳의 응답과 소요 시간을 확인하세요. 결과는 45초 뒤에 만료됩니다. 모바일 데이터를 사용할 수 있습니다. [개인정보 처리방침](../PRIVACY.md#zrelay-개인정보-처리방침)
+
+**구간 비교** · 휴대전화 응답은 빠른데 선택한 기기만 느리면 경로를 확인하고 다른 기기와 비교하세요. 둘 다 느리면 Wi-Fi를 확인하고 휴대전화 화면을 켰을 때와 잠갔을 때의 응답 시간을 비교하세요. 상세 정보에서 경로 설정, 인터페이스, TCP·UDP 연결 수, 대기 요청, DNS 사용량과 연결 한도를 볼 수 있습니다. **zRelay 터널** 속도는 터널 통신량 기준입니다. **Mac 전체**에는 사용 중인 Wi-Fi와 이더넷의 다른 통신량도 포함됩니다.
 
 ### 모든 앱
 
@@ -310,6 +352,8 @@ Mac에서 자동 설정을 사용 중이라면 먼저 `zRelay.command`를 다시
 #### 연결 범위
 
 Connect는 가상 인터페이스(TUN)를 통해 공인 IPv4 및 IPv6(`2000::/3`) 목적지로 나가는 TCP·UDP 1~65535번 포트와 ICMP Echo를 전달합니다. 웹 설정과 관계없이 80번과 443번도 포함합니다. Cloudflare DNS(`1.1.1.1`, `1.0.0.1`)를 설정하며, 앱 자체 DNS 설정이나 더 구체적인 경로가 우선할 수 있습니다. VPN 암호화를 추가하지 않으므로 자체 암호화를 지원하는 앱을 사용하세요.
+
+양쪽이 지원하면 **모든 앱**에서 같은 노트북 출발지 포트와 IP 버전으로 여러 공인 목적지에 보낸 UDP 통신이 휴대전화 소켓 하나를 함께 쓸 수 있습니다. 휴대전화는 실제로 요청한 주소와 포트에서 온 응답만 받습니다. Mac 상세 정보의 UDP 옆에 **공유**가 표시되면 이 기능을 사용할 수 있는 상태입니다. 그 외에는 개별 소켓을 쓸 수 있습니다. 통신사가 공인 포트를 바꾸거나 UDP를 차단할 수 있어 Tailscale 직접 연결을 보장할 수 없습니다.
 
 노트북에서 보낸 ping의 데이터는 노트북에 남습니다. 폰이 실제 대상에서 일치하는 Echo 응답을 받은 경우에만 Connect가 응답합니다. 원시 IP 패킷 전달, traceroute, 외부에서 들어오는 포트 개방은 지원하지 않습니다. [연결 원리](HOW-IT-WORKS.ko.md#모든-앱)
 
@@ -387,7 +431,7 @@ Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 
 - 최근 앱에서 닫아도 공유는 계속됩니다. 안드로이드가 앱을 종료해도 재부팅 전에는 복구될 수 있습니다. 저장된 Wi-Fi, 변경 없는 설정, 잠금 중 공유 유지가 필요하며 데이터 한도와 자동 종료는 꺼져 있어야 합니다. 복구 후 승인 대기 중인 기기를 다시 승인하세요. 앱이나 알림의 **공유 종료**는 공유를 완전히 끝냅니다.
 - **기기와 시간 → 미사용 시 승인 만료**를 0으로 두면 공유 중 승인이 유지됩니다. IP가 재할당될 수 있으니 쓰지 않는 주소는 차단하세요. 자동 종료와 데이터 한도는 별개입니다. 데이터 한도는 모든 기기의 송수신량 합계로 계산해 통신사 집계와 다를 수 있습니다.
 - **프록시 → 동시 TCP·UDP 연결**에서 모든 기기가 함께 쓰는 한도를 설정합니다. 기본값은 32,768개이며 16~32,768개로 바꿀 수 있습니다. 연결 수를 제한하려면 이 값을 낮추세요. 180초간 쓰지 않은 TCP 터널은 승인 상태와 별도로 닫힙니다.
-- **모든 앱**에서 Connect는 휴대폰과 맺은 최대 네 개의 Wi-Fi 연결로 여러 통신을 함께 전달합니다. 휴대폰이 다중화를 지원하지 않으면 개별 터널을 사용합니다. 개별 연결은 설정값과 192개 중 더 낮은 쪽이 한도입니다. 휴대폰에는 여전히 목적지별 소켓이 필요합니다. 메모리와 열 수 있는 파일 수, 통신사와 목적지 서버의 제한에 따라 실제 연결 수는 더 적을 수 있습니다. 동시 연결 3만 개는 호스트 내부의 루프백 시험에서 확인했으며 Android 실기기에서는 아직 확인하지 않았습니다.
+- **모든 앱**에서 Connect는 휴대폰과 맺은 최대 네 개의 Wi-Fi 연결로 여러 통신을 함께 전달합니다. 휴대폰이 다중화를 지원하지 않으면 개별 터널을 사용합니다. 개별 연결은 설정값과 192개 중 더 낮은 쪽이 한도입니다. UDP 소켓을 공유해도 목적지별 연결은 각각 한도에 포함됩니다. 메모리와 열 수 있는 파일 수, 통신사와 목적지 서버의 제한에 따라 실제 연결 수는 더 적을 수 있습니다. 동시 연결 3만 개는 호스트 내부의 루프백 시험에서 확인했으며 Android 실기기에서는 아직 확인하지 않았습니다.
 - Connect는 DNS 조회와 새 TCP 연결을 위해 여유를 두고, 연결이 몰리면 쓰지 않는 UDP 터널을 정리합니다. 한도에 도달해도 Connect를 켜 두세요. 다른 전송이 끝나면 **다시 연결**을 누르지 않고 시간 초과가 뜬 앱에서 요청만 다시 시도하면 됩니다.
 - UDP 응답이 6초간 없으면 Connect가 서명된 HTTP 응답을 확인합니다. 어댑터와 IP가 유지되면 마지막 확인 후 전용 창은 최대 90초, 시스템 프록시 모드는 약 12초 기다립니다. 어댑터나 IP가 바뀌면 더 일찍 종료될 수 있습니다.
 

@@ -1,0 +1,474 @@
+import AppKit
+
+extension NetworkState {
+    var label: String {
+        switch self {
+        case .online: return text("Connected", "연결됨")
+        case .offline: return text("Unreachable", "응답 없음")
+        case .captive: return text("Check sign-in", "망 로그인 확인")
+        case .needsLogin: return text("Login required", "로그인 필요")
+        case .stopped: return text("Off", "꺼짐")
+        case .degraded: return text("Limited", "일부 제한")
+        case .missing: return text("CLI not found", "CLI 없음")
+        case .unknown: return text("Unknown", "미확인")
+        }
+    }
+
+    var mark: String {
+        switch self {
+        case .online: return "checkmark"
+        case .offline, .stopped: return "xmark"
+        case .unknown, .missing: return "questionmark"
+        default: return "exclamationmark"
+        }
+    }
+}
+
+struct PeerReadout {
+    var device = text("Select a Tailscale device", "Tailscale 기기 선택")
+    var bar = "—"
+    var last = "—"
+    var path = "—"
+    var age = "—"
+    var stats = "—"
+    var loss = "—"
+    var count = 0
+    var latency: Int?
+    var selected = false
+    var pendingSlow = false
+    var history: [PeerSample] = []
+
+    init() {}
+
+    init(_ sample: PeerSnapshot) {
+        guard let peer = sample.peer else { return }
+        selected = true
+        device = sample.name ?? peer
+        bar = sample.isStale || sample.barText.isEmpty ? "—" : sample.barText
+        last = sample.isStale && sample.sampleCount > 0 ? text("Stale", "지난 결과") : sample.lastText
+        latency = sample.latencyMs
+        pendingSlow = sample.pendingSlow
+        history = sample.history
+        path = sample.isStale ? "—" : (sample.pathText == "Direct" ? text("Direct", "직접 연결") : sample.pathText)
+        age = sample.ageText
+        stats = sample.statsText
+        loss = sample.lossText
+        count = sample.sampleCount
+    }
+}
+
+struct StatusReadout {
+    let phase: Phase
+    let subtitle: String
+    let duration: TimeInterval?
+    let network: NetworkSnapshot
+    let history: LinkHistory
+    let peer: PeerReadout
+    let automatic: Bool
+
+    var elapsed: String {
+        guard let seconds = duration else { return "" }
+        let total = max(0, Int(seconds))
+        return String(format: "%02d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
+    }
+
+    var phone: String {
+        guard let row = history.latest, row.phoneUs > 0 else { return "—" }
+        return String(format: "%.1f ms", Double(row.phoneUs) / 1000)
+    }
+
+    var capacity: String {
+        guard let row = history.latest else { return "—" }
+        let high = row.active * 10 >= row.limit * 9
+        return (high ? text("Near limit · ", "한도 임박 · ") : "") + "\(row.active) / \(row.limit)"
+    }
+
+    var bar: String {
+        if peer.selected { return peer.bar }
+        guard let row = history.latest, row.phoneUs > 0 else { return "—" }
+        return row.phoneUs >= 100_000 ? String(format: "%.0f ms", Double(row.phoneUs) / 1000) : phone
+    }
+
+    var warning: String {
+        if peer.pendingSlow { return "" }
+        guard let ms = peer.selected ? peer.latency : history.latest.map({ $0.phoneUs / 1000 }) else { return "" }
+        if ms >= 1000 { return "!!" }
+        if ms >= 200 { return "!" }
+        return ""
+    }
+
+    var advice: String {
+        if peer.pendingSlow {
+            return text("Waiting for the current ping. This attempt is still in progress.",
+                        "현재 ping 응답을 기다리고 있습니다. 아직 측정 중입니다.")
+        }
+        if let row = history.latest, row.active * 10 >= row.limit * 9 {
+            return text("Near the connection limit. Pause busy apps and check again.",
+                        "연결 한도에 가깝습니다. 통신량이 많은 앱을 멈추고 다시 확인하세요.")
+        }
+        if let row = history.latest, row.phoneUs >= 200_000 {
+            return text("Phone response is slow. Check the Wi-Fi link and phone power settings.",
+                        "휴대전화 응답이 느립니다. Wi-Fi 연결과 휴대전화 절전 설정을 확인하세요.")
+        }
+        if let ms = peer.latency, ms >= 200 {
+            return peer.path.contains("DERP") ?
+                text("Peer ping is slow via DERP. Check whether a direct path is available.",
+                     "DERP를 경유하는 기기 ping이 느립니다. 직접 연결이 가능한지 확인하세요.") :
+                text("Peer ping is slow. Check the other device and compare another peer.",
+                     "기기 ping이 느립니다. 상대 기기 상태와 다른 기기의 ping을 비교하세요.")
+        }
+        if peer.selected && peer.latency == nil && peer.count > 0 {
+            return text("No fresh peer reply. Check the device and refresh.", "새 기기 응답이 없습니다. 상대 기기를 확인한 뒤 새로 고침하세요.")
+        }
+        if network.tailscale == .needsLogin {
+            return text("Check Tailscale authorization on this Mac.", "이 Mac의 Tailscale 인증 상태를 확인하세요.")
+        }
+        if network.internet == .captive {
+            return text("Check whether this Wi-Fi needs sign-in.", "Wi-Fi 로그인이 필요한지 확인하세요.")
+        }
+        if network.internet == .offline || network.internet == .degraded {
+            return text("Check the phone’s data connection, then refresh.", "휴대전화의 데이터 연결을 확인한 뒤 새로 고침하세요.")
+        }
+        if network.internet == .unknown {
+            return text("Refresh to check internet access.", "새로 고침으로 인터넷 연결을 확인하세요.")
+        }
+        return text("Compare phone response time with peer ping to locate delays.",
+                    "휴대전화 왕복 시간과 기기 ping을 비교해 지연 구간을 확인하세요.")
+    }
+
+    var summary: String {
+        let active = peer.selected ? text("Peer ping ", "기기 ping ") + peer.device + " " + peer.last :
+            text("Phone RTT ", "휴대전화 왕복 ") + phone
+        let speed = warning == "!!" ? text("Very slow", "매우 느림") :
+            (warning == "!" ? text("Slow", "느림") : "")
+        return ["zRelay", phase.title, active, speed, peer.path, elapsed, text("Internet ", "인터넷 ") + network.internet.label,
+         "Tailscale " + network.tailscale.label, text("Flows ", "연결 수 ") + capacity]
+            .filter { !$0.isEmpty && $0 != "—" }.joined(separator: " · ")
+    }
+}
+
+@MainActor
+private final class StatusView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+// Each column is one actual peer attempt. Unknown and timeout columns have
+// no height, so the chart never turns a missed sample into a fast reply.
+@MainActor
+private final class PingStrip: NSView {
+    private let clock = DateFormatter()
+    private(set) var samples: [PeerSample] = []
+    override var isFlipped: Bool { true }
+
+    func update(_ values: [PeerSample]) {
+        guard samples.last?.at != values.last?.at || samples.count != values.count else { return }
+        samples = values
+        clock.dateFormat = "mm:ss"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(text("Peer ping history in milliseconds", "기기 ping 기록, 밀리초"))
+        setAccessibilityValue(samples.map { clock.string(from: $0.at) + " " + reading($0) }.joined(separator: ", "))
+        needsDisplay = true
+    }
+
+    private func reading(_ sample: PeerSample) -> String {
+        switch sample.result {
+        case .reply(let ms, _): return String(ms)
+        case .loss: return text("Timeout", "시간 초과")
+        case .unknown: return "?"
+        }
+    }
+
+    override func draw(_ rect: NSRect) {
+        let maxValue = max(1, samples.compactMap { sample -> Int? in
+            if case .reply(let ms, _) = sample.result { return ms }
+            return nil
+        }.max() ?? 1)
+        let width = bounds.width / 10
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium),
+            .foregroundColor: NSColor.labelColor
+        ]
+        for (index, sample) in samples.enumerated() {
+            let x = width * CGFloat(index)
+            let center = x + width / 2
+            let stamp = clock.string(from: sample.at)
+            for (str, y) in [(reading(sample), CGFloat(0)), (stamp, CGFloat(40))] {
+                let size = (str as NSString).size(withAttributes: attrs)
+                (str as NSString).draw(at: NSPoint(x: center - size.width / 2, y: y), withAttributes: attrs)
+            }
+            NSColor.separatorColor.setFill()
+            NSRect(x: x + 3, y: 37, width: width - 6, height: 1).fill()
+            if case .reply(let ms, _) = sample.result {
+                let h = max(1, round(21 * CGFloat(ms) / CGFloat(maxValue)))
+                NSColor.labelColor.setFill()
+                NSRect(x: center - 6, y: 37 - h, width: 12, height: h).fill()
+            }
+        }
+    }
+}
+
+@MainActor
+final class NetworkPanel {
+    let view: NSView
+    private let detail: Bool
+    private let clock = DateFormatter()
+    private var key = ""
+    private var barImage: NSImage?
+    private let phase = NSTextField(labelWithString: "")
+    private let subtitle = NSTextField(labelWithString: "")
+    private let elapsed = NSTextField(labelWithString: "")
+    private let internet = NSTextField(labelWithString: "")
+    private let tailscale = NSTextField(labelWithString: "")
+    private let internetTime = NSTextField(labelWithString: "")
+    private let tailscaleTime = NSTextField(labelWithString: "")
+    private let internetIcon = NSImageView()
+    private let tailscaleIcon = NSImageView()
+    private let device = NSTextField(labelWithString: "")
+    private let ping = NSTextField(labelWithString: "")
+    private let path = NSTextField(labelWithString: "")
+    private let stats = NSTextField(labelWithString: "")
+    private let loss = NSTextField(labelWithString: "")
+    private let count = NSTextField(labelWithString: "")
+    private let phone = NSTextField(labelWithString: "")
+    private let flows = NSTextField(labelWithString: "")
+    private let rateSource = NSTextField(labelWithString: "")
+    private let down = NSTextField(labelWithString: "")
+    private let up = NSTextField(labelWithString: "")
+    private let route = NSTextField(labelWithString: "")
+    private let queues = NSTextField(labelWithString: "")
+    private let protocolCounts = NSTextField(labelWithString: "")
+    private let totals = NSTextField(labelWithString: "")
+    private let interfaces = NSTextField(labelWithString: "")
+    private let policy = NSTextField(labelWithString: "")
+    private let advice = NSTextField(labelWithString: "")
+    private let historyTitle = NSTextField(labelWithString: "")
+    private let history = PingStrip()
+    var hasPingHistory: Bool { !history.samples.isEmpty }
+    private let tests = NSTextField(labelWithString: "")
+
+    init(detail: Bool = false) {
+        self.detail = detail
+        let width: CGFloat = detail ? 530 : 368
+        view = StatusView(frame: NSRect(x: 0, y: 0, width: width, height: detail ? 690 : 318))
+        clock.dateFormat = "HH:mm:ss"
+        view.setAccessibilityRole(.group)
+        view.setAccessibilityLabel(text("zRelay network status", "zRelay 네트워크 상태"))
+        let left: CGFloat = detail ? 24 : 16
+        let right = width - left
+        let full = right - left
+        let half = (full - 12) / 2
+
+        func place(_ field: NSTextField, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat,
+                   _ point: CGFloat = 12, _ weight: NSFont.Weight = .regular,
+                   right: Bool = false, digits: Bool = false, subtle: Bool = false) {
+            field.frame = NSRect(x: x, y: y, width: w, height: ceil(point * 1.4 + 2))
+            field.font = digits ? .monospacedDigitSystemFont(ofSize: point, weight: weight) :
+                .systemFont(ofSize: point, weight: weight)
+            field.textColor = subtle ? .secondaryLabelColor : .labelColor
+            field.alignment = right ? .right : .left
+            field.lineBreakMode = .byTruncatingTail
+            view.addSubview(field)
+        }
+
+        func caption(_ value: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) {
+            place(NSTextField(labelWithString: value), x, y, w, 12, .medium)
+        }
+
+        func rule(_ y: CGFloat) {
+            let line = NSBox(frame: NSRect(x: left, y: y, width: full, height: 1))
+            line.boxType = .separator
+            view.addSubview(line)
+        }
+
+        place(phase, left, 9, full - 76, 15, .semibold)
+        place(elapsed, right - 76, 11, 76, 12, right: true, digits: true, subtle: true)
+        place(subtitle, left, 31, full, 12, subtle: true)
+        rule(56)
+
+        place(device, left, 67, full - 108, 14, .semibold)
+        place(ping, right - 108, 62, 108, 19, .semibold, right: true, digits: true)
+        place(path, left, 89, full, 12, .medium)
+        place(stats, left, 110, full, 12, digits: true)
+        place(loss, left, 129, full - 95, 12, digits: true)
+        place(count, right - 95, 129, 95, 12, right: true, digits: true, subtle: true)
+        rule(156)
+
+        for (title, icon, state, time, y) in [
+            (text("Internet", "인터넷"), internetIcon, internet, internetTime, CGFloat(166)),
+            ("Tailscale", tailscaleIcon, tailscale, tailscaleTime, CGFloat(189))
+        ] {
+            icon.frame = NSRect(x: left, y: y + 1, width: 16, height: 16)
+            icon.setAccessibilityElement(false)
+            icon.contentTintColor = .labelColor
+            view.addSubview(icon)
+            caption(title, left + 23, y, 82)
+            place(state, left + 109, y, full - 186, 12, .medium)
+            place(time, right - 76, y, 76, 12, right: true, digits: true, subtle: true)
+        }
+        place(policy, left, 211, full, 11, subtle: true)
+        rule(234)
+        place(phone, left, 244, 146, 12, digits: true)
+        place(flows, left + 146, 244, full - 146, 12, right: true, digits: true)
+        place(rateSource, left, 264, full, 12, .medium, subtle: true)
+        place(down, left, 283, half, 15, .semibold, digits: true)
+        place(up, right - half, 283, half, 15, .semibold, digits: true)
+
+        guard detail else { return }
+        rule(318)
+        place(route, left, 332, full, 13, .medium)
+        place(queues, left, 355, full, 12, digits: true)
+        place(protocolCounts, left, 375, full, 12, digits: true)
+        place(totals, left, 395, full, 12, digits: true)
+        place(interfaces, left, 415, full, 12, digits: true)
+        rule(444)
+        place(advice, left, 454, full, 12, .semibold)
+        place(historyTitle, left, 479, full, 12, .medium)
+        history.frame = NSRect(x: left, y: 500, width: full, height: 55)
+        view.addSubview(history)
+        rule(563)
+        place(tests, left, 573, full, 12, .medium, digits: true)
+        let explanation = NSTextField(wrappingLabelWithString: text(
+            "Both HTTPS sites must return 204. Redirects may indicate Wi-Fi sign-in. Internet results expire after 45 s and local Tailscale status after 25 s.\nPeer ping uses ICMP. A separate check identifies the route. Peer data expires after 35 s and signed phone responses after 9 s. A dash means no fresh result.\nRates use tunnel bytes or all Mac Wi-Fi and Ethernet traffic, as labeled.",
+            "두 곳 모두 HTTPS 204가 와야 정상입니다. 리디렉션은 Wi-Fi 로그인이 필요하다는 신호일 수 있습니다. 인터넷은 45초, 이 Mac의 Tailscale 상태는 25초 뒤 만료됩니다.\n기기 ping은 ICMP로, 경로는 별도로 확인합니다. 기기 응답은 35초, 서명된 휴대전화 응답은 9초 뒤 만료됩니다. 대시는 새 결과가 없다는 뜻입니다.\n표시된 속도는 터널 또는 Mac의 Wi-Fi와 이더넷 전체 통신량 기준입니다."))
+        explanation.font = .systemFont(ofSize: 12)
+        explanation.frame = NSRect(x: left, y: 597, width: full, height: 89)
+        view.addSubview(explanation)
+    }
+
+    static func rate(_ bytes: Double?) -> String {
+        guard var value = bytes, value.isFinite, value >= 0 else { return "—" }
+        let units = ["B", "KB", "MB", "GB", "TB"]
+        var i = 0
+        while value >= 999.5 && i + 1 < units.count { value /= 1000; i += 1 }
+        return String(format: i > 0 && value < 99.95 ? "%.1f" : "%.0f", value) + " " + units[i] + "/s"
+    }
+
+    func update(_ value: StatusReadout) {
+        let net = value.network
+        let peer = value.peer
+        let row = value.history.latest
+        phase.stringValue = "zRelay · " + value.phase.title
+        elapsed.stringValue = value.elapsed
+        elapsed.setAccessibilityLabel(text("Connected for ", "연결 시간 ") + value.elapsed)
+        subtitle.stringValue = value.subtitle
+        subtitle.toolTip = value.subtitle
+        device.stringValue = peer.selected ? peer.device : text("Phone RTT", "휴대전화 왕복 시간")
+        device.toolTip = device.stringValue
+        ping.stringValue = peer.selected ? peer.last : value.phone
+        ping.setAccessibilityLabel((peer.selected ? text("Peer ping ", "기기 ping ") :
+            text("Phone RTT ", "휴대전화 왕복 시간 ")) + ping.stringValue)
+        let last = value.history.date.map(clock.string(from:)) ?? "—"
+        let severity = value.warning == "!!" ? text("Very slow · ", "매우 느림 · ") :
+            (value.warning == "!" ? text("Slow · ", "느림 · ") : "")
+        path.stringValue = peer.selected ? severity + "ICMP · " + peer.path + " · " + peer.age :
+            (row == nil ? text("Connect All apps to measure phone response time.", "모든 앱으로 연결하면 휴대전화 왕복 시간을 측정합니다.") :
+             severity + text("Signed response · ", "서명 응답 · ") + last)
+        if peer.pendingSlow { path.stringValue = text("ICMP · Waiting for reply…", "ICMP · 응답 대기 중…") }
+        stats.stringValue = peer.selected ? peer.stats : text("No Tailscale device selected", "선택한 Tailscale 기기 없음")
+        loss.stringValue = peer.selected ? peer.loss : text("Choose a device to see its ping.", "기기를 선택하면 ping이 표시됩니다.")
+        count.stringValue = peer.selected ? text("\(peer.count) samples", "표본 \(peer.count)개") : ""
+        for (field, time, icon, state, date) in [
+            (internet, internetTime, internetIcon, net.internet, net.lastInternet),
+            (tailscale, tailscaleTime, tailscaleIcon, net.tailscale, net.lastTailscale)
+        ] {
+            field.stringValue = state.label
+            time.stringValue = date.map(clock.string(from:)) ?? "—"
+            time.setAccessibilityLabel(text("Last check ", "마지막 확인 ") + time.stringValue)
+            let name = state.mark + ".circle.fill"
+            if icon.identifier?.rawValue != name {
+                icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+                icon.identifier = NSUserInterfaceItemIdentifier(name)
+            }
+        }
+        policy.stringValue = value.automatic ?
+            text("HTTPS every 30 s · Local status every 15 s", "HTTPS 30초마다 · 로컬 상태 15초마다") :
+            text("Manual HTTPS check · Local status every 15 s", "HTTPS 수동 확인 · 로컬 상태 15초마다")
+        phone.stringValue = peer.selected ? text("Phone RTT  ", "휴대전화 왕복  ") + value.phone :
+            text("Relay  ", "중계  ") + (row.map { $0.via == "mux" ? text("Multiplexed", "다중화") : text("Direct", "개별 연결") } ?? "—")
+        flows.stringValue = (value.capacity.contains("·") ? "" : text("Flows  ", "연결 수  ")) + value.capacity
+        let relay = value.phase == .tunnel
+        let physical = net.interface ?? "—"
+        let link = row.flatMap { $0.link.isEmpty ? nil : $0.link } ?? physical
+        rateSource.stringValue = relay ? text("zRelay tunnel · ", "zRelay 터널 · ") + link + " · " + last :
+            text("Mac total · ", "Mac 전체 · ") + physical
+        rateSource.toolTip = rateSource.stringValue
+        down.stringValue = "↓  " + Self.rate(relay ? value.history.download : net.downloadBps)
+        up.stringValue = "↑  " + Self.rate(relay ? value.history.upload : net.uploadBps)
+        down.setAccessibilityLabel(text("Download ", "다운로드 ") + down.stringValue)
+        up.setAccessibilityLabel(text("Upload ", "업로드 ") + up.stringValue)
+        guard detail else { return }
+        historyTitle.stringValue = peer.selected ?
+            text("Peer ping · ms · Last 10 attempts", "기기 ping · 밀리초 · 최근 10회") :
+            text("Select a Tailscale device to start the 5-second ping history.", "Tailscale 기기를 선택하면 5초마다 ping을 측정합니다.")
+        history.update(peer.history)
+        let observations = net.internetChecks
+        func site(_ label: String, _ index: Int) -> String {
+            guard observations.indices.contains(index) else {
+                return label + " " + text("Unchecked", "확인 전")
+            }
+            let result = observations[index]
+            let status = result.code == 0 ? text("No reply", "응답 없음") : "HTTP " + String(result.code)
+            return label + "  " + status + " · " + String(result.elapsedMs) + " ms"
+        }
+        tests.stringValue = site("Google", 0) + "     " + site("Cloudflare", 1)
+        advice.stringValue = value.advice
+        advice.toolTip = value.advice
+        interfaces.stringValue = text("Mac total", "Mac 전체") + " · \(physical)    ↓ " +
+            Self.rate(net.downloadBps) + "    ↑ " + Self.rate(net.uploadBps)
+        guard let row = row else {
+            route.stringValue = relay ? text("Waiting for fresh tunnel counters", "새 터널 측정값 대기 중") :
+                text("All apps tunnel inactive", "모든 앱 터널 비활성")
+            for field in [queues, protocolCounts, totals] { field.stringValue = "" }
+            return
+        }
+        let mode = row.via == "mux" ? text("Multiplexed", "다중화") : text("Direct streams", "개별 연결")
+        let routeMode = row.primary ? text("Temporary IPv4 default", "임시 IPv4 기본 경로") :
+            text("Standard routing", "표준 경로")
+        let tunnel = row.iface.isEmpty ? "—" : row.iface
+        route.stringValue = "\(tunnel) → \(link) · \(mode) · \(routeMode)"
+        queues.stringValue = text("Pending \(row.pending) · DNS \(row.dns) · Admission deferrals \(row.busy)",
+                                  "대기 \(row.pending) · DNS \(row.dns) · 진입 지연 \(row.busy)회")
+        let tcp = row.tcp.map(String.init) ?? "—", udp = row.udp.map(String.init) ?? "—"
+        let shared = row.udpShared.map { $0 ? text("shared", "공유") : text("separate", "개별") } ?? "—"
+        protocolCounts.stringValue = "TCP \(tcp) · UDP \(udp) (\(shared)) · " + text("Wi-Fi carriers \(row.lanes)", "Wi-Fi 전송 연결 \(row.lanes)")
+        totals.stringValue = text("Tunnel session", "터널 세션") + "    ↓ \(row.down) B    ↑ \(row.up) B"
+    }
+
+    // Keep width stable as pings fluctuate. The template adapts to the menu bar.
+    func image(_ value: StatusReadout) -> NSImage {
+        let symbols = [value.phase.symbol, "globe", value.network.internet.mark + ".circle.fill",
+                       "t.circle", value.network.tailscale.mark + ".circle.fill"]
+        let reading = value.warning.isEmpty ? value.bar : value.warning + " " + value.bar
+        let cacheKey = (symbols + [reading]).joined(separator: "|")
+        if cacheKey == key, let image = barImage { return image }
+        let image = NSImage(size: NSSize(width: 147, height: 20))
+        image.lockFocus()
+        for (index, x, size) in [(0, 0, 16), (1, 20, 15), (2, 36, 10), (3, 50, 15), (4, 66, 10)] {
+            guard let glyph = NSImage(systemSymbolName: symbols[index], accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: CGFloat(size), weight: index == 2 || index == 4 ? .heavy : .medium)) else { continue }
+            let scale = CGFloat(size) / max(glyph.size.width, glyph.size.height)
+            let width = glyph.size.width * scale, height = glyph.size.height * scale
+            glyph.draw(in: NSRect(x: CGFloat(x) + (CGFloat(size) - width) / 2,
+                                  y: (20 - height) / 2, width: width, height: height))
+        }
+        let title = reading as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: NSColor.black
+        ]
+        let size = title.size(withAttributes: attributes)
+        title.draw(at: NSPoint(x: 112 - size.width / 2, y: (20 - size.height) / 2), withAttributes: attributes)
+        image.unlockFocus()
+        image.isTemplate = true
+        key = cacheKey
+        barImage = image
+        return image
+    }
+
+    static func selfTest() {
+        precondition(rate(nil) == "—" && rate(.infinity) == "—" && rate(-1) == "—")
+        precondition(rate(0) == "0 B/s" && rate(999) == "999 B/s")
+        precondition(rate(1000) == "1.0 KB/s" && rate(1_000_000) == "1.0 MB/s")
+    }
+}

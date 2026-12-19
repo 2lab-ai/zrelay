@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -26,6 +27,7 @@ const (
 	muxReset
 	muxBusy
 	muxWindow
+	muxOpenUDPSource
 )
 
 const (
@@ -60,6 +62,13 @@ func muxAdvertisement(h http.Header) (int, error) {
 	return n, nil
 }
 
+// Source-aware UDP is optional on both approved status and carrier.
+// Ambiguous values never opt a connection in.
+func offersUDPSource(h http.Header) bool {
+	v := h.Values("X-ZRelay-UDP-Source")
+	return len(v) == 1 && v[0] == "1"
+}
+
 type muxClient struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -70,6 +79,8 @@ type muxClient struct {
 	opening flowCounts
 	mu      sync.Mutex
 	lanes   [muxCarriers]muxLane
+	udpLane *muxCarrier
+	sources [2][]uint16
 }
 
 type muxLane struct {
@@ -101,22 +112,44 @@ func (m *muxClient) Close() error {
 
 // One in-flight dial per lane. An individual canceled open cannot kill the
 // carrier being established for other users of the same tunnel.
-func (m *muxClient) carrier(ctx context.Context) (*muxCarrier, error) {
+func (m *muxClient) carrier(ctx context.Context, source bool) (*muxCarrier, error) {
 	// Grow only with demand so a small session does not occupy four of
 	// the phone's shared carrier permits.
-	width := min(muxCarriers, 1+uint32(m.live.Load())/muxFlowsPerLane)
-	lane := &m.lanes[m.next.Add(1)%width]
+	lane := &m.lanes[muxCarriers-1]
+	if !source {
+		width := uint32(muxCarriers)
+		if m.relay.udpSource {
+			width--
+		}
+		width = min(width, 1+uint32(m.live.Load())/muxFlowsPerLane)
+		lane = &m.lanes[m.next.Add(1)%width]
+	}
 	for {
 		m.mu.Lock()
 		if m.ctx.Err() != nil {
 			m.mu.Unlock()
 			return nil, m.ctx.Err()
 		}
+		// Keep a 503 fallback pinned even after the retry delay expires.
+		// Switching live carriers would change the phone's UDP source port.
+		if source && m.udpLane != nil {
+			c := m.udpLane
+			select {
+			case <-c.done:
+				m.udpLane = nil
+			default:
+				m.mu.Unlock()
+				return c, nil
+			}
+		}
 		if c := lane.carrier; c != nil {
 			select {
 			case <-c.done:
 				lane.carrier = nil
 			default:
+				if source {
+					m.udpLane = c
+				}
 				m.mu.Unlock()
 				return c, nil
 			}
@@ -132,6 +165,9 @@ func (m *muxClient) carrier(ctx context.Context) (*muxCarrier, error) {
 						ok := c.err == nil && !c.fullLocked() && c.lastID < math.MaxInt32
 						c.mu.Unlock()
 						if ok {
+							if source {
+								m.udpLane = c
+							}
 							m.mu.Unlock()
 							return c, nil
 						}
@@ -203,7 +239,7 @@ func (m *muxClient) dial() (*muxCarrier, error) {
 	if err = conn.SetDeadline(time.Time{}); err != nil {
 		return nil, err
 	}
-	c := &muxCarrier{client: m, conn: conn, stopHook: stop, streams: make(map[uint32]*muxStream), wake: make(chan struct{}, 1), done: make(chan struct{})}
+	c := &muxCarrier{client: m, udpSource: m.relay.udpSource && offersUDPSource(res.Header), conn: conn, stopHook: stop, streams: make(map[uint32]*muxStream), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	ok = true
 	go c.readLoop(in)
 	go c.writeLoop()
@@ -217,7 +253,48 @@ func (m *muxClient) openUDP(ctx context.Context, dest string) (*muxStream, error
 	return m.open(ctx, dest, true)
 }
 
+func (m *muxClient) openUDPFrom(ctx context.Context, dest string, sourcePort uint16) (*muxStream, error) {
+	addr, err := netip.ParseAddrPort(dest)
+	if err != nil {
+		return nil, errMuxProtocol
+	}
+	return m.openUDPFromFamily(ctx, dest, sourcePort, addr.Addr().Is6())
+}
+
+func (m *muxClient) openUDPFromFamily(ctx context.Context, dest string, sourcePort uint16, sourceIPv6 bool) (*muxStream, error) {
+	return m.openStream(ctx, dest, true, sourcePort, sourceIPv6)
+}
+
 func (m *muxClient) open(ctx context.Context, dest string, udp bool) (*muxStream, error) {
+	return m.openStream(ctx, dest, udp, 0, false)
+}
+
+// One session-local permutation per IP family. A single cycle over 1..65535
+// keeps every nonzero source distinct without putting its port on the wire.
+// The tokens identify sockets only and are never used for authorization.
+func (m *muxClient) udpToken(ipv6 bool, port uint16) uint16 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	family := 0
+	if ipv6 {
+		family = 1
+	}
+	ids := m.sources[family]
+	if ids == nil {
+		ids = make([]uint16, 1<<16)
+		for i := 1; i < len(ids); i++ {
+			ids[i] = uint16(i)
+		}
+		for i := len(ids) - 1; i > 1; i-- {
+			j := 1 + rand.IntN(i-1)
+			ids[i], ids[j] = ids[j], ids[i]
+		}
+		m.sources[family] = ids
+	}
+	return ids[port]
+}
+
+func (m *muxClient) openStream(ctx context.Context, dest string, udp bool, sourcePort uint16, sourceIPv6 bool) (*muxStream, error) {
 	addr, err := netip.ParseAddrPort(dest)
 	if err != nil || addr.Port() == 0 || addr.Addr().Zone() != "" || addr.Addr().Is4In6() || !addr.Addr().IsGlobalUnicast() || addr.Addr().IsPrivate() {
 		return nil, errMuxProtocol
@@ -242,7 +319,8 @@ func (m *muxClient) open(ctx context.Context, dest string, udp bool) (*muxStream
 	defer func() { m.mu.Lock(); m.opening.change(kind == dnsFlow, -1); m.mu.Unlock() }()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	c, err := m.carrier(ctx)
+	source := udp && sourcePort != 0 && m.relay.udpSource
+	c, err := m.carrier(ctx, source)
 	if err != nil {
 		return nil, err
 	}
@@ -251,6 +329,10 @@ func (m *muxClient) open(ctx context.Context, dest string, udp bool) (*muxStream
 		typ = muxOpenUDP
 	}
 	payload := binary.BigEndian.AppendUint16(addr.Addr().AsSlice(), addr.Port())
+	if source && c.udpSource {
+		typ = muxOpenUDPSource
+		payload = binary.BigEndian.AppendUint16(payload, m.udpToken(sourceIPv6, sourcePort))
+	}
 	c.mu.Lock()
 	if c.err != nil {
 		c.mu.Unlock()
@@ -293,6 +375,7 @@ func (m *muxClient) open(ctx context.Context, dest string, udp bool) (*muxStream
 // needed while the client is idle. All stream state is guarded by mu.
 type muxCarrier struct {
 	client           *muxClient
+	udpSource        bool
 	conn             net.Conn
 	stopHook         func() bool
 	mu               sync.Mutex

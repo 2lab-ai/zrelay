@@ -17,7 +17,6 @@ import android.os.*;
 import java.io.*;
 import java.net.*;
 import java.util.*;
-import java.nio.channels.DatagramChannel;
 import java.nio.channels.SocketChannel;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -597,6 +596,7 @@ public final class RelayService extends Service {
             SocketChannel c = SocketChannel.open();
             try {
                 n.bindSocket(c.socket());
+                c.socket().setTcpNoDelay(true);
                 c.configureBlocking(false);
                 c.connect(new InetSocketAddress(address, port));
                 return c;
@@ -605,18 +605,9 @@ public final class RelayService extends Service {
                 throw e;
             }
         }
-        @Override public DatagramChannel udp(InetAddress address, int port) throws IOException {
+        @Override public MuxServer.UdpRoute udp(InetAddress address, int port) throws IOException {
             Network n = muxNetwork(address);
-            DatagramChannel c = DatagramChannel.open();
-            try {
-                n.bindSocket(c.socket());
-                c.configureBlocking(false);
-                c.bind(new InetSocketAddress(0));
-                return c;
-            } catch (IOException | RuntimeException e) {
-                c.close();
-                throw e;
-            }
+            return new MuxServer.UdpRoute(n, new InetSocketAddress(address, port), n::bindSocket);
         }
     };
 
