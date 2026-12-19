@@ -32,9 +32,9 @@ def manifest(xml, profile="release"):
     sdk = root.find("uses-sdk")
     app = root.find("application")
     require(root.get("package") == "ai.twolab.relay", "unexpected package name")
-    version = "0.3.3-qa" if profile == "qa" else "0.3.3"
-    require(root.get(ANDROID + "versionCode") == "1114" and
-            root.get(ANDROID + "versionName") == version, "expected " + version + " (1114)")
+    version = "0.3.4-qa" if profile == "qa" else "0.3.4"
+    require(root.get(ANDROID + "versionCode") == "1115" and
+            root.get(ANDROID + "versionName") == version, "expected " + version + " (1115)")
     require(sdk is not None and sdk.get(ANDROID + "minSdkVersion") == "30" and
             sdk.get(ANDROID + "targetSdkVersion") == "36", "expected min SDK 30 and target SDK 36")
     require(app is not None, "missing application")
@@ -49,7 +49,8 @@ def manifest(xml, profile="release"):
             and service.get(ANDROID + "foregroundServiceType") in
             ("connectedDevice", "0x00000010", "0x10", "16"), "check connectedDevice foreground service")
     permissions = {e.get(ANDROID + "name"): e for e in root.findall("uses-permission")}
-    expected = {"INTERNET", "WAKE_LOCK", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE",
+    expected = {"INTERNET", "WAKE_LOCK", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+                "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE",
                 "CHANGE_WIFI_STATE", "NEARBY_WIFI_DEVICES", "ACCESS_COARSE_LOCATION",
                 "ACCESS_FINE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_CONNECTED_DEVICE",
                 "POST_NOTIFICATIONS"}
@@ -69,7 +70,7 @@ def qa_manifest(path):
     # Keep the release package and classes intact, mark only the disposable manifest.
     ET.register_namespace("android", ANDROID[1:-1])
     doc = ET.parse(APP / "AndroidManifest.xml")
-    doc.getroot().set(ANDROID + "versionName", "0.3.3-qa")
+    doc.getroot().set(ANDROID + "versionName", "0.3.4-qa")
     doc.find("application").set(ANDROID + "label", "zRelay QA")
     with path.open("xb") as stream:
         doc.write(stream, encoding="utf-8", xml_declaration=True)
@@ -196,7 +197,7 @@ def verify(path, xml, config, profile="release"):
                 "unexpected native library inventory")
         for name, abi in LIBS.items():
             elf(bundle.read("base/" + name), abi)
-    print("Bundle checks OK · " + profile + " · ai.twolab.relay (1114) · SDK 30/36 · 4 ABIs · 16 KiB ELF and config")
+    print("Bundle checks OK · " + profile + " · ai.twolab.relay (1115) · SDK 30/36 · 4 ABIs · 16 KiB ELF and config")
     print("These checks do not authenticate any signature or test generated split APKs.")
 
 

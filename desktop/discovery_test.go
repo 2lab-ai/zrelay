@@ -205,6 +205,29 @@ func TestPairing(t *testing.T) {
 	}
 }
 
+func TestForgetPairing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "zRelay", "phone.sha256")
+	if err := savePin(path, strings.Repeat("A", 64)); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, "zRelay", macKeyFile)
+	if err := os.WriteFile(key, []byte("key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := forgetPairing(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{path, key} {
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Fatalf("pairing file remains: %s (%v)", file, err)
+		}
+	}
+	if err := forgetPairing(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSessionLifecycle(t *testing.T) {
 	p := phone{host: "192.168.169.17", session: sessionID, pin: strings.Repeat("B", 64), port: 8787, open: true}
 	cleaned := 0

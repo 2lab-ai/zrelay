@@ -89,6 +89,15 @@ func savePin(path, pin string) error {
 	return err
 }
 
+func forgetPairing(path string) error {
+	for _, file := range []string{path, filepath.Join(filepath.Dir(path), macKeyFile)} {
+		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 func parseCode(line string) string {
 	s := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(line))
 	if _, err := hex.DecodeString(s); len(s) != 12 || err != nil {
@@ -302,10 +311,7 @@ func run() error {
 		return nil
 	}
 	if *forget {
-		if err = os.Remove(cfg.file(macKeyFile)); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err = forgetPairing(path); err != nil {
 			return err
 		}
 		fmt.Println(msg("Phone registration cleared.", "저장된 휴대전화 등록을 해제했습니다."))
@@ -448,6 +454,19 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if err := m.manageLogin(action); err != nil {
 					fmt.Println(msg("Could not complete the login command.", "로그인 설정을 처리하지 못했습니다."), err)
 				}
+			case "pair":
+				if err := stop(); err != nil {
+					return err
+				}
+				if err := forgetPairing(path); err != nil {
+					return err
+				}
+				pin, entered, warned = "", "", false
+				failed = phone{}
+				lastTry = time.Time{}
+				m.rediscover()
+				m.ui.emit("pairing", "")
+				fmt.Println(msg("Previous phone registration cleared. Enter the new phone's pairing code.", "이전 휴대전화 등록을 해제했습니다. 새 휴대전화의 연결 코드를 입력하세요."))
 			case "q":
 				return nil
 			case "r":

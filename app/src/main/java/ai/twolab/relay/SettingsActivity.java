@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.PersistableBundle;
 import android.provider.Settings;
 import android.view.WindowManager;
@@ -81,6 +82,7 @@ public final class SettingsActivity extends RelayScreen {
                 "잠금 뒤 끊기면 연결 기록의 시각을 확인하세요. 저전력 대기 중에는 네트워크가 제한될 수 있어요. 배터리 설정에서 zRelay를 ‘제한 없음’ 또는 ‘최적화 안 함’으로 지정할 수 있어요."),13,muted,false,7);
         button(power,tr("Connection history","연결 기록"),soft,ink,v->history((Button)v));
         button(power,tr("Battery settings","배터리 설정 열기"),soft,ink,v->batterySettings());
+        button(power,tr("Allow battery exemption","배터리 최적화 예외 요청"),soft,ink,v->batteryExemption());
         if ("samsung".equalsIgnoreCase(Build.MANUFACTURER)) {
             button(power,tr("Never sleeping apps","절전 예외 앱 열기"),soft,ink,v->galaxySettings());
             text(power,tr("On Galaxy, add zRelay to Never sleeping apps if available. This may use more battery.",
@@ -281,6 +283,27 @@ public final class SettingsActivity extends RelayScreen {
             }catch(ActivityNotFoundException | SecurityException unavailable){
                 show(tr("Open Settings → Apps → zRelay → Battery.","설정 → 애플리케이션 → zRelay → 배터리를 여세요."));
             }
+        }
+    }
+
+    private void batteryExemption(){
+        if (Build.VERSION.SDK_INT < 23) {
+            show(tr("This Android version does not use battery optimization exemptions.",
+                    "이 Android 버전은 배터리 최적화 예외를 사용하지 않습니다."));
+            return;
+        }
+        try {
+            PowerManager pm=getSystemService(PowerManager.class);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                show(tr("zRelay is already exempt from battery optimization.",
+                        "zRelay는 이미 배터리 최적화 예외로 설정되어 있습니다."));
+                return;
+            }
+            Intent request=new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(Uri.parse("package:"+getPackageName()));
+            startActivity(request);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            batterySettings();
         }
     }
 
