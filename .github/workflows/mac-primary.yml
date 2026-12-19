@@ -24,4 +24,6 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           go test -c -o "$RUNNER_TEMP/primary.test" .
-          sudo -n /usr/bin/env ZRELAY_TEST_PRIMARY=1 "$RUNNER_TEMP/primary.test" -test.v -test.timeout=45s -test.run '^TestMacPrimaryLive$'
+          cd ../tests/mac-primary
+          go build -mod=readonly -o "$RUNNER_TEMP/tsdial-check" .
+          "$RUNNER_TEMP/tsdial-check" "$RUNNER_TEMP/primary.test"

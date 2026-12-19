@@ -340,6 +340,8 @@ func run() error {
 				return nil
 			}
 		}
+	} else if macPrimaryRequested {
+		fmt.Println(msg("Turn on All apps on your phone. The tunnel temporarily becomes the IPv4 default.", "휴대전화에서 모든 앱을 켜세요. 연결 중에는 터널을 IPv4 기본 경로로 지정합니다."))
 	} else {
 		fmt.Println(msg("Use All apps on your phone to connect the laptop, or leave it off for a separate browser.", "휴대전화에서 모든 앱을 켜면 노트북 전체에, 끄면 전용 브라우저에 적용됩니다."))
 	}
@@ -351,7 +353,7 @@ func run() error {
 	m := &monitor{links: networks, wake: make(chan struct{}, 1)}
 	if unattended {
 		m.login = &cfg
-	} else if !*system {
+	} else if !*system && !macPrimaryRequested {
 		m.manageLogin = terminalLogin(cfg, *lang, os.Stdin)
 	}
 	go m.discover(ctx, host, replies)

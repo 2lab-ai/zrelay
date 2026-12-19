@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -143,6 +146,50 @@ func TestMacPrimaryLive(t *testing.T) {
 	check(probe, name, "")
 	t.Log("gateway default on utun, LAN and ordinary traffic stayed on runner NIC")
 	liveBoundPacket(t, device, probe)
+	if os.Getenv("ZRELAY_TEST_SYSTEMDIAL") == "1" {
+		liveSystemDial(t, device, name, probe)
+	}
+}
+
+// Only one TCP request to the documentation target is accepted by this
+// simulator. It never opens an outgoing socket.
+func liveSystemDial(t *testing.T, device tun.Device, name, probe string) {
+	t.Helper()
+	phone := localTCP(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = runPackets(ctx, device, relay{addr: phone.Addr().String()}) }()
+	fmt.Println("READY-SYSTEMDIAL " + name)
+	phone.SetDeadline(time.Now().Add(11 * time.Second))
+	conn, err := phone.AcceptTCP()
+	if err != nil {
+		t.Fatal("no CONNECT from Tailscale probe")
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(3 * time.Second))
+	expect := func(want string) {
+		t.Helper()
+		b := make([]byte, len(want))
+		if _, err := io.ReadFull(conn, b); err != nil || string(b) != want {
+			t.Fatal("incorrect local test exchange")
+		}
+	}
+	dest := probe + ":443"
+	expect("CONNECT " + dest + " HTTP/1.1\r\nHost: " + dest + "\r\n\r\n")
+	if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	expect("hello")
+	if _, err := io.WriteString(conn, "world"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatal("test peer did not finish")
+	}
+	t.Log("Connect relayed the TCP exchange to the phone simulator")
 }
 
 func liveBoundPacket(t *testing.T, device tun.Device, probe string) {
