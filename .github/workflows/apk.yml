@@ -1,80 +1,93 @@
-name: Review distribution contents
+name: Check historical distribution and build logs
 on:
   push:
     branches: ['verify/public-readiness-9f42786']
 permissions:
   contents: read
-  issues: read
-  pull-requests: read
+  actions: read
 jobs:
-  inventory:
+  audit:
     if: github.repository == '2lab-ai/zrelay' && github.event.repository.private
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 18
     steps:
-      - name: Prepare pinned scanner and offline media tools
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          mkdir -p engine audit/config
-          curl --retry 3 -fsSL https://raw.githubusercontent.com/2lab-ai/soma-work/8f17e0f6011a5841691dfa5c82dc660866a37b26/src/local/skills/chore-open-source/scripts/recon.py -o engine/recon.py
-          echo '99bb9033af4fd624a69cf16b1726cddfa25a51392a7a3a0a2612013de05d7c9d  engine/recon.py' | sha256sum -c
-          sudo apt-get update -qq > apt.log 2>&1
-          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-kor ffmpeg poppler-utils >> apt.log 2>&1
-      - name: Inventory refs, OCR, discussions and distribution archives
+      - name: Read past build logs and verify release digests without retaining contents
         env:
           GH_TOKEN: ${{ github.token }}
-          OMP_THREAD_LIMIT: '1'
+        shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           umask 077
-          export ENGINE="$PWD/engine" CHOS_WORK="$PWD/audit"
-          gh auth setup-git
-          cat > audit/config/patterns.txt <<'RULES'
-          gh[pousr]_[a-z0-9]{30,}
-          AKIA[A-Z0-9]{16}
-          -----BEGIN [A-Z ]*PRIVATE KEY-----
-          xox[abprs]-[a-z0-9-]{10,}
-          RULES
-          cat > engine/review.py <<'PY'
-          import contextlib, os, collections, pathlib, sys
-          from collections import Counter
-          sys.argv = ["recon.py", os.environ["GITHUB_REPOSITORY"], "--ocr"]
-          root = pathlib.Path(os.environ["ENGINE"])
-          scope = {"__name__": "__main__", "__file__": str(root/"recon.py")}
-          def report(phase):
-              for key, group in scope["hits"].items():
-                  if not group: continue
-                  counts=Counter()
-                  for entry in scope["where"][key]:
-                      label = entry.split(" ")[0]
-                      if label in ("author/committer","commit","ref","path","media","github","release","tags"): counts[label]+=1
-                      else: counts["file"]+=1
-                  print("REVIEW",phase,key,sum(group.values()),len(group),dict(counts),file=sys.__stdout__,flush=True)
-              print("REVIEW",phase,"counts",*[len(scope[k]) for k in ("heads","tags","pulls","commits","sized","media","ocr_hits","wf_notes")],file=sys.__stdout__,flush=True)
-          def progress(frame,event,arg):
-              if frame.f_code.co_name == "ghj" and event=="call" and not progress.seen:
-                  progress.seen=True
-                  report("history")
-              if frame.f_code.co_name=="unpack" and event=="call" and frame.f_locals.get("depth")==0:
-                  progress.assets+=1
-                  if progress.assets%10==0: print("REVIEW assets",progress.assets,file=sys.__stdout__,flush=True)
-          progress.seen=False
-          progress.assets=0
-          with open("audit/scan.log","w") as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
-              sys.setprofile(progress)
-              try: exec(compile((root/"recon.py").read_bytes(),str(root/"recon.py"),"exec"),scope)
-              except SystemExit as ex: code=ex.code
-              except Exception as ex:
-                  print("REVIEW scanner error",type(ex).__name__,file=sys.__stdout__)
-                  raise SystemExit(1)
-              finally: sys.setprofile(None)
-          report("full")
-          fails=scope["incomplete"]
-          print("REVIEW assets examined",scope["gh"].get("assets"))
-          print("REVIEW failures",len(fails),dict(Counter(next((k for k in ("actions/secrets","actions/variables","could not be downloaded","could not be unpacked","ffmpeg","tesseract","PDF","gh repo","history:") if k in e),"other") for e in fails)))
-          print("REVIEW media by type",dict(Counter(pathlib.Path(p).suffix.lower() for p in scope["media"].values())))
-          raise SystemExit(code)
+          python3 -I - <<'PY'
+          import collections, hashlib, io, json, os, re, subprocess, time, zipfile
+          from concurrent.futures import ThreadPoolExecutor
+          def get(path, raw=False):
+              for retry in range(3):
+                  res = subprocess.run(['gh','api','-H','Accept: '+('application/octet-stream' if raw else 'application/vnd.github+json'),'repos/'+os.environ['GITHUB_REPOSITORY']+'/'+path],capture_output=True)
+                  if res.returncode == 0: return res.stdout if raw else json.loads(res.stdout)
+                  if b'404' in res.stderr: break
+                  time.sleep(3)
+              return None
+          rx=re.compile(rb'(?:gh[pousr]_[a-zA-Z0-9]{30,}|xox[abprs]-[a-zA-Z0-9-]{10,}|sk-[a-zA-Z0-9_-]{24,}|AKIA[A-Z0-9]{16}|AIza[0-9A-Za-z_-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:ZRELAY_ANDROID_SIGNING_IDENTITY|ZRELAY_KEYSTORE_B64)[:=] +[A-Za-z0-9/+]{80,})')
+          def logs(run):
+              data = get('actions/runs/'+str(run['id'])+'/logs',True)
+              if not data: return ('unavailable',0)
+              with zipfile.ZipFile(io.BytesIO(data)) as arc:
+                  hits=sum(bool(rx.search(arc.read(p))) for p in arc.namelist() if '/' not in p)
+              return ('review' if hits else 'clear',hits)
+          runs=[]
+          for page in range(1,11):
+              data=get('actions/runs?per_page=100&page='+str(page))
+              if data is None: raise RuntimeError('read failed')
+              runs.extend(r for r in data['workflow_runs'] if r['status']=='completed')
+              if len(data['workflow_runs'])<100: break
+          with ThreadPoolExecutor(3) as pool:
+              results=list(pool.map(logs,runs))
+          print('REVIEW completed runs',len(runs),dict(collections.Counter(k for k,n in results)),flush=True)
+          for r,(kind,n) in zip(runs,results):
+              if kind!='clear': print('REVIEW log',r['id'],kind,n,flush=True)
+          releases=get('releases?per_page=100')
+          assets=[a for r in releases for a in r['assets']]
+          host=re.compile(r'\b[A-Za-z0-9-]+\.(?:[A-Za-z0-9-]+\.)*(?:ts\.net|internal|corp|lan|local|intranet)\b',re.I)
+          def asset(a):
+              data=get('releases/assets/'+str(a['id']),True)
+              if not data or len(data)!=a['size'] or a['digest']!='sha256:'+hashlib.sha256(data).hexdigest():
+                  return False,collections.Counter(),None
+              counts=collections.Counter()
+              def inspect(data,depth=0):
+                  if depth < 3 and data.startswith(b'PK\x03\x04'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if sum(x.file_size for x in z.infolist())>1000000000: raise ValueError('oversize')
+                          for p in z.namelist(): inspect(z.read(p),depth+1)
+                  else:
+                      s=data.decode('latin-1') if b'\0' in data[:8000] else data.decode('utf8','replace')
+                      for m in host.finditer(s):
+                          before=s[max(0,m.start()-80):m.start()]
+                          after=s[m.end():m.end()+80]
+                          kind = ('go-symbol' if 'crypto/' in before or 'go.shape.' in before or 'gvisor.dev/' in before or 'runtime.' in before else 
+                                  'code' if after.startswith(('(','.',':')) or 'func ' in before or 'class ' in before else 
+                                  'dex' if data.startswith(b'dex') else
+                                  'go-constant' if 'allowrangebad ' in before or 'zRelay' in after or 'golang.org/' in after else
+                                  'binary' if '\0' in s[:8000] else 'text')
+                          counts[(kind,len(m.group(0)),m.group(0).lower().endswith('.local'))]+=1
+              inspect(data)
+              return True,counts,data.split()[0].decode('ascii') if a['name'].endswith('.sha256') else None
+          with ThreadPoolExecutor(3) as pool:
+              checked=list(pool.map(asset,assets))
+          ctx=collections.Counter()
+          for ok,c,d in checked:ctx.update(c)
+          print('REVIEW asset digests',sum(ok for ok,c,d in checked),'of',len(assets),flush=True)
+          print('REVIEW classifications',dict(ctx))
+          sums={a['id']:d for a,(_,_,d) in zip(assets,checked) if d}
+          pairs=0
+          for rel in releases:
+              files={a['name']:a for a in rel['assets']}
+              for name,a in files.items():
+                  if not name.endswith('.sha256'):continue
+                  if name[:-7] in files:
+                      assert 'sha256:'+sums[a['id']]==files[name[:-7]]['digest']
+                      pairs+=1
+          print('REVIEW checksum pairs',pairs)
+          if any(k!='clear' for k,n in results) or not all(ok for ok,c,d in checked):raise SystemExit(1)
           PY
-          python3 -I engine/review.py
