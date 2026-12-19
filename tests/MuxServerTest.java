@@ -1,0 +1,264 @@
+package ai.twolab.relay;
+
+import java.io.*;
+import java.net.*;
+import java.nio.channels.DatagramChannel;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** End-to-end loopback checks of admission, framing and the shared forwarding budget. */
+public final class MuxServerTest {
+    private static final String CRLF = "\r\n", IP = "127.0.0.1";
+    private static final byte[] TARGET = {1, 1, 1, 1, 1, (byte)187};
+    private static final AtomicInteger dials = new AtomicInteger();
+
+    private static final class Gate implements LocalProxy.Gate {
+        volatile boolean approved;
+        public boolean local(String ip) { return ip.startsWith("127.0.0."); }
+        public boolean allowed(String ip) { throw new AssertionError("Refreshed idle grant"); }
+        public LocalProxy.State status(String ip, boolean register) {
+            if (register) throw new AssertionError("Registered through carrier");
+            return approved && local(ip) ? LocalProxy.State.APPROVED : LocalProxy.State.BLOCKED;
+        }
+        public void bytes(String ip, long up, long down) {}
+    }
+
+    private static String get(int port, String path) {
+        return "GET " + path + " HTTP/1.1\r\nHost: " + IP + ":" + port + "\r\n\r\n";
+    }
+
+    private static Socket request(int port, String raw) throws IOException {
+        return request(IP, port, raw);
+    }
+
+    private static Socket request(String from, int port, String raw) throws IOException {
+        Socket c = new Socket(IP, port, InetAddress.getByName(from), 0);
+        c.setSoTimeout(3000);
+        c.setTcpNoDelay(true);
+        c.getOutputStream().write(raw.getBytes(StandardCharsets.US_ASCII));
+        return c;
+    }
+
+    private static String header(Socket c, int code) throws IOException {
+        StringBuilder b = new StringBuilder();
+        while (!b.toString().endsWith(CRLF + CRLF)) {
+            int ch = c.getInputStream().read();
+            if (ch == -1 || b.length() > 4096) throw new EOFException("Incomplete response");
+            b.append((char) ch);
+        }
+        String text = b.toString();
+        if (!text.startsWith("HTTP/1.1 " + code + " ")) throw new AssertionError(text);
+        return text;
+    }
+
+    private static void reject(int port, String raw, int code) throws IOException {
+        try (Socket c = request(port, raw)) {
+            String reply = header(c, code);
+            if (reply.contains("X-ZRelay-Mux:") || reply.contains("X-ZRelay-Capacity:"))
+                throw new AssertionError("Exposed capabilities");
+        }
+    }
+
+    private static void send(Socket c, int opcode, int id, byte... payload) throws IOException {
+        DataOutputStream out = new DataOutputStream(c.getOutputStream());
+        out.writeByte(opcode);
+        out.writeInt(id);
+        out.writeShort(payload.length);
+        out.write(payload);
+    }
+
+    private static byte[] receive(Socket s, int opcode, int id, int length) throws IOException {
+        DataInputStream in = new DataInputStream(s.getInputStream());
+        int kind = in.readUnsignedByte(), stream = in.readInt(), size = in.readUnsignedShort();
+        if (kind != opcode || stream != id || size != length)
+            throw new AssertionError("Unexpected frame " + kind + "/" + stream + "/" + size);
+        byte[] payload = new byte[size];
+        in.readFully(payload);
+        return payload;
+    }
+
+    private static void closed(Socket c) throws IOException {
+        try {
+            if (c.getInputStream().read() != -1) throw new AssertionError("Unexpected payload");
+        } catch (SocketException reset) { /* RESET or EOF both close the connection. */ }
+    }
+
+    private static void carrierLimits(int port, String mux) throws IOException {
+        // Linux routes the entire loopback block locally. Other hosts can
+        // still exercise the per-address limit and immediate replacement.
+        int devices = "Linux".equals(System.getProperty("os.name")) ? 4 : 1;
+        Socket[] held = new Socket[devices * 4];
+        try {
+            for (int i = 0; i < held.length; i++) {
+                String from = "127.0.0." + (1 + i / 4);
+                held[i] = request(from, port, mux);
+                header(held[i], 200);
+                if (i == 3) reject(port, mux, 503);
+            }
+            if (devices == 4) {
+                try (Socket excess = request("127.0.0.5", port, mux)) { header(excess, 503); }
+            }
+            try (Socket status = request(port, get(port, "/status"))) {
+                assert header(status, 200).contains("X-ZRelay-Mux: 1\r\n");
+            }
+            held[0].shutdownOutput();
+            closed(held[0]);
+            try (Socket replacement = request(port, mux)) { header(replacement, 200); }
+            // Other carriers must remain usable while one peer reconnects.
+            for (int i = 1; i < held.length; i++) {
+                send(held[i], 1, 1, (byte)127,(byte)0,(byte)0,(byte)1,(byte)1,(byte)1);
+                receive(held[i], 6, 1, 0);
+            }
+            System.out.println("Carrier limits PASS: " + devices + " IPs, " + held.length
+                    + " carriers, status and replacement");
+        } finally {
+            for (Socket c : held) if (c != null) c.close();
+        }
+    }
+
+    private static LocalProxy.Capacity capacity(int requested, int open, boolean splice, String line) throws IOException {
+        String limits = "Limit                     Soft Limit           Hard Limit           Units\n"
+                + "Max stack size            8388608              unlimited            bytes\n" + line;
+        return LocalProxy.capacity(requested, true, splice, open, new BufferedReader(new StringReader(limits)));
+    }
+
+    private static void descriptorBudget() throws IOException {
+        String low = "Max open files            1024                 131072               files\n";
+        // 64 in use, 16 for control, 64 for carriers, 192 direct clients and
+        // optionally 128 splice descriptors. Each remaining slot needs one origin.
+        LocalProxy.Capacity bounded = capacity(32768, 64, true, low);
+        assert bounded.streams == 560 && bounded.pipes == 32;
+        assert capacity(32768, 64, false, low).streams == 688;
+        assert capacity(16, 64, true, low).streams == 16;
+        assert capacity(32768, 64, true, "Max open files    131072  131072  files").streams == 32768;
+        assert capacity(32768, 64, true, "Max open files    32768  32768  files").streams == 32304;
+        assert capacity(32768, 64, true, "Max open files    unlimited  unlimited  files").streams == 32768;
+        assert capacity(128, 64, false, "").streams == 128;
+        LocalProxy.Capacity small = capacity(32768, 16, true, "Max open files  128  128  files");
+        assert small.carriers == 16 && small.streams == 16 && small.pipes == 0;
+        LocalProxy.Capacity tiny = capacity(32768, 64, true, "Max open files  128  128  files");
+        assert tiny.carriers == 4 && tiny.streams == 16 && tiny.pipes == 0;
+    }
+
+    public static void main(String[] args) throws Exception {
+        Inet4Address loop = (Inet4Address) InetAddress.getByName(IP);
+        Gate gate = new Gate();
+        SessionMeter meter = new SessionMeter(gate, 1);
+        try (ServerSocket endpoint = new ServerSocket(0, 32, loop)) {
+            endpoint.setSoTimeout(3000);
+            MuxServer.Connector connector = new MuxServer.Connector() {
+                public SocketChannel tcp(InetAddress address, int port) throws IOException {
+                    dials.incrementAndGet();
+                    if (!address.getHostAddress().equals("1.1.1.1")) throw new AssertionError("Unsafe IP");
+                    if (port == 1) throw new IOException("EMFILE");
+                    if (port != 443) throw new IOException("Refused");
+                    SocketChannel c = SocketChannel.open();
+                    c.configureBlocking(false);
+                    c.connect(endpoint.getLocalSocketAddress());
+                    return c;
+                }
+                public DatagramChannel udp(InetAddress a, int p) { throw new AssertionError("Unexpected UDP"); }
+            };
+            try (LocalProxy proxy = new LocalProxy(loop, 0, meter, (h,p) -> { throw new AssertionError("Direct"); },
+                    false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, connector)) {
+                int port = proxy.port();
+                String mux = get(port, "/mux").replace("GET ", "ZMUX ");
+                reject(port, mux, 403);
+                reject(port, get(port, "/status"), 200);
+                gate.approved = true;
+                carrierLimits(port, mux);
+                descriptorBudget();
+                reject(port, get(port, "/mux"), 404);
+                reject(port, mux.replace("Host: ", "Content-Length: 1\r\nHost: "), 400);
+                reject(port, mux.replace(IP, "127.0.0.2"), 400);
+                reject(port, mux.replace("/mux", "http://" + IP + ":" + port + "/mux"), 400);
+                int wpad = proxy.startWpad(0);
+                reject(wpad, get(wpad, "/mux").replace("GET ", "ZMUX "), 400);
+                if (dials.get() != 0) throw new AssertionError("Handshake escaped");
+                try (Socket c = request(port, get(port, "/status"))) {
+                    String status = header(c, 200);
+                    assert status.contains("X-ZRelay-Mux: 1\r\n") && status.contains("X-ZRelay-Capacity: 16\r\n");
+                }
+                try (Socket c = request(port, mux); Socket other = request(port, mux)) {
+                    for (Socket peer : new Socket[]{c, other}) {
+                        String response = header(peer, 200);
+                        assert response.contains("X-ZRelay-Mux: 1\r\n") && response.contains("X-ZRelay-Capacity: 16\r\n");
+                    }
+                    send(c, 1, 1, (byte)127,(byte)0,(byte)0,(byte)1,(byte)1,(byte)1);
+                    receive(c, 6, 1, 0);
+                    assert dials.get() == 0;
+                    send(c, 1, 2, (byte)1,(byte)1,(byte)1,(byte)1,(byte)0,(byte)1);
+                    receive(c, 7, 2, 0);
+                    send(c, 1, 3, (byte)1,(byte)1,(byte)1,(byte)1,(byte)0,(byte)2);
+                    receive(c, 6, 3, 0);
+                    Socket[] peers = new Socket[16];
+                    try {
+                        for (int i = 0; i < peers.length; ++i) {
+                            send(c, 1, i + 4, TARGET);
+                            receive(c, 3, i + 4, 0);
+                            peers[i] = endpoint.accept();
+                            peers[i].setSoTimeout(3000);
+                        }
+                        send(other, 1, 1, TARGET);
+                        receive(other, 7, 1, 0);
+                        assert dials.get() == 18;
+                        send(c, 6, 4);
+                        closed(peers[0]);
+                        send(c, 1, 20, TARGET);
+                        receive(c, 3, 20, 0);
+                        try (Socket replacement = endpoint.accept()) {
+                            replacement.setSoTimeout(3000);
+                            send(c, 4, 20, (byte)9);
+                            assert replacement.getInputStream().read() == 9;
+                            byte[] win = receive(c, 8, 20, 4);
+                            assert win[3] == 1;
+                            send(c, 5, 20);
+                            assert replacement.getInputStream().read() == -1;
+                            replacement.getOutputStream().write(42);
+                            assert receive(c, 4, 20, 1)[0] == 42;
+                            replacement.shutdownOutput();
+                            receive(c, 5, 20, 0);
+                            assert meter.total() == 2 && meter.remaining() == 999998;
+                        }
+                        send(other, 1, 1, TARGET); // ID previously rejected as busy cannot be reused.
+                        closed(other);
+                        gate.approved = false;
+                        proxy.disconnect(IP);
+                        closed(c);
+                        for (int i = 1; i < peers.length; ++i) closed(peers[i]);
+                    } finally {
+                        for (Socket s : peers) if (s != null) s.close();
+                    }
+                }
+                gate.approved = true;
+                try (Socket c = request(port, mux)) {
+                    header(c, 200);
+                    send(c, 1, 1, TARGET);
+                    receive(c, 3, 1, 0);
+                    try (Socket peer = endpoint.accept()) {
+                        peer.setSoTimeout(3000);
+                        send(c, 8, 1, (byte)0, (byte)0, (byte)0, (byte)1);
+                        closed(c);
+                        closed(peer);
+                    }
+                }
+                assert meter.reserve(999997) == 999997;
+                try (Socket c = request(port, mux)) {
+                    header(c, 200);
+                    send(c, 1, 1, TARGET);
+                    receive(c, 3, 1, 0);
+                    try (Socket peer = endpoint.accept()) {
+                        peer.setSoTimeout(3000);
+                        send(c, 4, 1, (byte)1, (byte)2);
+                        assert peer.getInputStream().read() == 1;
+                        closed(peer);
+                        assert meter.exhausted() && meter.total() == 3;
+                    }
+                }
+                reject(port, mux, 403);
+            }
+        }
+        System.out.println("Mux PASS: approval, strict upgrade, public target, pressure, isolation, FIN, quota and revoke");
+    }
+}

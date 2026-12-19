@@ -41,8 +41,9 @@ func (o *relayOptions) selected() bool {
 }
 
 type relay struct {
-	addr string
-	dial net.Dialer
+	muxCapacity int
+	addr        string
+	dial        net.Dialer
 }
 
 func phoneRelay(addr string, links linkTable) (relay, error) {
@@ -279,7 +280,13 @@ func bridgeTCP(client, remote tcpStream, in *bufio.Reader) error {
 		}
 		uploaded <- finish(remote, err)
 	}()
-	_, err := io.Copy(client, in)
+	// Direct CONNECT may have buffered an initial payload in the HTTP
+	// reader; a multiplex stream delivers frames directly.
+	var incoming io.Reader = remote
+	if in != nil {
+		incoming = in
+	}
+	_, err := io.Copy(client, incoming)
 	if err = finish(client, err); err == nil {
 		// Interrupt the read (never a pending write) to leave the fast
 		// socket-to-socket copy path and start tracking upload inactivity.

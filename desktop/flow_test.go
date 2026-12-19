@@ -91,3 +91,33 @@ func TestFlowReclaimsOnlyIdleUDP(t *testing.T) {
 		t.Fatal("started work after tunnel cancellation")
 	}
 }
+
+func TestMuxPendingHandshakeReserves(t *testing.T) {
+	for _, kind := range []flowKind{regularUDP, regularTCP} {
+		p := newFlowPool()
+		p.limit, p.multiplex = 32768, true
+		ctx, cancel := context.WithCancel(context.Background())
+		now := time.Now()
+		var pending []*flowSlot
+		for range 512 {
+			if f := p.acquire(ctx, kind, now); f != nil {
+				pending = append(pending, f)
+			}
+		}
+		if len(pending) < 400 {
+			t.Fatalf("unexpected admission below load: %d", len(pending))
+		}
+		if kind == regularUDP && p.acquire(ctx, regularTCP, now) == nil {
+			t.Fatal("UDP handshakes blocked TCP")
+		}
+		if p.acquire(ctx, dnsFlow, now) == nil {
+			t.Fatal("busy handshakes blocked DNS")
+		}
+		pending[0].connected(nil)
+		pending[1].release(nil)
+		if p.acquire(ctx, kind, now) == nil {
+			t.Fatal("completed and failed opens did not release capacity")
+		}
+		cancel()
+	}
+}

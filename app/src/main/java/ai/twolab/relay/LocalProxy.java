@@ -1,8 +1,11 @@
 package ai.twolab.relay;
 
 import java.io.BufferedInputStream;
+import java.io.BufferedReader;
 import java.io.Closeable;
 import java.io.EOFException;
+import java.io.File;
+import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -16,6 +19,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.channels.ServerSocketChannel;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -94,8 +98,60 @@ public final class LocalProxy implements Closeable {
     }
 
     // Forwarding capacity is shared across IPs. It never limits who can be approved.
-    static final int MIN_SESSIONS = 16, DEFAULT_SESSIONS = 128, MAX_SESSIONS = 192;
+    static final int MIN_SESSIONS = 16, DEFAULT_SESSIONS = 32768, MAX_SESSIONS = 32768;
+    private static final int DIRECT_LIMIT = 192, CARRIER_LIMIT = 16, CARRIERS_PER_IP = 4;
     private static final int HEADROOM = 8;
+    private static final int PIPE_LIMIT = 32;
+
+    static final class Capacity {
+        final int streams, pipes, carriers;
+        Capacity(int streams, int pipes, int carriers) {
+            this.streams = streams;
+            this.pipes = pipes;
+            this.carriers = carriers;
+        }
+    }
+
+    // Snapshot the process budget once per sharing session. A late EMFILE is
+    // too late for the listener to accept the laptop's next signed check.
+    private static Capacity processCapacity(int requested, boolean mux, boolean splice) {
+        try {
+            String[] open = new File("/proc/self/fd").list();
+            if (open != null) {
+                try (BufferedReader limits = new BufferedReader(new FileReader("/proc/self/limits"))) {
+                    return capacity(requested, mux, splice, open.length, limits);
+                }
+            }
+        } catch (IOException | SecurityException unavailable) {
+            // Some platforms do not expose procfs to applications.
+        }
+        return new Capacity(requested, splice ? PIPE_LIMIT : 0, mux ? CARRIER_LIMIT : 0);
+    }
+
+    static Capacity capacity(int requested, boolean mux, boolean splice, int open, BufferedReader limits)
+            throws IOException {
+        for (String line; (line = limits.readLine()) != null; ) {
+            if (!line.startsWith("Max open files")) continue;
+            String soft = line.substring("Max open files".length()).trim().split("\\s+", 2)[0];
+            long limit;
+            try { limit = Long.parseLong(soft); }
+            catch (NumberFormatException unlimited) { break; }
+            // Leave room for control workers, listeners, discovery and transient
+            // descriptors. Each carrier also needs its socket and selector.
+            int free = (int) Math.max(0, Math.min(Integer.MAX_VALUE, limit) - open - HEADROOM - 8);
+            // Preserve the minimum direct budget even on small devices.
+            int carriers = mux ? Math.min(CARRIER_LIMIT, Math.max(0, free - 2 * MIN_SESSIONS) / 4) : 0;
+            free -= 4 * carriers;
+            // At most a quarter of spare descriptors go to splice. Each
+            // direction uses four. Direct clients also cost a second socket.
+            int pipes = splice ? Math.min(PIPE_LIMIT, Math.max(0, free - 2 * MIN_SESSIONS) / 16) : 0;
+            free -= 4 * pipes;
+            int streams = Math.max(free / 2, free - DIRECT_LIMIT);
+            return new Capacity(Math.min(requested, streams), pipes, carriers);
+        }
+        return new Capacity(requested, splice ? PIPE_LIMIT : 0, mux ? CARRIER_LIMIT : 0);
+    }
+
     private static final int SMALL_BUFFER = 8192, BULK_BUFFER = 65536;
     private static final int MAX_HEADER = 32768;
     private static final int MAX_DATAGRAM = 65507;
@@ -117,7 +173,7 @@ public final class LocalProxy implements Closeable {
     }
 
     // Counts belong to one approved address. No hosts, URLs, headers or payloads.
-    private static final class Progress {
+    static final class Progress {
         private long requests, connected, udp, icmp, replies;
         private final long[] failed = new long[Problem.values().length];
         synchronized void request() { requests++; }
@@ -163,7 +219,7 @@ public final class LocalProxy implements Closeable {
     private final AtomicLong kernelBytes = new AtomicLong();
     private final AtomicLong fallbacks = new AtomicLong();
     // At most 128 extra FDs (one pipe and two socket duplicates per direction).
-    private final Semaphore pipes = new Semaphore(32);
+    private final Semaphore pipes;
 
     long kernelBytes() { return kernelBytes.get(); }
     long fallbacks() { return fallbacks.get(); }
@@ -194,7 +250,10 @@ public final class LocalProxy implements Closeable {
     private final boolean http, https, korean, extended;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor workers, uploads;
-    private final Semaphore forwards;
+    private final Semaphore forwards, direct;
+    private final String[] carriers;
+    private final MuxServer.Connector mux;
+    private final String muxHeaders;
     private final byte[] established;
     // At most 4 MiB in large copy buffers. A busy relay still moves data in 8 KiB chunks.
     private final Semaphore bulk = new Semaphore(64);
@@ -236,6 +295,15 @@ public final class LocalProxy implements Closeable {
     LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
             boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads,
             boolean extended, DatagramDialer udpDialer, EchoResolver echo) throws IOException {
+        this(bind, port, gate, dialer, http, https, korean, maxSessions, kernel, downloads,
+                extended, udpDialer, echo, null);
+    }
+
+    LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer, boolean http, boolean https,
+            boolean korean, int maxSessions, Kernel kernel, ConnectDownloads downloads,
+            boolean extended, DatagramDialer udpDialer, EchoResolver echo, MuxServer.Connector connector)
+            throws IOException {
+        mux = extended ? connector : null;
         this.echo = echo;
         this.udpDialer = udpDialer;
         this.extended = extended;
@@ -254,18 +322,27 @@ public final class LocalProxy implements Closeable {
         this.https = https;
         this.korean = korean;
         this.downloads = downloads;
-        forwards = new Semaphore(maxSessions);
-        // Connect uses the configured total, not a snapshot of other clients' activity.
+        Capacity capacity = processCapacity(maxSessions, mux != null, this.kernel != null);
+        if (capacity.streams < MIN_SESSIONS || (mux != null && capacity.carriers == 0))
+            throw new IOException("Too few file descriptors for relay and local status");
+        carriers = new String[capacity.carriers];
+        muxHeaders = "X-ZRelay-Mux: 1\r\nX-ZRelay-Capacity: " + capacity.streams + "\r\n";
+        pipes = new Semaphore(capacity.pipes);
+        forwards = new Semaphore(capacity.streams);
+        int ordinary = Math.min(capacity.streams, DIRECT_LIMIT);
+        direct = new Semaphore(ordinary);
+        // Advertise the direct ceiling independently of multiplexing.
         established = latin("HTTP/1.1 200 Connection Established\r\n"
-                + (extended ? "X-ZRelay-Capacity: " + maxSessions + "\r\n" : "") + "\r\n");
+                + (extended ? "X-ZRelay-Capacity: " + ordinary + "\r\n" : "") + "\r\n");
         // Local setup and signed checks can run at full forwarding capacity. A closed
         // tunnel's upload worker may still be exiting when a new one takes its place.
-        workers = pool("zRelay-client", maxSessions + HEADROOM);
-        uploads = pool("zRelay-up", maxSessions + HEADROOM);
-        server = new ServerSocket();
+        int clients = ordinary + HEADROOM + carriers.length;
+        workers = pool("zRelay-client", clients);
+        uploads = pool("zRelay-up", ordinary + HEADROOM);
+        server = mux == null ? new ServerSocket() : ServerSocketChannel.open().socket();
         listener = thread(() -> accept(server), "zRelay-listener");
         try {
-            server.bind(new InetSocketAddress(bind, port), maxSessions + HEADROOM);
+            server.bind(new InetSocketAddress(bind, port), clients);
             localAuthority = bind.getHostAddress() + ":" + server.getLocalPort();
             page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean, downloads);
             pac = page.pac().getBytes(StandardCharsets.UTF_8);
@@ -274,6 +351,19 @@ public final class LocalProxy implements Closeable {
         } catch (IOException | RuntimeException e) {
             close();
             throw e;
+        }
+    }
+
+    // Check both limits atomically. No per-address state survives the carrier.
+    private int acquireCarrier(String ip) {
+        synchronized (carriers) {
+            int slot = -1, owned = 0;
+            for (int i = 0; i < carriers.length; i++) {
+                if (carriers[i] == null) slot = i;
+                else if (ip.equals(carriers[i]) && ++owned >= CARRIERS_PER_IP) return -1;
+            }
+            if (slot >= 0) carriers[slot] = ip;
+            return slot;
         }
     }
 
@@ -354,7 +444,15 @@ public final class LocalProxy implements Closeable {
         int wpadPort = source == server ? 0 : source.getLocalPort();
         try {
             while (!source.isClosed()) {
-                Socket client = source.accept();
+                Socket client;
+                try { client = source.accept(); }
+                catch (IOException failed) {
+                    if (source.isClosed() || !MuxServer.resourcePressure(failed)) throw failed;
+                    // Keep serving established streams and recover when a descriptor is released.
+                    try { Thread.sleep(100); }
+                    catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
+                    continue;
+                }
                 if (wpadPort != 0 && !wpadSlots.tryAcquire()) {
                     quietly(client);
                     continue;
@@ -417,6 +515,7 @@ public final class LocalProxy implements Closeable {
         final String ip;
         volatile Socket remote;
         volatile DatagramSocket udp;
+        private volatile MuxServer carrier;
         volatile long deadline;
         boolean committed, replied;
         volatile boolean sent;
@@ -442,6 +541,7 @@ public final class LocalProxy implements Closeable {
                 if (upPipe != null) upPipe.cancel();
                 if (downPipe != null) downPipe.cancel();
             }
+            quietly(carrier);
             quietly(client);
             quietly(remote);
             quietly(udp);
@@ -456,7 +556,7 @@ public final class LocalProxy implements Closeable {
         }
 
         @Override public void run() {
-            boolean forwarding = false;
+            boolean forwarding = false, ordinary = false;
             try {
                 if (!gate.local(ip, client.getPort())) return;
                 client.setTcpNoDelay(true);
@@ -464,6 +564,10 @@ public final class LocalProxy implements Closeable {
                 Request req = parse(in.readHeader(), localAuthority, wpadPort, extended);
                 // Admission may have paused while this peer was sending the header.
                 if (!gate.local(ip, client.getPort())) return;
+                if (req.mux) {
+                    multiplex(in);
+                    return;
+                }
                 if (req.localPath != null) {
                     serveLocal(req);
                     return;
@@ -491,7 +595,8 @@ public final class LocalProxy implements Closeable {
                 progress = counts.computeIfAbsent(ip, k -> new Progress());
                 if (client.isClosed() || server.isClosed() || state(false) != State.APPROVED) return;
                 progress.request();
-                forwarding = forwards.tryAcquire();
+                ordinary = direct.tryAcquire();
+                forwarding = ordinary && forwards.tryAcquire();
                 if (!forwarding) {
                     progress.fail(Problem.BUSY);
                     reply("503 Service Unavailable", korean ? "동시 연결이 가득 찼습니다. 잠시 후 다시 시도하세요."
@@ -565,6 +670,7 @@ public final class LocalProxy implements Closeable {
                         : "Connection failed. Check the address and mobile data.");
             } finally {
                 close();
+                if (ordinary) direct.release();
                 if (forwarding) {
                     if (sent && !replied && !gate.exhausted()) progress.fail(Problem.NO_REPLY);
                     forwards.release();
@@ -798,6 +904,29 @@ public final class LocalProxy implements Closeable {
             return gate.exhausted() ? State.EXHAUSTED : current;
         }
 
+        private void multiplex(ClientStream in) throws IOException {
+            if (mux == null || state(false) != State.APPROVED) {
+                reply("403 Forbidden", "All apps access required");
+                return;
+            }
+            int slot = acquireCarrier(ip);
+            if (slot < 0) {
+                reply("503 Service Unavailable", "All carriers in use");
+                return;
+            }
+            try {
+                progress = counts.computeIfAbsent(ip, k -> new Progress());
+                if (stopping || state(false) != State.APPROVED) return;
+                committed = true;
+                client.getOutputStream().write(latin("HTTP/1.1 200 OK\r\n" + muxHeaders + "\r\n"));
+                touch();
+                carrier = new MuxServer(client, mux, gate, ip, forwards, progress, this::touch);
+                carrier.run(in.buffer(), in.start(), in.pending());
+            } finally {
+                synchronized (carriers) { carriers[slot] = null; }
+            }
+        }
+
         private void serveLocal(Request req) {
             // Only direct origin-form GETs with an exact Host may reach the signer.
             // Liveness probes do not register, approve or refresh a client.
@@ -849,8 +978,13 @@ public final class LocalProxy implements Closeable {
                     }
                     break;
                 case "/status":
-                    send("200 OK", "text/plain; charset=utf-8",
-                            state(false).name().toLowerCase(Locale.ROOT), req.head);
+                    State status = state(false);
+                    byte[] body = latin(status.name().toLowerCase(Locale.ROOT));
+                    try {
+                        String headers = req.originGet && mux != null && status == State.APPROVED ? muxHeaders : "";
+                        OutputStream out = headers("200 OK", "text/plain; charset=utf-8", body.length, null, headers);
+                        if (!req.head) out.write(body);
+                    } catch (IOException ignored) { }
                     break;
                 case "/":
                     send("200 OK", "text/html; charset=utf-8", page.html(ip, state(!req.head)), req.head);
@@ -896,6 +1030,11 @@ public final class LocalProxy implements Closeable {
         }
 
         private OutputStream headers(String status, String type, long length, String attachment) throws IOException {
+            return headers(status, type, length, attachment, "");
+        }
+
+        private OutputStream headers(String status, String type, long length, String attachment,
+                String extra) throws IOException {
             committed = true;
             OutputStream out = client.getOutputStream();
             out.write(latin("HTTP/1.1 " + status + "\r\nConnection: close\r\nCache-Control: no-store\r\n"
@@ -903,7 +1042,7 @@ public final class LocalProxy implements Closeable {
                     + "Referrer-Policy: no-referrer\r\nContent-Security-Policy: " + page.csp() + "\r\n"
                     + (attachment == null ? "" : "Cross-Origin-Resource-Policy: same-origin\r\n"
                             + "Content-Disposition: attachment; filename=\"" + attachment + "\"\r\n")
-                    + "Content-Type: " + type + "\r\nContent-Length: " + length + "\r\n\r\n"));
+                    + extra + "Content-Type: " + type + "\r\nContent-Length: " + length + "\r\n\r\n"));
             return out;
         }
 
@@ -923,7 +1062,7 @@ public final class LocalProxy implements Closeable {
     }
 
     private static final class Request {
-        boolean head, tunnel, udp, ping, originGet, checkApproval;
+        boolean head, tunnel, udp, ping, originGet, checkApproval, mux;
         int port;
         String host, localPath, login;
         byte[] header;
@@ -1001,6 +1140,12 @@ public final class LocalProxy implements Closeable {
         if (line.length != 3 || !(line[2].equals("HTTP/1.1") || line[2].equals("HTTP/1.0"))
                 || !TARGET.matcher(line[1]).matches()) throw new BadRequest();
         Request req = new Request();
+        if (line[0].equals("ZMUX")) {
+            if (wpadPort != 0 || !head.equals("ZMUX /mux HTTP/1.1\r\nHost: " + localAuthority + "\r\n\r\n"))
+                throw new BadRequest();
+            req.mux = true;
+            return req;
+        }
         req.udp = line[0].equals("ZUDP");
         req.ping = line[0].equals("ZPING");
         req.tunnel = req.udp || req.ping || line[0].equals("CONNECT");

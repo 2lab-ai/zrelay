@@ -82,6 +82,24 @@ public final class SettingsConsentTest {
                 LocalProxy.DEFAULT_SESSIONS,RelaySettings.DEFAULT_SPLICE,(mask&4)!=0);
     }
     public static void main(String[] args) throws Exception {
+        assert RelaySettings.load(new Context()).maxSessions==32768 : "new phone capacity";
+        for(int limit:new int[]{16,64,127,128,129,192}) {
+            Context app=new Context();
+            app.getSharedPreferences("relay-preferences",0).edit()
+                    .putInt("maxSessions",limit).putInt("budget",42).apply();
+            RelaySettings loaded=RelaySettings.load(app);
+            assert loaded.maxSessions==(limit==128?32768:limit) : "saved capacity "+limit;
+            assert loaded.budgetMB==42;
+            loaded.save(app);
+            assert RelaySettings.load(app).maxSessions==loaded.maxSessions;
+        }
+        Context appWithChoice=new Context();
+        for(int limit:new int[]{32768,128,30000,16}) {
+            new RelaySettings(8787,0,0,0,true,true,false,true,false,true,false,"","",limit).save(appWithChoice);
+            assert RelaySettings.load(appWithChoice).maxSessions==limit : "explicit capacity "+limit;
+            assert RelaySettings.setAllApps(appWithChoice,true).maxSessions==limit;
+        }
+        System.out.println("Settings capacity PASS: default, migration, custom limits and explicit 128");
         int pairs=0;
         assert !RelaySettings.DEFAULT.extended && !RelaySettings.load(new Context()).extended;
         for(int mode=0;mode<8;mode++) {
@@ -141,5 +159,5 @@ public final class SettingsConsentTest {
 JAVA
 cd - >/dev/null
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 8 -Xlint:-options -proc:none -d "$work/out" \
-    "$work/src/"*.java "$src"/{RelaySettings,SharingNotice,SessionRecovery,WifiProfile,ConnectDownloads,LocalProxy,RelayPage}.java
+    "$work/src/"*.java "$src"/{RelaySettings,SharingNotice,SessionRecovery,WifiProfile,ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,NetworkPolicy,Upstream,RelayPage}.java
 java -ea -cp "$work/out" ai.twolab.relay.SettingsConsentTest
