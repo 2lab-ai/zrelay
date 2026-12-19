@@ -1,175 +1,185 @@
-name: Build Android APK
-
+name: Publish verified zRelay v0.2.2
 on:
   push:
-    branches: ['**']
-    tags: ['v*']
-  pull_request:
-  workflow_dispatch:
-
+    branches: ['release/v0.2.2-514505d']
 permissions:
   contents: read
-
+concurrency: zrelay-release-0-2-2
+env:
+  SOURCE: '514505daef750d233c84bd27c97e83a2c2889a2c'
+  TAG: 'v0.2.2'
+  BUILD_RUN: '50434161950'
 jobs:
-  native:
-    name: Connect on ${{ matrix.host }}
-    strategy:
-      fail-fast: false
-      matrix:
-        host: [macos-15, windows-2025]
-    runs-on: ${{ matrix.host }}
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version: '1.27.5'
-          cache: false
-      - name: Test native login registration, reconnect and recovery
-        working-directory: desktop
-        run: go test -count=1 -timeout 120s ./...
-
-  build:
+  verify:
+    if: github.repository == '2lab-ai/zrelay' && github.event.repository.private && github.event.created && !github.event.deleted
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 24
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require successful checks for this exact main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$SOURCE"
+          for pair in 50434161913:458929189 "$BUILD_RUN:457892979"; do
+            run=${pair%:*}
+            for n in {1..80}; do
+              gh api "$repo/actions/runs/$run" > run.json
+              jq -e --arg sha "$SOURCE" --argjson id "${pair#*:}" '.head_sha==$sha and .workflow_id==$id and .event=="push" and .head_branch=="main"' run.json >/dev/null
+              if jq -e '.status=="completed"' run.json >/dev/null; then break; fi
+              sleep 15
+            done
+            jq -e '.conclusion=="success"' run.json >/dev/null
+          done
+          gh api "$repo/actions/runs/$BUILD_RUN/jobs" > jobs.json
+          for job in 'Connect on macos-15' 'Connect on windows-2025' build; do
+            jq -e --arg job "$job" 'any(.jobs[]; .name==$job and .conclusion=="success")' jobs.json >/dev/null
+          done
+  tag:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - name: Pin the approved tag to main without moving any ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo" --jq .private)" = true
+          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$SOURCE"
+          if ! gh api "$repo/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api --method POST "$repo/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE" --silent
+          fi
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+  sign:
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: '${{ env.SOURCE }}'
           persist-credentials: false
-      - name: Check product text
-        run: python3 scripts/check-product-text.py
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          go-version: '1.27.5'
-          cache: false
-      - name: Test Connect packaging and Linux integration
+          name: zRelay-unsigned-APK
+          path: out
+          github-token: ${{ github.token }}
+          run-id: 50434161950
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: zRelay-Connect
+          path: out
+          github-token: ${{ github.token }}
+          run-id: 50434161950
+      - name: Validate the unsigned inputs from the merged revision
         run: |
-          python3 -B tests/connect_assets_test.py
-          (cd desktop && go test -race -count=1 ./...)
-      - name: Select JDK and Android SDK
-        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = '1dab2621dd0d129f4fd7bf4509b4d5af45ea2461'
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;35.0.0'
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
           fi
-      - name: Prepare NDK and check native forwarding on Linux and emulated ARM64
-        run: |
-          ndk="$ANDROID_HOME/ndk/28.2.13676358"
-          if [[ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
-          fi
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          if ! command -v qemu-aarch64 >/dev/null || ! command -v aarch64-linux-gnu-gcc >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
-          fi
-          ZRELAY_REQUIRE_ARM_TEST=true bash scripts/test-native.sh
-      - name: Test and assemble
-        run: |
-          export VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            export VERSION_NAME="${GITHUB_REF_NAME#v}"
-          fi
-          bash scripts/build.sh assemble
-      - name: Check unsigned package
-        run: |
-          test -s out/unsigned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 out/unsigned.apk
-          (cd out && sha256sum --check zRelay-Connect-*.zip.sha256)
-          unzip -p out/zRelay-Connect-linux-amd64.zip zRelay-Connect > "$RUNNER_TEMP/Connect"
-          chmod +x "$RUNNER_TEMP/Connect"
-          "$RUNNER_TEMP/Connect" -h
-          (cd out && sha256sum unsigned.apk > unsigned.apk.sha256)
-      - name: Sign a version tag
-        if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.pull_request.head.repo.full_name
+          python3 -B scripts/connect_assets.py verify out/unsigned.apk
+          cd out
+          sha256sum --check unsigned.apk.sha256 zRelay*.sha256
+          unzip -p zRelay-Connect-macos-arm64.zip zRelay-Connect | sha256sum | grep -F 4b44c5af46273656aaccc6f2f443e4dd4cace8c971cdf5bd414631d787ec7fcf
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging unsigned.apk > manifest.txt
+          grep -F "package: name='ai.twolab.relay' versionCode='1061' versionName='0.2.2'" manifest.txt
+      - name: Sign with the pinned Android certificate
         env:
           ZRELAY_REQUIRE_SIGNING: 'true'
           ZRELAY_ANDROID_SIGNING_IDENTITY: ${{ secrets.ZRELAY_ANDROID_SIGNING_IDENTITY }}
         run: bash scripts/build.sh sign
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/v') || github.repository != '2lab-ai/zrelay'
-        with:
-          name: zRelay-unsigned-APK
-          path: |
-            out/unsigned.apk
-            out/unsigned.apk.sha256
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - name: Verify all six embedded downloads after signing
+        run: |
+          python3 -B scripts/connect_assets.py verify out/zRelay.apk
+          (cd out && sha256sum --check zRelay*.sha256)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: zRelay-APK
           path: |
-            out/zRelay*.apk
-            out/zRelay*.apk.sha256
+            out/zRelay.apk
+            out/zRelay.apk.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: zRelay-Connect
-          path: |
-            out/zRelay-Connect*.zip
-            out/zRelay-Connect*.zip.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-  release:
-    if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, native]
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
     permissions:
       contents: write
       actions: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: zRelay-APK
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: zRelay-Connect
-      - name: Verify and publish
+          github-token: ${{ github.token }}
+          run-id: 50434161950
+      - name: Verify private release files and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -f zRelay.apk && test ! -e zRelay-test.apk || exit 1
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo" --jq .private)" = true
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$SOURCE"
           sha256sum --check zRelay*.sha256
-          for platform in macos windows linux; do
-            for arch in amd64 arm64; do
-              name="zRelay-Connect-$platform-$arch.zip"
-              test -s "$name" && test -s "$name.sha256"
-              unzip -p zRelay.apk "assets/connect/$name" | cmp - "$name"
-              unzip -p zRelay.apk "assets/connect/$name.sha256" | cmp - "$name.sha256"
-            done
+          files=(zRelay.apk zRelay-Connect-*.zip zRelay*.sha256)
+          test "${#files[@]}" = 14
+          for f in zRelay-Connect-*.zip zRelay-Connect-*.sha256; do
+            unzip -p zRelay.apk "assets/connect/$f" | cmp - "$f"
           done
-          tag=$GITHUB_REF_NAME
-          args=(--verify-tag)
-          if [[ "$tag" == *-* ]]; then args+=(--prerelease); fi
-          cat > release.md <<'NOTES'
-          **Android 11+ · macOS, Windows and Linux on x64 and ARM64**
+          cat > notes.md <<'NOTES'
+          **Mac · Tailscale connectivity**
 
-          Install `zRelay.apk` on your phone. Tap **Start Wi-Fi**, join from your laptop and open the setup address shown on the phone. Approve the matching IP, then use the PAC URL or configure the HTTPS proxy manually.
+          Install the signed `zRelay.apk` on Android 11+ and turn on **All apps**. Quit a running Connect session before opening `zRelay-Tailscale.command` in the extracted Mac ZIP. Approve the laptop on the phone, then approve the temporary IPv4 default and DNS on the Mac. Open `Check.command` to check the control connection. Quit with `q` and Enter to restore the network. The launcher does not change Tailscale accounts or restart its daemon.
 
-          Get the matching Connect ZIP directly from the phone's setup page, even while offline. Desktop helpers are unsigned. Check the ZIP against this release's SHA-256 before use. Enable **Settings → Automatic setup → Auto proxy discovery**, then run Connect to open a separate browser window.
+          **한국어**
 
-          휴대폰에 `zRelay.apk`를 설치하세요. **Settings → Language → 한국어 → Save**에서 언어를 바꿀 수 있습니다. **Wi-Fi 열기**를 누르고 노트북을 연결하세요. 안내 페이지의 IP를 대조해 승인한 다음 PAC 주소 또는 HTTPS 프록시를 설정하세요.
-          인터넷 없이도 노트북 안내 페이지에서 휴대폰에 내장된 Connect ZIP을 받을 수 있습니다. 데스크톱 프로그램은 미서명 상태입니다. 실행 전 이 릴리스의 SHA-256과 대조하세요. **설정 → 자동 연결 → 프록시 자동 검색**을 켜고 Connect를 실행하면 별도 브라우저 창이 열립니다.
+          1. 휴대전화에 `zRelay.apk`를 설치하고 **모든 앱**을 켠 다음 노트북을 연결하세요.
+          2. 수동 Connect를 `q`와 Enter로 종료하고, Mac 자동 연결을 켰다면 `zRelay.command`에서 **자동 해제**를 선택하세요.
+          3. Mac용 압축을 풀고 `zRelay-Tailscale.command`를 여세요. 휴대전화에서 노트북 IP를 확인한 뒤 승인하고 macOS에서 임시 기본 경로와 DNS 변경을 허용하세요.
+          4. 연결 중 `Check.command`를 열어 `SystemDial connected=true`를 확인하세요. 종료하려면 `q`와 Enter를 누르세요.
 
-          [Setup](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md) · [한국어 안내](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md#한국어) · [Verify downloads](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing)
+          The Mac runner tested Tailscale SystemDial and HTTPS to the control server over a simulated phone link. This does not verify login, peer traffic, or a physical handset. Desktop downloads are not publisher-signed or notarized. Verify SHA-256 before running.
+
+          macOS CI에서 휴대전화 구간을 모의 구성해 제어 서버 접근과 종료 후 원복을 확인했습니다. 실제 휴대전화, Tailscale 로그인과 피어 통신은 별도 확인이 필요합니다. 데스크톱 파일은 배포자 서명 및 Apple 공증이 없습니다. 실행 전 SHA-256을 대조하세요.
+
+          [Setup](https://github.com/2lab-ai/zrelay/blob/v0.2.2/docs/CONNECT.md) · [한국어](https://github.com/2lab-ai/zrelay/blob/v0.2.2/docs/CONNECT.md#한국어) · [Verify downloads](https://github.com/2lab-ai/zrelay/blob/v0.2.2/docs/BUILD.md#signing)
           NOTES
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${args[@]}" \
-            --title "zRelay $tag" --notes-file release.md zRelay*.apk zRelay-Connect*.zip zRelay*.sha256
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > published.json
-          jq -e '(.assets | length) == 14 and all(.assets[]; .state == "uploaded" and .size > 0)' published.json >/dev/null
-          for file in zRelay*.apk zRelay-Connect*.zip zRelay*.sha256; do
-            digest=$(sha256sum "$file" | cut -d' ' -f1)
-            jq -e --arg file "$file" --arg digest "sha256:$digest" 'any(.assets[]; .name == $file and .digest == $digest)' published.json >/dev/null
-            echo "$file verified on GitHub"
-          done
-          jq -c '{url:.html_url,isPrerelease:.prerelease,assets:[.assets[].name]}' published.json
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --verify-tag --draft --title "zRelay $TAG · Mac Tailscale connectivity" --notes-file notes.md "${files[@]}"
+          id=$(gh api "$repo/releases?per_page=100" | jq -er --arg tag "$TAG" '[.[] | select(.tag_name==$tag and .draft==true)] | if length==1 then .[0].id else error("Expected one draft") end')
+          verify_assets() {
+            jq -e '(.assets | length) == 14 and all(.assets[]; .state == "uploaded" and .size > 0)' published.json >/dev/null
+            for file in "${files[@]}"; do
+              digest=$(sha256sum "$file" | cut -d' ' -f1)
+              jq -e --arg file "$file" --arg digest "sha256:$digest" 'any(.assets[]; .name == $file and .digest == $digest)' published.json >/dev/null
+              echo "$file verified on GitHub"
+            done
+          }
+          gh api "$repo/releases/$id" > published.json
+          verify_assets
+          test "$(gh api "$repo" --jq .private)" = true
+          gh api --method PATCH "$repo/releases/$id" -F draft=false -f make_latest=true --silent
+          gh api "$repo/releases/tags/$TAG" > published.json
+          jq -e '.draft == false and .prerelease == false' published.json
+          verify_assets
+          jq -r .html_url published.json
