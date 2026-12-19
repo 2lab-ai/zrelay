@@ -179,3 +179,26 @@ func TestStreamChildLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserLateProfileWrite(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "profile")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	recreated := make(chan error, 1)
+	go func() {
+		// A browser helper flushes a file after the first removal.
+		time.Sleep(250 * time.Millisecond)
+		recreated <- os.MkdirAll(filepath.Join(dir, "Default"), 0700)
+	}()
+	err := removeBrowserProfile(dir)
+	if e := <-recreated; e != nil {
+		t.Fatal(e)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, e := os.Stat(dir); !os.IsNotExist(e) {
+		t.Fatal("left a late profile write")
+	}
+}
