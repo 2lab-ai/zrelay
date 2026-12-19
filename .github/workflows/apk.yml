@@ -43,11 +43,13 @@ jobs:
           git -C "$tap" init -q
           git -C "$tap" add Formula/zrelay.rb
           git -C "$tap" -c user.email='ci@localhost' -c user.name='CI' commit -qm 'Stage reviewed formula'
+          brew trust --formula 2lab-ai/tap/zrelay
           brew info 2lab-ai/tap/zrelay
-      - name: Fetch and verify the private archive
-        env:
-          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
-        run: brew fetch --formula 2lab-ai/tap/zrelay
       - name: Compile and test Mac menu
         if: runner.os == 'macOS'
         run: bash ui/macos/build.sh "$RUNNER_TEMP/gui"
+      - name: Fetch and verify private archive
+        if: always()
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: brew fetch --formula 2lab-ai/tap/zrelay

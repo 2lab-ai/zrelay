@@ -65,7 +65,8 @@ enum Phase: String {
         case .browser:
             return text("Check approval on your phone.", "휴대전화에서 승인 여부를 확인하세요.")
         case .tunnel:
-            return (primary ? "Tailscale · " : text("Phone · ", "휴대전화 · ")) + detail
+            return primary ? text("Temporary IPv4 default active", "임시 IPv4 기본 경로 적용 중")
+                           : text("TCP, UDP and ping via your phone", "휴대전화로 TCP, UDP, ping 전달 중")
         case .stopping:
             return text("Waiting for Connect to finish.", "Connect 종료를 기다리고 있습니다.")
         case .error, .fatal:
@@ -118,6 +119,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem?
     private let titleLabel = NSTextField(labelWithString: "")
     private let detailLabel = NSTextField(labelWithString: "")
+    private let phoneItem = NSMenuItem()
     private let connectItem = NSMenuItem()
     private let codeItem = NSMenuItem()
     private let retryItem = NSMenuItem()
@@ -137,6 +139,16 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item?.button?.title = " zRelay"
         item?.button?.imagePosition = .imageLeading
+        // Accessory apps do not inherit the standard Edit menu. Make paste and
+        // select-all available to the secure pairing field.
+        let bar = NSMenu()
+        let edit = NSMenu(title: text("Edit", "편집"))
+        edit.addItem(withTitle: text("Paste", "붙여넣기"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: text("Select All", "모두 선택"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem()
+        editItem.submenu = edit
+        bar.addItem(editItem)
+        NSApp.mainMenu = bar
         setupMenu()
         item?.menu = menu
         refresh()
@@ -166,6 +178,9 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         }
         header.view = view
         menu.addItem(header)
+        phoneItem.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)
+        phoneItem.isEnabled = false
+        menu.addItem(phoneItem)
         menu.addItem(.separator())
 
         func add(_ row: NSMenuItem, _ name: String, _ icon: String?, _ action: Selector, key: String = "") {
@@ -197,6 +212,9 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         titleLabel.stringValue = phase.title
         detailLabel.stringValue = phase.subtitle(detail, primary: primary)
         detailLabel.toolTip = detailLabel.stringValue
+        let needsIP = [Phase.approval, .connecting, .browser, .tunnel].contains(phase)
+        phoneItem.isHidden = !needsIP || detail.isEmpty
+        phoneItem.title = phoneItem.isHidden ? "" : text("Phone · ", "휴대전화 · ") + String(detail.prefix(45))
         let summary = ["zRelay", phase.title, detailLabel.stringValue].joined(separator: " · ")
         item?.button?.image = NSImage(systemSymbolName: phase.symbol, accessibilityDescription: phase.title)
         item?.button?.toolTip = summary
@@ -422,7 +440,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         display(.browser)
         precondition(!checkItem.isEnabled && codeItem.isHidden)
         display(.tunnel, "192.168.49.1")
-        precondition(checkItem.isEnabled && detailLabel.stringValue.contains("192.168.49.1"))
+        precondition(checkItem.isEnabled && !phoneItem.isHidden && phoneItem.title.contains("192.168.49.1"))
         retry()
         precondition(phase == .searching && !checkItem.isEnabled)
         disconnect()
