@@ -47,7 +47,7 @@ class Site(h.BaseHTTPRequestHandler):
         self.wfile.write(content)
 site=h.ThreadingHTTPServer(('127.0.0.1',0),Site)
 threading.Thread(target=site.serve_forever,daemon=True).start()
-with tempfile.TemporaryDirectory() as folder, sp.Popen(['java','-cp',os.environ['RUNNER_TEMP'],'ai.twolab.relay.PlaybackPhone',str(site.server_port)],stdin=sp.PIPE,stdout=sp.PIPE) as phone:
+with sp.Popen(['java','-cp',os.environ['RUNNER_TEMP'],'ai.twolab.relay.PlaybackPhone',str(site.server_port)],stdin=sp.PIPE,stdout=sp.PIPE) as phone:
     try:
         port=int(phone.stdout.readline())
         proxy='http://127.0.0.1:'+str(port)
@@ -55,12 +55,12 @@ with tempfile.TemporaryDirectory() as folder, sp.Popen(['java','-cp',os.environ[
         print('Public CHZZK home through LocalProxy',r.returncode,r.stdout,flush=True)
         chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
         print(sp.check_output([chrome,'--version']).decode(),flush=True)
-        child=sp.Popen([chrome,'--headless=new','--user-data-dir='+folder,'--no-first-run','--no-default-browser-check','--proxy-server='+proxy,'--proxy-bypass-list=127.0.0.1','--disable-background-mode','--disable-quic','--new-window','http://media.invalid/'],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+        child=sp.Popen([os.environ["RUNNER_TEMP"]+"/driver","-test.v","-test.run=^TestBrowserPlayback$"],env=dict(os.environ,PROXY_PORT=str(port)),stdin=sp.PIPE)
         try:
             result.wait(20)
             print('MediaSource segments through LocalProxy',seen,'playback',status,'browser exit',child.poll(),flush=True)
             assert seen==[0,1,2,3,4] and status.startswith('ended-') and float(status.split('-')[1])>=3.9 and int(status.split('-')[2])>=55
         finally:
-            child.terminate()
-            child.wait(timeout=5)
+            child.stdin.close()
+            assert child.wait(timeout=10)==0
     finally:phone.stdin.close()
