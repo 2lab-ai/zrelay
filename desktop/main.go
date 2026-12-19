@@ -46,8 +46,13 @@ func msg(en, ko string) string {
 	return en
 }
 
+var desktopUI bool
+
 func main() {
 	if err := run(); err != nil {
+		if desktopUI {
+			uiStream(os.Stdout).emit("fatal", err.Error())
+		}
 		fmt.Fprintln(os.Stderr, "zRelay ·", err)
 		os.Exit(1)
 	}
@@ -203,6 +208,7 @@ func run() error {
 		}
 		os.Args = []string{os.Args[0], "-lang", language}
 	}
+	flag.BoolVar(&desktopUI, "ui", false, msg("Send status events to the desktop app", "데스크톱 앱에 상태 전송"))
 	lang := flag.String("lang", "en", msg("Language: en or ko", "언어: en 또는 ko"))
 	manual := flag.String("host", "", msg("Use the phone's private IPv4 address instead of automatic discovery", "자동 탐색이 안 될 때 휴대전화에 표시된 사설 IPv4 주소만 지정"))
 	system := flag.Bool("system", false, msg("Use the system proxy after confirmation", "시스템 프록시 사용 (사용자 확인 필요)"))
@@ -218,17 +224,17 @@ func run() error {
 	flag.StringVar(&forward.udp, "udp", "", msg("With -relay, forward local UDP, e.g. 1053=1.1.1.1:53", "-relay와 함께 로컬 UDP 포트 전달, 예: 1053=1.1.1.1:53"))
 	flag.StringVar(&forward.ping, "ping", "", msg("With -relay, ask the phone for one ICMP Echo, e.g. -ping example.org", "-relay와 함께 휴대전화에서 ICMP Echo 한 번 전송, 예: -ping example.org"))
 	flag.Parse()
-	if macPrimaryRequested {
+	if macPrimaryRequested || desktopUI {
 		failedPrimaryOption := false
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "lang", "host", "mac-primary":
+			case "lang", "host", "mac-primary", "ui":
 			default:
 				failedPrimaryOption = true
 			}
 		})
 		if failedPrimaryOption {
-			return errors.New(msg("Use -mac-primary with optional -lang and -host only.", "-mac-primary에는 -lang과 -host만 함께 사용할 수 있습니다."))
+			return errors.New(msg("Use -ui and -mac-primary only with optional -lang or -host.", "-ui 및 -mac-primary에는 -lang과 -host만 함께 사용할 수 있습니다."))
 		}
 	}
 	if !validLoginOptions(*login, *system, *restore, *forget, *manual) || (*lang != "ko" && *lang != "en") || flag.NArg() != 0 || (*forget && *restore) || ((*forget || *restore) && (*system || *manual != "")) {
@@ -351,7 +357,9 @@ func run() error {
 	}
 	replies := make(chan observation, 16)
 	m := &monitor{links: networks, wake: make(chan struct{}, 1)}
-	if unattended {
+	if desktopUI {
+		m.ui = uiStream(os.Stdout)
+	} else if unattended {
 		m.login = &cfg
 	} else if !*system && !macPrimaryRequested {
 		m.manageLogin = terminalLogin(cfg, *lang, os.Stdin)
@@ -367,7 +375,7 @@ func run() error {
 			if err := register(ctx, p); err != nil {
 				return nil, registrationError{err}
 			}
-			return launchTunnel(ctx, p)
+			return launchTunnel(ctx, p, m.ui.helperEvent(p))
 		}
 		return activate(ctx, p, system)
 	}
@@ -383,8 +391,22 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		}
 	}
 	loginHint()
+	if pin == "" {
+		m.ui.emit("pairing", "")
+	} else {
+		m.ui.emit("searching", "")
+	}
 	var active connection
-	stop := func() error { m.current.Store(nil); return active.stop() }
+	stop := func() error {
+		m.current.Store(nil)
+		if active.close != nil {
+			if err := active.stop(); err != nil {
+				return err
+			}
+			m.ui.emit("disconnected", "")
+		}
+		return nil
+	}
 	defer func() {
 		if err := stop(); err != nil {
 			result = err
@@ -402,6 +424,9 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			return nil
 		case line, ok := <-input:
 			if !ok {
+				if m.ui != nil {
+					return nil
+				}
 				input = nil
 				if pin == "" && entered == "" {
 					return errors.New(msg("Run in a terminal to enter the pairing code.", "터미널에서 실행하여 연결 코드를 입력하세요."))
@@ -432,6 +457,11 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				lastTry = time.Time{}
 				failed = phone{}
 				m.rediscover()
+				if pin == "" {
+					m.ui.emit("pairing", "")
+				} else {
+					m.ui.emit("searching", "")
+				}
 				fmt.Println(msg("Reconnecting…", "다시 연결합니다."))
 			default:
 				if pin != "" {
@@ -441,9 +471,11 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				entered = parseCode(line)
 				warned = false
 				if entered == "" {
+					m.ui.emit("invalid", "")
 					fmt.Println(msg("Check the code. It has 12 characters from 0–9 and A–F.", "숫자와 A~F로 구성된 12자리 코드를 확인하세요."))
 				} else {
 					m.rediscover()
+					m.ui.emit("searching", "")
 					fmt.Println(msg("Waiting for a reply from your phone…", "휴대전화 응답을 확인 중입니다."))
 				}
 			}
@@ -500,6 +532,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 				if q.pin[:12] != entered {
 					if !warned {
+						m.ui.emit("invalid", "")
 						fmt.Println(msg("No matching phone found. Check the code and re-enter it.", "입력한 코드와 일치하는 휴대전화를 찾지 못했습니다. 확인 후 다시 입력하세요."))
 						warned = true
 					}
@@ -539,6 +572,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				continue
 			}
 			lastTry = time.Now()
+			m.ui.emit("connecting", q.host)
 			cleanup, err := connect(ctx, q.phone, system)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -547,6 +581,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if _, ok := err.(registrationError); !ok {
 					// Do not repeat system prompts or relaunch a failing browser.
 					failed = q.phone
+					m.ui.emit("error", err.Error())
 					if m.login != nil {
 						fmt.Println(msg("Browser unavailable. Retrying in a minute.", "브라우저를 열지 못했습니다. 1분 뒤 다시 시도합니다."), err)
 					} else {
@@ -554,8 +589,10 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					}
 				} else {
 					if q.full && !system && m.login == nil {
+						m.ui.emit("approval", q.host)
 						fmt.Println(msg("Approve this laptop on the phone. Checking again…", "휴대전화에서 이 노트북을 승인하세요. 다시 확인 중입니다."))
 					} else {
+						m.ui.emit("disconnected", "")
 						fmt.Println(msg("Connection failed. Retrying…", "연결 실패. 다시 시도합니다."), err)
 					}
 				}
@@ -573,6 +610,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			}
 			m.update(&active)
 			if !useAllApps(q.phone, system, m.login != nil) {
+				m.ui.emit("browser", q.host)
 				fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요."))
 			}
 			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())

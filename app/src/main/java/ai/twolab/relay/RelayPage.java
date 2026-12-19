@@ -178,12 +178,13 @@ final class RelayPage {
         String choices = os.equals("macos")
                 ? choice(arm, t("Apple silicon · ARM64", "Apple 실리콘 · ARM64")) + choice(x64, "Intel · x64")
                 : choice(x64, "Intel / AMD · x64") + choice(arm, "ARM64");
-        String command = os.equals("windows") ? ".\\zRelay-Connect.exe" : "./zRelay-Connect";
+        String command = os.equals("windows") ? "zRelay.exe" : os.equals("macos") ? "zRelay.app" : "zrelay";
         return "<details open data-os=\"" + os + "\"><summary>" + title
                 + "</summary><div class=\"choices\">" + choices + "</div><p>"
-                + t("Unzip, then run this in the extracted folder using a terminal.",
-                    "압축을 풀고 해당 폴더에서 터미널을 열어 실행하세요.")
-                + " <code>" + command + t("", " -lang ko") + "</code></p></details>";
+                + t("Extract the folder and open ", "압축을 풀고 ") + "<code>" + command + "</code>"
+                + t(". Select <b>Connect</b>.", " 실행 후 <b>연결</b>을 누르세요.")
+                + (os.equals("macos") ? t(" Click zRelay in the menu bar.", " 상단 메뉴 막대에 zRelay가 표시됩니다.") : "")
+                + "</p></details>";
     }
 
     private String downloadCard(ConnectDownloads downloads) {
@@ -198,8 +199,8 @@ final class RelayPage {
                 + "</p><div id=\"platforms\">"
                 + platform(downloads, "macos", "macOS") + platform(downloads, "windows", "Windows")
                 + platform(downloads, "linux", "Linux") + "</div><p>"
-                + t("Before starting Wi-Fi, turn on <b>All apps</b> on your phone. Run Connect, pair once with the code shown on the phone, and allow administrator access on each connection. Windows needs Wintun. Linux needs systemd-resolved.",
-                    "휴대전화에서 Wi-Fi를 열기 전에 <b>모든 앱</b>을 켜세요. Connect를 실행해 처음 한 번 휴대전화의 코드로 페어링하고, 연결할 때마다 관리자 권한을 허용하세요. Windows에는 Wintun, Linux에는 systemd-resolved가 필요합니다.")
+                + t("Before starting Wi-Fi, turn on <b>All apps</b> on your phone. Run Connect, pair once with the code shown on the phone, and allow administrator access on each connection. Windows needs Wintun. Linux needs GTK 3.24 and systemd-resolved.",
+                    "휴대전화에서 Wi-Fi를 열기 전에 <b>모든 앱</b>을 켜세요. Connect를 실행해 처음 한 번 휴대전화의 코드로 페어링하고, 연결할 때마다 관리자 권한을 허용하세요. Windows에는 Wintun, Linux에는 GTK 3.24와 systemd-resolved가 필요합니다.")
                 + "</p><p>"
                 + t("For a separate browser only, turn on <b>Auto proxy discovery</b> and keep TCP, UDP and ping off.",
                     "전용 브라우저만 사용하려면 <b>프록시 자동 검색</b>을 켜고 ‘TCP·UDP와 ping’을 끄세요.")

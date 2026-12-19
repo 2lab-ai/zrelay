@@ -11,6 +11,8 @@ permissions:
   contents: read
 
 jobs:
+  desktop-ui:
+    uses: ./.github/workflows/desktop-ui.yml
   native:
     name: Connect on ${{ matrix.host }}
     strategy:
@@ -32,6 +34,7 @@ jobs:
         run: go test -count=1 -timeout 120s ./...
 
   build:
+    needs: desktop-ui
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -62,11 +65,17 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
           fi
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-3-0t64
           if ! command -v qemu-aarch64 >/dev/null || ! command -v aarch64-linux-gnu-gcc >/dev/null; then
-            sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
           fi
           ZRELAY_REQUIRE_ARM_TEST=true bash scripts/test-native.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: desktop-ui-*
+          merge-multiple: true
+          path: out/ui
       - name: Test and assemble
         run: |
           export VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
@@ -82,6 +91,8 @@ jobs:
           unzip -p out/zRelay-Connect-linux-amd64.zip zRelay-Connect > "$RUNNER_TEMP/Connect"
           chmod +x "$RUNNER_TEMP/Connect"
           "$RUNNER_TEMP/Connect" -h
+          unzip -q out/zRelay-Connect-linux-amd64.zip -d "$RUNNER_TEMP/gtk"
+          "$RUNNER_TEMP/gtk/zrelay" --check-installation
           (cd out && sha256sum unsigned.apk > unsigned.apk.sha256)
       - name: Sign a version tag
         if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.pull_request.head.repo.full_name
@@ -156,9 +167,13 @@ jobs:
 
           Install `zRelay.apk` on your phone. Tap **Start Wi-Fi**, join from your laptop and open the setup address shown on the phone. Approve the matching IP, then use the PAC URL or configure the HTTPS proxy manually.
 
+          Open `zRelay.app` on macOS, `zRelay.exe` on Windows or `zrelay` on Linux. Select **Connect** and confirm the IP on your phone. The Mac menu includes **Tailscale compatibility** and **Check Tailscale**.
+
           Get the matching Connect ZIP directly from the phone's setup page, even while offline. Desktop helpers are unsigned. Check the ZIP against this release's SHA-256 before use. Enable **Settings → Automatic setup → Auto proxy discovery**, then run Connect to open a separate browser window.
 
           휴대폰에 `zRelay.apk`를 설치하세요. **Settings → Language → 한국어 → Save**에서 언어를 바꿀 수 있습니다. **Wi-Fi 열기**를 누르고 노트북을 연결하세요. 안내 페이지의 IP를 대조해 승인한 다음 PAC 주소 또는 HTTPS 프록시를 설정하세요.
+          macOS에서는 `zRelay.app`, Windows에서는 `zRelay.exe`, Linux에서는 `zrelay`를 실행하세요. **연결**을 누르고 휴대전화에서 IP를 대조하세요. Mac 메뉴 막대에서 **Tailscale 호환 모드**와 **Tailscale 검사**를 사용할 수 있습니다.
+
           인터넷 없이도 노트북 안내 페이지에서 휴대폰에 내장된 Connect ZIP을 받을 수 있습니다. 데스크톱 프로그램은 미서명 상태입니다. 실행 전 이 릴리스의 SHA-256과 대조하세요. **설정 → 자동 연결 → 프록시 자동 검색**을 켜고 Connect를 실행하면 별도 브라우저 창이 열립니다.
 
           [Setup](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md) · [한국어 안내](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md#한국어) · [Verify downloads](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing)

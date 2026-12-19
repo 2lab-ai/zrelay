@@ -1,0 +1,111 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestUIStatusFraming(t *testing.T) {
+	var b strings.Builder
+	uiStream(&b).emit("fatal", "실패\n@zrelay\ttunnel\t1\r")
+	if b.String() != "@zrelay\tfatal\t실패 @zrelay tunnel 1 \n" {
+		t.Fatalf("invalid message %q", b.String())
+	}
+}
+
+func TestUIWatch(t *testing.T) {
+	for _, mode := range []string{"browser", "approval", "tunnel", "failure", "expired"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			p := verifiedTestPeer()
+			p.full = mode != "browser"
+			in := make(chan string, 2)
+			events := make(chan string, 16)
+			replies := make(chan observation, 1)
+			ticks := make(chan time.Time, 1)
+			m := &monitor{
+				links: func() linkTable { return linkTable{p.link: sampleNetwork()} },
+				wake:  make(chan struct{}, 1),
+				ui:    func(k, v string) { events <- k + " " + v },
+			}
+			stopped := 0
+			fn := func(context.Context, phone, bool) (func() error, error) {
+				switch mode {
+				case "approval":
+					return nil, registrationError{fullUnavailable}
+				case "failure":
+					return nil, errors.New("offline")
+				}
+				return func() error { stopped++; return nil }, nil
+			}
+			path := filepath.Join(t.TempDir(), "pin")
+			done := make(chan error, 1)
+			go func() { done <- m.watch(ctx, false, path, "", in, replies, ticks, fn) }()
+			expect := func(want string) {
+				t.Helper()
+				select {
+				case s := <-events:
+					if s != want || strings.Contains(s, p.pin[:12]) {
+						t.Fatalf("got %q want %q", s, want)
+					}
+				case <-ctx.Done():
+					t.Fatal("no event for " + want)
+				}
+			}
+			expect("pairing ")
+			in <- "invalid"
+			expect("invalid ")
+			in <- p.pin[:12]
+			expect("searching ")
+			replies <- observation{p, time.Now()}
+			expect("connecting " + p.host)
+			switch mode {
+			case "browser":
+				expect("browser " + p.host)
+			case "approval":
+				expect("approval " + p.host)
+			case "failure":
+				expect("error offline")
+			default:
+				// Connecting or launching a child must never imply readiness.
+				m.ui.helperEvent(p)(true)
+				expect("tunnel " + p.host)
+				if mode == "expired" {
+					ticks <- time.Now().Add(systemTimeout + time.Second)
+					expect("disconnected ")
+				} else {
+					m.ui.helperEvent(p)(false)
+					select {
+					case event := <-events:
+						if !strings.HasPrefix(event, "error ") {
+							t.Fatal(event)
+						}
+					case <-ctx.Done():
+						t.Fatal("missing error")
+					}
+				}
+			}
+			close(in)
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal("UI exit left the worker running")
+			}
+			want := 1
+			if mode == "approval" || mode == "failure" {
+				want = 0
+			}
+			if stopped != want {
+				t.Fatalf("cleanup %d want %d", stopped, want)
+			}
+		})
+	}
+}

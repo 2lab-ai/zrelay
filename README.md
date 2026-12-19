@@ -18,13 +18,15 @@ Install [zRelay.apk](https://github.com/2lab-ai/zrelay/releases) on an Android 1
 3. **Approve the laptop.** Match the laptop IP on both screens and tap **Allow** on the phone. Approve only trusted devices. An IP address can be reassigned.
 4. **Get Connect.** [Download the ZIP](docs/PROXY-SETUP.md) on the setup page and verify its SHA-256 against the phone’s **Verify Connect download** screen. Extract it to a permanent local folder such as `~/Applications` on a Mac.
 
+**Desktop app.** Open `zRelay.app` on macOS, `zRelay.exe` on Windows or `zrelay` on Linux. Select **Connect**. On a Mac, click **zRelay** in the menu bar. Enable **Tailscale compatibility** before connecting if you need it. You can also [install with Homebrew](docs/CONNECT.md#desktop-apps) using `brew install 2lab-ai/tap/zrelay` and launch with `zrelay`.
+
 **[Automatic setup on Mac](docs/CONNECT.md#mac-wi-fi).** Open `zRelay.command`, choose **Set up automatically** and enter the phone’s 12-character pairing code on first use. Tap **Remember this Mac** on the phone. Compare both the IP and the separate Mac device code on the two screens. Tap **Remember and allow** only if both match.
 
 When you rejoin the phone’s Wi-Fi with **All apps** on, Connect checks the paired phone’s signature and the phone verifies the Mac. Approve the macOS administrator prompt with Touch ID if offered or an administrator password. Never enter that password on a web page.
 
 **Manual connection on any laptop.** Choose **Just once** on Mac or [run the executable without flags](docs/CONNECT.md#manual-connection) on any platform. Pair once, approve the laptop IP for each sharing session and allow administrator access for each connection. Keep Connect running.
 
-Try a website or your usual SSH client. For automatic setup, reopen `zRelay.command` to reconnect or turn it off. For a manual connection, type `r` then Enter to retry or `q` then Enter to exit. To end sharing, tap **Stop sharing** on the phone.
+Try a website or your usual SSH client. For automatic setup, reopen `zRelay.command` to reconnect or turn it off. For a terminal connection, type `r` then Enter to retry or `q` then Enter to exit. To end sharing, tap **Stop sharing** on the phone.
 
 [Platform requirements](docs/CONNECT.md#all-apps) · [Check ping and Tailscale](docs/CONNECT.md#ping-and-tailscale) · [Browser demo](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-en.mp4) · [Browser startup at login](docs/CONNECT.md#start-at-login)
 

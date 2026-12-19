@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from connect_assets import WINTUN, ENTRIES, check_driver, drivers, TARGETS, check_header, embed, package, verify, verify_bundle, verify_contents
+from connect_assets import MAC_ROOT, MAC_HELPER, MAC_GUI, WINTUN, ENTRIES, check_driver, drivers, TARGETS, check_header, embed, package, verify, verify_bundle, verify_contents
 from play_bundle import ASSETS, CONFIG, verify_assets
 
 
@@ -65,10 +65,25 @@ with tempfile.TemporaryDirectory() as work:
         for wrong in set(headers) - {target}:
             rejects(check_header, wrong, data)
         suffix = ".exe" if target.startswith("windows-") else ""
-        (work / (target + suffix)).write_bytes(data)
+        (work / ("cli-" + target + suffix)).write_bytes(data)
+        if target.startswith("macos-"):
+            with zipfile.ZipFile(work / (target + ".zip"), "w") as z:
+                z.writestr(MAC_GUI, data + b"swift")
+                z.writestr(MAC_HELPER, data)
+                z.writestr(MAC_ROOT + "Info.plist", Path("ui/macos/Info.plist").read_bytes())
+                z.writestr(MAC_ROOT + "Resources/zRelay.icns", b"icns")
+                z.writestr(MAC_ROOT + "Resources/Check.command", Path("scripts/Check.command").read_bytes())
+                z.writestr(MAC_ROOT + "_CodeSignature/CodeResources", b"fixture")
+        elif target.startswith("windows-"):
+            (work / ("ui-" + target + ".exe")).write_bytes(data.ljust(64 + 24 + 68, b"\0") + b"\x02\0")
+        else:
+            (work / target).write_bytes(data + b"gtk")
     package(work, out)
     for target in TARGETS:
         with zipfile.ZipFile(out / f"zRelay-Connect-{target}.zip") as z:
+            gui_name = {"macos": MAC_GUI, "windows": "zRelay.exe", "linux": "zrelay"}[target.split("-")[0]]
+            assert z.getinfo(gui_name).external_attr >> 16 == 0o100755
+            check_header(target, z.read(gui_name))
             assert b"dependency license" in z.read("GO-LICENSE.txt")
             assert ("wintun.dll" in z.namelist()) == target.startswith("windows-")
             assert ("WINTUN-LICENSE.txt" in z.namelist()) == target.startswith("windows-")
@@ -112,17 +127,23 @@ with tempfile.TemporaryDirectory() as work:
     assert check_apk(apk.read_bytes(), {}, set(), downloads)
     # A maliciously rehashed ZIP must still fail content and executable checks.
     key = "assets/connect/zRelay-Connect-macos-arm64.zip"
-    for fault in ("missing", "mode", "contents"):
+    for fault in ("missing", "mode", "contents", "wrong-arch", "helper", "gui-mode"):
         buf = BytesIO()
         with zipfile.ZipFile(BytesIO(downloads[key])) as original, zipfile.ZipFile(buf, "w") as changed:
             for info in original.infolist():
                 data = original.read(info)
+                if info.filename == MAC_GUI and fault == "wrong-arch":
+                    data = headers["macos-amd64"]
+                if info.filename == MAC_HELPER and fault == "helper":
+                    data += b"changed"
+                if info.filename == MAC_GUI and fault == "gui-mode":
+                    info.external_attr = 0o100644 << 16
                 if info.filename == "Check.command":
                     if fault == "missing":
                         continue
                     if fault == "mode":
                         info.external_attr = 0o100644 << 16
-                    else:
+                    elif fault == "contents":
                         data += b"exit 0"
                 changed.writestr(info, data)
         amended = dict(downloads)
