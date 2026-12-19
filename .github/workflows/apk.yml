@@ -74,7 +74,7 @@ jobs:
           brew install 2lab-ai/tap/zrelay
           tap="$(brew --repository 2lab-ai/tap)"
           git -C "$tap" log -1 --format='%H'
-          test "$(git hash-object "$tap/Formula/zrelay.rb")" = 72acb1097135f748681e1d8b568877fc3774694e
+          test "$(git hash-object "$tap/Formula/zrelay.rb")" = 1c8991451906dca04f8e76150a061d7d88e80e96
           brew list --versions zrelay | grep -F 'zrelay 0.3.1'
           command -v zrelay
           command -v zrelay-connect
@@ -83,7 +83,6 @@ jobs:
         run: |
           set -euo pipefail
           unset GH_TOKEN GITHUB_TOKEN HOMEBREW_GITHUB_API_TOKEN
-          brew test 2lab-ai/tap/zrelay
           if [[ "$RUNNER_OS" == macOS ]]; then
             codesign --verify --deep --strict "$(brew --prefix zrelay)/libexec/zRelay.app"
             zrelay --self-test
@@ -92,3 +91,9 @@ jobs:
             xvfb-run -a zrelay --self-test
           fi
           zrelay-connect -h
+      - name: Check the installed package with Homebrew
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN HOMEBREW_GITHUB_API_TOKEN
+          brew test 2lab-ai/tap/zrelay
