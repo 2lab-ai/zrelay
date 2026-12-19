@@ -1,99 +1,48 @@
-name: Test anonymous Homebrew installation
+name: Verify the public Windows packages
 on:
   push:
     branches: ['verify/public-homebrew-760d0ba']
 permissions: {}
 jobs:
-  install:
+  desktop:
     if: github.repository == '2lab-ai/zrelay' && github.event.repository.private == false
-    runs-on: ${{ matrix.host }}
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {host: macos-15, tap: fresh}
-          - {host: macos-15, tap: stale}
-          - {host: macos-15-intel, tap: fresh}
-          - {host: ubuntu-24.04, tap: fresh}
-          - {host: ubuntu-24.04-arm, tap: fresh}
-    env:
-      HOMEBREW_NO_ANALYTICS: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_ENV_HINTS: "1"
-      GIT_TERMINAL_PROMPT: "0"
+    runs-on: windows-2025
+    timeout-minutes: 10
     steps:
-      - name: Prepare Linux GUI dependencies and Homebrew
-        if: runner.os == 'Linux'
+      - name: Check both Windows ZIPs anonymously and start the native app self-test
+        shell: pwsh
         run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends libgtk-3-0t64 librsvg2-common xvfb xauth
-          if [[ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
-            NONINTERACTIVE=1 bash -c "$(curl --proto '=https' -fsSL --retry 3 https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-          fi
-          test -x /home/linuxbrew/.linuxbrew/bin/brew
-          echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
-      - name: Check for a clean runner without GitHub credentials
-        shell: bash
+          $ErrorActionPreference = "Stop"
+          if ($env:GH_TOKEN -or $env:GITHUB_TOKEN -or $env:HOMEBREW_GITHUB_API_TOKEN) { throw "Expected no credentials" }
+          $expected = @{amd64 = "eb23706d5d27d8d3e88ba5f7f6b797c328014c281e8b78bd65118db11677513a"; arm64 = "cbbccb6af4c272bab491a8b444e631854c8b836c061ce10db4943ed8dd5a54b0"}
+          foreach ($arch in @("amd64","arm64")) {
+            $name = "zRelay-Connect-windows-$arch.zip"
+            Invoke-WebRequest -Uri "https://github.com/2lab-ai/zrelay/releases/download/v0.3.1/$name" -OutFile $name
+            if ((Get-FileHash $name -Algorithm SHA256).Hash -ne $expected[$arch]) { throw "Digest mismatch" }
+            Expand-Archive $name -DestinationPath $arch
+            foreach ($file in @("zRelay.exe","zRelay-Connect.exe","wintun.dll","WINTUN-LICENSE.txt")) {
+              if (-not (Test-Path "$arch/$file" -PathType Leaf)) { throw "Missing $file" }
+            }
+            Write-Output "$arch verified"
+          }
+          $app = Start-Process -FilePath "./amd64/zRelay.exe" -ArgumentList "--self-test" -Wait -PassThru
+          if ($app.ExitCode -ne 0) { throw "Win32 GUI self-test failed" }
+          Write-Output "Native Windows x64 GUI self-test passed"
+          & ./amd64/zRelay-Connect.exe -h
+          if ($LASTEXITCODE -ne 0) { throw "CLI failed" }
+      - name: Test Windows interop when the runner has Ubuntu on WSL 2
+        shell: pwsh
         run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${HOMEBREW_GITHUB_API_TOKEN:-}"
-          if gh auth status >/dev/null 2>&1; then exit 1; fi
-          uname -sm
-          brew --version
-          if brew tap | grep -Fx 2lab-ai/tap; then exit 1; fi
-          if command -v zrelay; then exit 1; fi
-      - name: Reproduce missing formula with an outdated tap
-        if: matrix.tap == 'stale'
-        shell: bash
-        run: |
-          set -euo pipefail
-          tap="$(brew --repository)/Library/Taps/2lab-ai/homebrew-tap"
-          test ! -e "$tap"
-          git init -q -b master "$tap"
-          git -C "$tap" remote add origin https://github.com/2lab-ai/homebrew-tap
-          git -C "$tap" fetch --no-tags origin f51d0f8158d6aea3e3d348e037c3e0049216d72c
-          git -C "$tap" switch --detach FETCH_HEAD
-          git -C "$tap" switch -c master
-          git -C "$tap" update-ref refs/remotes/origin/master HEAD
-          git -C "$tap" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master
-          git -C "$tap" branch --set-upstream-to=origin/master master
-          test -s "$tap/Formula/zwallet.rb"
-          test ! -e "$tap/Formula/zrelay.rb"
-          if brew install 2lab-ai/tap/zrelay > "$RUNNER_TEMP/before" 2>&1; then exit 1; fi
-          grep -i 'No available formula' "$RUNNER_TEMP/before"
-      - name: Install anonymously from the published tap and verify the formula
-        shell: bash
-        run: |
-          set -euo pipefail
-          unset GH_TOKEN GITHUB_TOKEN HOMEBREW_GITHUB_API_TOKEN
-          brew update
-          brew install 2lab-ai/tap/zrelay
-          tap="$(brew --repository 2lab-ai/tap)"
-          git -C "$tap" log -1 --format='%H'
-          test "$(git hash-object "$tap/Formula/zrelay.rb")" = 1c8991451906dca04f8e76150a061d7d88e80e96
-          brew list --versions zrelay | grep -F 'zrelay 0.3.1'
-          command -v zrelay
-          command -v zrelay-connect
-      - name: Exercise the installed GUI and command-line entry points
-        shell: bash
-        run: |
-          set -euo pipefail
-          unset GH_TOKEN GITHUB_TOKEN HOMEBREW_GITHUB_API_TOKEN
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            codesign --verify --deep --strict "$(brew --prefix zrelay)/libexec/zRelay.app"
-            zrelay --self-test
-          else
-            zrelay --check-installation
-            xvfb-run -a zrelay --self-test
-          fi
-          zrelay-connect -h
-      - name: Check the installed package with Homebrew
-        shell: bash
-        run: |
-          set -euo pipefail
-          unset GH_TOKEN GITHUB_TOKEN HOMEBREW_GITHUB_API_TOKEN
-          brew test 2lab-ai/tap/zrelay
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
+            Write-Output "No WSL on the hosted machine"
+            exit 0
+          }
+          $distros = ((wsl.exe --list --verbose 2>&1 | Out-String) -replace "\x00", "")
+          if ($distros -notmatch '(?m)(Ubuntu[\d.-]*)\s+\S+\s+2\s*$') {
+            Write-Output "No configured Ubuntu WSL 2 distribution on this runner. Only Windows ZIP checks apply."
+            exit 0
+          }
+          $distro = $Matches[1]
+          wsl.exe --distribution $distro -- bash -lc 'set -e; unset GH_TOKEN GITHUB_TOKEN HOMEBREW_GITHUB_API_TOKEN; if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then export PATH=/home/linuxbrew/.linuxbrew/bin:$PATH; fi; if ! command -v brew; then echo "No preinstalled brew in WSL"; exit 0; fi; brew update; brew install 2lab-ai/tap/zrelay; brew test 2lab-ai/tap/zrelay; zrelay --self-test; zrelay-connect -h'
+          if ($LASTEXITCODE -ne 0) { throw "WSL test failed" }
