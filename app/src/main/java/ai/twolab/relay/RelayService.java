@@ -105,6 +105,7 @@ public final class RelayService extends Service {
             if(gate==null)return;
             if(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION.equals(action)&&direct==null)return;
             refreshGroup=true;
+            scheduleMonitor(true);
         }
     };
     private void watchChanges(){
@@ -138,13 +139,24 @@ public final class RelayService extends Service {
             List<String> expired=gate.expire();
             for(String ip:expired)proxy.disconnect(ip);
             if(!expired.isEmpty())event("Idle approvals expired. Wi-Fi is still on.","미사용 기기 승인이 만료됐어요. Wi-Fi는 계속 켜져 있어요.");
-            if(!inFlight && now-lastCheck >= (health.checking()||refreshGroup?1000L:4000L)){
+            if(!inFlight && now-lastCheck>=health.checkInterval(refreshGroup)){
                 lastCheck=now;
                 checkLink();
             }
-            if(!stopped.get()&&gate!=null)ui.postDelayed(this,1000);
+            scheduleMonitor(false);
         }
     };
+    private void scheduleMonitor(boolean expedite){
+        if(stopped.get()||gate==null)return;
+        boolean timed=options.idleMinutes>0||options.stopMinutes>0;
+        if(expedite){
+            // Never push back an existing expiry sweep on repeated broadcasts.
+            if(timed)return;
+            ui.removeCallbacks(monitor);
+        }
+        long elapsed=SystemClock.elapsedRealtime()-lastCheck;
+        ui.postDelayed(monitor,health.monitorDelay(refreshGroup,elapsed,inFlight,timed));
+    }
     private void checkLink(){
         int token=generation();
         Endpoint expected=local;
@@ -204,6 +216,7 @@ public final class RelayService extends Service {
             case CHECK:
                 gate.setChecking(true);
                 if(!pending)logFault(state);
+                scheduleMonitor(true);
                 return;
             case RESTORE:
                 logFault(state);

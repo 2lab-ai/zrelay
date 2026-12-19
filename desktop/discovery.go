@@ -53,14 +53,18 @@ func parseReply(packet string, src *net.UDPAddr, local *net.IPNet, nonce string)
 	if src == nil || src.Port != discoveryPort {
 		return phone{}, false
 	}
-	return verifyStatement(packet, src.IP, local, nonce)
+	return verifyStatement(packet, src.IP, local, nonce, false)
 }
-func verifyStatement(packet string, source net.IP, local *net.IPNet, nonce string) (phone, bool) {
+func verifyStatement(packet string, source net.IP, local *net.IPNet, nonce string, approval bool) (phone, bool) {
 	if len(packet) > 512 || !peerOn(local, source) {
 		return phone{}, false
 	}
+	kind := "ZR1"
+	if approval {
+		kind = "ZRA"
+	}
 	f := strings.Split(packet, " ")
-	if len(f) != 8 || f[0] != "ZR1" || f[1] != nonce || !hex32(nonce) || f[2] != source.String() ||
+	if len(f) != 8 || f[0] != kind || f[1] != nonce || !hex32(nonce) || f[2] != source.String() ||
 		!hex32(f[4]) || len(f[5]) != 1 || f[5][0] < '0' || f[5][0] > '3' {
 		return phone{}, false
 	}
@@ -84,7 +88,13 @@ func verifyStatement(packet string, source net.IP, local *net.IPNet, nonce strin
 	if err != nil || base64.StdEncoding.EncodeToString(sig) != f[7] {
 		return phone{}, false
 	}
-	sum := sha256.Sum256([]byte(strings.Join(f[:6], " ")))
+	statement := strings.Join(f[:6], " ")
+	if approval {
+		// The phone signs the TCP peer it observed, never an address supplied
+		// by the request. UDP discovery cannot produce an approval.
+		statement += " " + local.IP.String()
+	}
+	sum := sha256.Sum256([]byte(statement))
 	if !ecdsa.VerifyASN1(key, sum[:], sig) {
 		return phone{}, false
 	}

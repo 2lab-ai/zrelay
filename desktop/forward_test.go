@@ -10,9 +10,39 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+type testCloser func()
+
+func (close testCloser) Close() error { close(); return nil }
+
+func TestCloseOnCancel(t *testing.T) {
+	for _, cancelFirst := range []bool{true, false} {
+		ctx, cancel := context.WithCancel(context.Background())
+		var calls atomic.Int32
+		closed := make(chan struct{}, 1)
+		finish := closeOnCancel(ctx, testCloser(func() {
+			calls.Add(1)
+			closed <- struct{}{}
+		}))
+		if cancelFirst {
+			cancel()
+			select {
+			case <-closed:
+			case <-time.After(time.Second):
+				t.Fatal("cancellation did not close socket")
+			}
+		}
+		finish()
+		cancel()
+		if calls.Load() != 1 {
+			t.Fatal("socket close count", calls.Load())
+		}
+	}
+}
 
 func TestRelayAddresses(t *testing.T) {
 	links := linkTable{{}: {IP: net.IPv4(192, 168, 49, 2), Mask: net.CIDRMask(24, 32)}}

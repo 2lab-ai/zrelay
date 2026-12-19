@@ -1,5 +1,6 @@
 package ai.twolab.relay;
 
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -31,10 +32,17 @@ public final class UdpRelayTest {
     }
 
     private static Socket open(LocalProxy relay, String target, int code) throws IOException {
+        return open(relay, target, code, new byte[0]);
+    }
+
+    private static Socket open(LocalProxy relay, String target, int code, byte[] early) throws IOException {
         Socket s = new Socket("127.0.0.1", relay.port());
         s.setSoTimeout(3000);
-        new DataOutputStream(s.getOutputStream()).writeBytes(
+        ByteArrayOutputStream request = new ByteArrayOutputStream();
+        new DataOutputStream(request).writeBytes(
                 "ZUDP " + target + " HTTP/1.1\r\nHost: " + target + "\r\n\r\n");
+        request.write(early);
+        request.writeTo(s.getOutputStream());
         StringBuilder header = new StringBuilder();
         while (!header.toString().endsWith("\r\n\r\n")) {
             int b = s.getInputStream().read();
@@ -91,9 +99,44 @@ public final class UdpRelayTest {
         }
     }
 
+    private static void framedReads(Inet4Address bind) throws IOException {
+        Gate gate = new Gate();
+        gate.approved = true;
+        // A complete frame and the first length byte of an 8192-byte frame
+        // arrive with the request. Hold back the second byte until the reply.
+        try (DatagramSocket server = new DatagramSocket(0, bind);
+             LocalProxy relay = new LocalProxy(bind, 0, gate, (h,p) -> { throw new AssertionError("TCP"); },
+                     false, true, false, 16, null, ConnectDownloads.NONE, true, (host,port) ->
+                     new LocalProxy.UdpEndpoint(new DatagramSocket(0, bind),
+                             (InetSocketAddress)server.getLocalSocketAddress()), null);
+             Socket c = open(relay, "peer.invalid:53", 200, new byte[]{0, 1, 42, 32})) {
+            server.setSoTimeout(3000);
+            SocketAddress peer = receive(server, new byte[]{42});
+            ByteArrayOutputStream batch = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(batch);
+            int total = 1;
+            byte[][] frames = {new byte[8192], {}, new byte[8193], new byte[65507], {5, 6}};
+            for (int i = 0; i < frames.length; ++i) {
+                byte[] frame = frames[i];
+                for (int j = 0; j < frame.length; ++j) frame[j] = (byte)(j * 31 + i);
+                if (i == 0) out.writeByte(0); else out.writeShort(frame.length);
+                out.write(frame);
+                total += frame.length;
+            }
+            batch.writeTo(c.getOutputStream());
+            for (byte[] frame : frames) assert peer.equals(receive(server, frame));
+            // EOF inside the next frame must never reuse stale payload or spend quota.
+            c.getOutputStream().write(new byte[]{0, 3, 9});
+            c.shutdownOutput();
+            assert c.getInputStream().read() == -1;
+            assert gate.up.get() == total && gate.remaining == Integer.MAX_VALUE - total;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address bind = (Inet4Address) InetAddress.getByName("127.0.0.1");
         failedSendRestoresQuota(bind);
+        framedReads(bind);
         Gate gate = new Gate();
         AtomicInteger dials = new AtomicInteger();
         try (DatagramSocket server = new DatagramSocket(0, bind);

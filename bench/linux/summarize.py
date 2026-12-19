@@ -20,7 +20,7 @@ def summarize(paths):
     for path in paths:
         text = Path(path).read_text(encoding="utf-8")
         current = re.findall(r"^([0-9a-f]{64})  (.+)$", text, re.M)
-        require(len(current) == 10 and (hashes is None or hashes == current), f"{path} source hashes")
+        require(len(current) == 11 and (hashes is None or hashes == current), f"{path} source hashes")
         hashes = current
         order = re.findall(r"^Order ([AB]+)$", text, re.M)
         runs = re.split(r"^Run ", text, flags=re.M)[1:]
@@ -28,6 +28,7 @@ def summarize(paths):
         for n, (mode, run) in enumerate(zip(order[0], runs), 1):
             label = f"{path}, run {n}"
             require(run.splitlines()[0] == f"{n} · {mode}", label)
+            require("Mbit/s per stream" not in run, label + " paced origin, use unrestricted runs for this summary")
             header = re.search(r"(\d+) MiB/stream, (\d+) warmups, (\d+) rounds\.", run)
             require(header and (spec is None or header.groups() == spec), label + " payload or rounds")
             spec = header.groups()

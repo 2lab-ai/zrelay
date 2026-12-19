@@ -113,7 +113,7 @@ final class RelayPage {
             + "}\n"
             + "let failures = 0, pendingChecks = 0, timer, checking = false;\n"
             + "async function update() {\n"
-            + "  if (checking) return;\n"
+            + "  if (checking || document.hidden) return;\n"
             + "  checking = true; clearTimeout(timer);\n"
             + "  const controller = new AbortController();\n"
             + "  const timeout = setTimeout(() => controller.abort(), 3500);\n"
@@ -130,12 +130,16 @@ final class RelayPage {
             + "  } finally {\n"
             + "    clearTimeout(timeout);\n"
             + "    checking = false;\n"
-            + "    const fast = !document.hidden && hero.dataset.state === 'pending' && pendingChecks++ < 24;\n"
-            + "    timer = setTimeout(update, document.hidden ? 9000 : fast ? 350 : 2000);\n"
+            + "    if (!document.hidden) {\n"
+            + "      const fast = hero.dataset.state === 'pending' && pendingChecks++ < 24;\n"
+            + "      timer = setTimeout(update, fast ? 350 : 2000);\n"
+            + "    }\n"
             + "  }\n"
             + "}\n"
-            + "document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });\n"
-            + "timer = setTimeout(update, hero.dataset.state === 'pending' ? 250 : 1000);";
+            + "document.addEventListener('visibilitychange', () => {\n"
+            + "  if (document.hidden) clearTimeout(timer); else update();\n"
+            + "});\n"
+            + "if (!document.hidden) timer = setTimeout(update, hero.dataset.state === 'pending' ? 250 : 1000);";
 
     // Browser UA strings often hide CPU type. Keep both choices, even on an apparent Intel Mac.
     private static final String PLATFORM_SCRIPT = "\nconst ua = navigator.userAgent || '';\n"

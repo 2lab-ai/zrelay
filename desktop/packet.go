@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,6 +32,30 @@ import (
 // Include space for an outer IPv6, UDP and WireGuard header on the virtual link.
 const tunnelMTU = 1280 + 40 + 8 + 32
 const packetOffset = 16 // headroom for Darwin AF and Linux virtio headers
+
+// MakeWithData copies into gVisor-owned storage. The next device read can
+// overwrite b as soon as this returns, even if the stack retains the packet.
+func inboundPacket(b []byte) *stack.PacketBuffer {
+	return stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(b)})
+}
+
+// Copy the borrowed views directly into the TUN writer's reusable storage.
+// Skip only the unused part of the stack's reserved header space.
+func copyPacket(dst []byte, pkt *stack.PacketBuffer) []byte {
+	dst = slices.Grow(dst[:0], packetOffset+pkt.Size())[:packetOffset]
+	clear(dst)
+	views, skip := pkt.AsViewList()
+	for v := views.Front(); v != nil; v = v.Next() {
+		p := v.AsSlice()
+		if skip >= len(p) {
+			skip -= len(p)
+			continue
+		}
+		dst = append(dst, p[skip:]...)
+		skip = 0
+	}
+	return dst
+}
 
 // This stack terminates the laptop side only. Every Internet socket is opened
 // on Android, subject to the same approval, destination and quota checks.
@@ -95,7 +121,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 			<-flows
 			return
 		}
-		local := gonet.NewUDPConn(&wq, conn)
+		local := newUDPFlow(conn, &wq)
 		idle := 90 * time.Second
 		if req.ID().LocalPort == 53 {
 			idle = 5 * time.Second
@@ -111,26 +137,28 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tf.HandlePacket)
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, uf.HandlePacket)
 	var writing sync.Mutex
+	var batch [1][]byte
 	write := func(b []byte) error {
 		writing.Lock()
 		defer writing.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		_, err := device.Write([][]byte{b}, packetOffset)
+		batch[0] = b
+		_, err := device.Write(batch[:], packetOffset)
+		batch[0] = nil
 		return err
 	}
 	failed := make(chan error, 2)
 	go func() {
+		b := make([]byte, 0, tunnelMTU+packetOffset)
 		for {
 			pkt := ep.ReadContext(ctx)
 			if pkt == nil {
 				return
 			}
-			view := pkt.ToView()
+			b = copyPacket(b, pkt)
 			pkt.DecRef()
-			b := append(make([]byte, packetOffset, packetOffset+view.Size()), view.AsSlice()...)
-			view.Release()
 			if err := write(b); err != nil {
 				failed <- err
 				return
@@ -185,7 +213,7 @@ func runPackets(parent context.Context, device tun.Device, r relay) error {
 				if kind != 6 && kind != 17 {
 					continue
 				}
-				pkt := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(append([]byte(nil), b...))})
+				pkt := inboundPacket(b)
 				ep.InjectInbound(protocol, pkt)
 				pkt.DecRef()
 			}
@@ -207,9 +235,33 @@ func flowTarget(id stack.TransportEndpointID) (string, bool) {
 	return netip.AddrPortFrom(addr, id.LocalPort).String(), true
 }
 
+type udpFlow struct {
+	*gonet.UDPConn
+	endpoint tcpip.Endpoint
+	queue    *waiter.Queue
+}
+
+func newUDPFlow(ep tcpip.Endpoint, q *waiter.Queue) udpFlow {
+	return udpFlow{gonet.NewUDPConn(q, ep), ep, q}
+}
+
+// Short flows can reuse an MTU-sized frame. Erase the whole backing array
+// before reuse and let exceptionally large, reassembled datagrams go.
+var udpFrames = sync.Pool{New: func() any {
+	return bytes.NewBuffer(make([]byte, 0, tunnelMTU))
+}}
+
+func releaseUDPFrame(frame *bytes.Buffer) {
+	if frame.Cap() == tunnelMTU {
+		frame.Reset()
+		clear(frame.Bytes()[:frame.Cap()])
+		udpFrames.Put(frame)
+	}
+}
+
 // One connected datagram endpoint per 5-tuple. Maintain exact message
 // boundaries in both directions, including zero-length datagrams.
-func bridgeUDP(local net.Conn, remote net.Conn, in io.Reader, idle time.Duration) error {
+func bridgeUDP(local udpFlow, remote net.Conn, in *bufio.Reader, idle time.Duration) error {
 	refresh := func() { remote.SetDeadline(time.Now().Add(idle)) }
 	refresh()
 	done := make(chan struct{})
@@ -217,37 +269,74 @@ func bridgeUDP(local net.Conn, remote net.Conn, in io.Reader, idle time.Duration
 	go func() {
 		defer close(done)
 		defer remote.Close()
-		b := make([]byte, 65535+2)
+		// A single waiter covers the flow. Reading directly into an io.Writer
+		// lets a complete, reassembled datagram grow the buffer on demand.
+		entry, ready := waiter.NewChannelEntry(waiter.ReadableEvents)
+		local.queue.EventRegister(&entry)
+		defer local.queue.EventUnregister(&entry)
+		frame := udpFrames.Get().(*bytes.Buffer)
+		defer releaseUDPFrame(frame)
 		for {
-			n, err := local.Read(b[2:])
+			frame.Reset()
+			frame.WriteString("\x00\x00")
+			result, err := local.endpoint.Read(frame, tcpip.ReadOptions{})
+			if _, blocked := err.(*tcpip.ErrWouldBlock); blocked {
+				<-ready
+				continue
+			}
 			if err != nil {
 				return
 			}
-			if n > maxDatagram {
+			if result.Total > maxDatagram || result.Count != result.Total {
 				continue
 			}
 			refresh()
-			binary.BigEndian.PutUint16(b, uint16(n))
-			if _, err = remote.Write(b[:n+2]); err != nil {
+			binary.BigEndian.PutUint16(frame.Bytes(), uint16(result.Total))
+			if _, err := remote.Write(frame.Bytes()); err != nil {
 				return
 			}
 		}
 	}()
-	b := make([]byte, maxDatagram)
-	for {
-		if _, err := io.ReadFull(in, b[:2]); err != nil {
-			return err
-		}
-		n := int(binary.BigEndian.Uint16(b))
-		if n > len(b) {
-			return errors.New("oversized UDP datagram")
-		}
-		if _, err := io.ReadFull(in, b[:n]); err != nil {
-			return err
-		}
+	return readUDPFrames(in, func(payload []byte) error {
 		refresh()
-		if _, err := local.Write(b[:n]); err != nil {
+		_, err := local.Write(payload)
+		return err
+	})
+}
+
+// readUDPFrames borrows the reader's storage for ordinary datagrams. The
+// callback must finish using each payload before returning.
+func readUDPFrames(in *bufio.Reader, deliver func([]byte) error) error {
+	var header [2]byte
+	var large []byte
+	for {
+		if _, err := io.ReadFull(in, header[:]); err != nil {
 			return err
+		}
+		n := int(binary.BigEndian.Uint16(header[:]))
+		if n > maxDatagram {
+			return errors.New(msg("Oversized datagram.", "데이터그램이 너무 큽니다."))
+		}
+		var payload []byte
+		var err error
+		if n <= in.Size() {
+			payload, err = in.Peek(n)
+		} else {
+			large = slices.Grow(large[:0], n)[:n]
+			_, err = io.ReadFull(in, large)
+			payload = large
+		}
+		if err == io.EOF {
+			return io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			return err
+		}
+		if err := deliver(payload); err != nil {
+			return err
+		}
+		if n <= in.Size() {
+			in.Discard(n)
 		}
 	}
 }

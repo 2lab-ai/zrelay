@@ -84,15 +84,14 @@ final class NetworkPolicy implements LocalProxy.Gate {
     @Override public synchronized LocalProxy.State status(String ip,boolean register){
         if(closed||!local(ip))return LocalProxy.State.BLOCKED;
         Client c=clients.get(ip);
-        long now=clock.now();
         if(c==null){
             if(!register)return LocalProxy.State.EXPIRED;
-            clients.put(ip,new Client(ip,now));
+            clients.put(ip,new Client(ip,clock.now()));
             return LocalProxy.State.PENDING;
         }
         if(c.state==DENIED)return LocalProxy.State.BLOCKED;
-        if(c.state==ALLOWED&&(idle==0||now-c.touched<idle))return LocalProxy.State.APPROVED;
-        if(c.state==PENDING&&register)c.touched=now;
+        if(c.state==ALLOWED&&(idle==0||clock.now()-c.touched<idle))return LocalProxy.State.APPROVED;
+        if(c.state==PENDING&&register)c.touched=clock.now();
         return LocalProxy.State.PENDING;
     }
     // Transient radio checks pause new admissions only. Existing traffic still
@@ -103,13 +102,14 @@ final class NetworkPolicy implements LocalProxy.Gate {
     }
     @Override public synchronized boolean allowed(String ip){
         if(status(ip,true)!=LocalProxy.State.APPROVED)return false;
-        clients.get(ip).touched=clock.now();
+        if(idle>0)clients.get(ip).touched=clock.now();
         return true;
     }
     @Override public synchronized void bytes(String ip,long up,long down){
         Client c=clients.get(ip);
         if(!closed&&c!=null&&c.state==ALLOWED){
-            c.tx+=up;c.rx+=down;c.touched=clock.now();
+            c.tx+=up;c.rx+=down;
+            if(idle>0)c.touched=clock.now();
         }
     }
     synchronized boolean set(String ip,boolean allow){
@@ -129,7 +129,8 @@ final class NetworkPolicy implements LocalProxy.Gate {
         return set(ip,true);
     }
     synchronized List<String> expire(){
-        List<String> revoked=new ArrayList<>();
+        if(clients.isEmpty())return Collections.emptyList();
+        List<String> revoked=Collections.emptyList();
         long now=clock.now();
         Iterator<Client> it=clients.values().iterator();
         while(it.hasNext()){
@@ -137,6 +138,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
             if(c.state==ALLOWED && idle>0 && now-c.touched>=idle){
                 expiredIps.add(c.ip);
                 if(c.mac!=null)expiredKeys.add(c.mac);
+                if(revoked.isEmpty())revoked=new ArrayList<>();
                 c.state=PENDING;c.touched=now;revoked.add(c.ip);
             }else if(c.state==PENDING&&now-c.touched>=180_000&&c.rx+c.tx==0)it.remove();
         }

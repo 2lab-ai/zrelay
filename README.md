@@ -75,6 +75,8 @@ To test public ICMP Echo, run `ping -c 3 1.1.1.1` on Mac or Linux, or `ping -n 3
 
 Allow or block laptops individually and check traffic by IP. Time and data limits apply to the session. Your phone and Wi-Fi hardware determine how many devices can join. Check your carrier account for billing and sharing allowances.
 
+**To save battery**, close the setup tab after approval and stop sharing on the phone when you finish. For large downloads, [compare relay modes](docs/PERFORMANCE.md#check-your-phone) on your phone. A session data limit keeps forwarding in standard mode.
+
 ## Troubleshooting
 
 | Symptom | First check |

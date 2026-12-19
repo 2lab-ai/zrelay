@@ -10,6 +10,21 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class NetworkPolicyTest {
     static void check(boolean ok){if(!ok)throw new AssertionError();}
 
+    private static void untimedTraffic() throws Exception {
+        int[] reads={0};
+        NetworkPolicy p=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.49.1"),24,()->++reads[0]);
+        String ip="192.168.49.2";
+        check(!p.allowed(ip)&&p.set(ip,true));
+        int before=reads[0];
+        for(int i=0;i<10000;i++){
+            check(p.allowed(ip)&&p.active(ip));
+            p.bytes(ip,100,200);
+        }
+        NetworkPolicy.Client client=p.snapshot().get(0);
+        check(reads[0]==before&&client.tx==1_000_000&&client.rx==2_000_000);
+        check(p.set(ip,false)&&!p.allowed(ip)&&!p.active(ip));
+    }
+
     private static void recheck() throws Exception {
         long[] now={0};
         NetworkPolicy p=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.49.1"),24,()->now[0],1);
@@ -103,6 +118,7 @@ public final class NetworkPolicyTest {
     }
 
     public static void main(String[] args) throws Exception{
+        untimedTraffic();
         recheck();
         sockets();
         for(String a:new String[]{"0.0.0.0","0.0.0.1","127.1.2.3","192.168.1.42","172.16.0.5","169.254.169.254","224.0.0.1","10.9.8.7","100.64.0.1","198.19.0.1","192.0.2.1","203.0.113.1","::1","::ffff:127.0.0.1","fe80::1","ff02::2","fd00::a","2001:db8::1","2002:7f00:1::","64:ff9b::7f00:1"}){

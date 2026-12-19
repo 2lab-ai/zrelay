@@ -130,15 +130,13 @@ func (o relayOptions) run(ctx context.Context) error {
 
 // Close blocked reads, writes and accepts on cancellation, including during setup.
 func closeOnCancel(ctx context.Context, c io.Closer) func() {
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			c.Close()
-		case <-done:
-		}
-	}()
-	return func() { close(done); c.Close() }
+	// A registered callback needs no waiting goroutine for each open socket.
+	closeOnce := sync.OnceFunc(func() { c.Close() })
+	stop := context.AfterFunc(ctx, closeOnce)
+	return func() {
+		stop()
+		closeOnce() // Wait for an in-flight callback before returning.
+	}
 }
 
 func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TCPConn, *bufio.Reader, http.Header) error) error {
@@ -372,21 +370,13 @@ func exchangeDatagrams(c *net.UDPConn, peer netip.AddrPort, queue <-chan []byte,
 			}
 		}
 	}()
-	var buf [maxDatagram]byte
-	for {
-		if _, err := io.ReadFull(in, buf[:2]); err != nil {
-			return nil
-		}
-		n := int(binary.BigEndian.Uint16(buf[:2]))
-		if n > len(buf) {
-			return errors.New(msg("Oversized datagram.", "데이터그램이 너무 큽니다."))
-		}
-		if _, err := io.ReadFull(in, buf[:n]); err != nil {
-			return err
-		}
+	err := readUDPFrames(in, func(payload []byte) error {
 		refresh()
-		if _, err := c.WriteToUDPAddrPort(buf[:n], peer); err != nil {
-			return err
-		}
+		_, err := c.WriteToUDPAddrPort(payload, peer)
+		return err
+	})
+	if err == io.EOF {
+		return nil
 	}
+	return err
 }

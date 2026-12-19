@@ -5,10 +5,16 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 order=${1:-ABBA}
 size=${2:-32}
 rounds=${3:-9}
-if [[ $# -gt 3 || ! $order =~ ^[AB]+$ || ! $size =~ ^[1-9][0-9]{0,3}$ || ! $rounds =~ ^[1-9][0-9]{0,3}$ ]] ||
-   (( size > 1024 || rounds > 1000 )); then
-    echo 'Usage: bash bench/linux/run.sh [order ABBA] [MiB 1..1024] [rounds 1..1000]' >&2
+mbps=${4-}
+if [[ $# -gt 4 || ! $order =~ ^[AB]+$ || ! $size =~ ^[1-9][0-9]{0,3}$ || ! $rounds =~ ^[1-9][0-9]{0,3}$ ]] ||
+   [[ $# -eq 4 && ! $mbps =~ ^[1-9][0-9]{0,4}$ ]] || (( size > 1024 || rounds > 1000 || mbps > 10000 )); then
+    echo 'Usage: bash bench/linux/run.sh [order ABBA] [MiB 1..1024] [rounds 1..1000] [Mbit/s per stream 1..10000]' >&2
     exit 2
+fi
+limit=150
+if [[ -n $mbps ]]; then
+    # Four configurations per JVM, three warmups each. Allow 25% pacing overhead.
+    limit=$((limit + 5 * (rounds + 3) * size * 8388608 / (mbps * 1000000)))
 fi
 if [[ -n ${JAVA_HOME:-} ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 dir=$(mktemp -d)
@@ -35,7 +41,8 @@ for ((i=0; i<${#order}; i++)); do
     mode=${order:i:1}
     flags=()
     if [[ $mode == B ]]; then flags=(splice); fi
+    if [[ -n $mbps ]]; then flags+=("$mbps"); fi
     printf '\nRun %d · %s\n' "$((i+1))" "$mode"
-    timeout 150s java -Xmx96m --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED \
+    timeout "${limit}s" java -Xmx96m --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED \
         -Djava.library.path="$dir" -cp "$dir" ai.twolab.relay.RelayBench "$size" "$rounds" "${flags[@]}"
 done

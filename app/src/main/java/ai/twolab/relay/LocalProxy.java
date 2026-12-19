@@ -2,7 +2,6 @@ package ai.twolab.relay;
 
 import java.io.BufferedInputStream;
 import java.io.Closeable;
-import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,9 +21,9 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -91,7 +90,7 @@ public final class LocalProxy implements Closeable {
 
     /** Optional local liveness proof, shared with the UDP discovery responder. */
     public interface DiscoveryResponder {
-        byte[] reply(byte[] request) throws Exception;
+        byte[] reply(byte[] request, String approvedIp) throws Exception;
     }
 
     // Forwarding capacity is shared across IPs. It never limits who can be approved.
@@ -199,8 +198,11 @@ public final class LocalProxy implements Closeable {
     private final Semaphore forwards;
     // At most 4 MiB in large copy buffers. A busy relay still moves data in 8 KiB chunks.
     private final Semaphore bulk = new Semaphore(64);
-    private final ScheduledExecutorService timer =
-            Executors.newSingleThreadScheduledExecutor(r -> thread(r, "zRelay-timer"));
+    private final boolean unmetered;
+    private final ScheduledThreadPoolExecutor timer =
+            new ScheduledThreadPoolExecutor(1, r -> thread(r, "zRelay-timer"));
+    private ScheduledFuture<?> alarm;
+    private long alarmAt, alarmId;
 
     public LocalProxy(Inet4Address bind, int port, Gate gate, Dialer dialer) throws IOException {
         this(bind, port, gate, dialer, true, true);
@@ -245,7 +247,8 @@ public final class LocalProxy implements Closeable {
             throw new IllegalArgumentException("A unicast bind address and both callbacks are required");
         }
         this.gate = gate;
-        this.kernel = gate.unmetered() ? kernel : null;
+        unmetered = gate.unmetered();
+        this.kernel = unmetered ? kernel : null;
         this.dialer = dialer;
         this.http = http;
         this.https = https;
@@ -263,14 +266,7 @@ public final class LocalProxy implements Closeable {
             localAuthority = bind.getHostAddress() + ":" + server.getLocalPort();
             page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean, downloads);
             pac = page.pac().getBytes(StandardCharsets.UTF_8);
-            timer.scheduleAtFixedRate(() -> {
-                long now = System.nanoTime();
-                // Local setup, PAC and status never acquire a remote socket.
-                for (Session s : sessions) {
-                    if (now - s.deadline >= 0 || ((s.remote != null || s.udp != null) && gate.exhausted()))
-                        s.close();
-                }
-            }, 1, 1, TimeUnit.SECONDS);
+            timer.setRemoveOnCancelPolicy(true);
             listener.start();
         } catch (IOException | RuntimeException e) {
             close();
@@ -283,6 +279,38 @@ public final class LocalProxy implements Closeable {
         Thread t = new Thread(null, job, name, 256 * 1024L);
         t.setDaemon(true);
         return t;
+    }
+
+    // One alarm per relay. Traffic only extends volatile deadlines. A new client
+    // can bring the alarm forward while the previous sweep is still running.
+    private void arm(long deadline) {
+        synchronized (timer) {
+            if (server.isClosed() || sessions.isEmpty()) return;
+            if (alarm != null) {
+                if (deadline - alarmAt >= 0) return;
+                alarm.cancel(false);
+            }
+            long id = ++alarmId;
+            alarmAt = deadline;
+            alarm = timer.schedule(() -> sweep(id), deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        }
+    }
+
+    private void sweep(long id) {
+        synchronized (timer) {
+            if (alarm == null || alarmId != id || server.isClosed()) return;
+            alarm = null;
+        }
+        // Never hold the timer lock when closing a socket or calling the gate.
+        long now = System.nanoTime();
+        long next = now + TimeUnit.SECONDS.toNanos(unmetered ? IDLE_SECONDS : 1);
+        for (Session s : sessions) {
+            long deadline = s.deadline;
+            if (now - deadline >= 0 || (!unmetered && (s.remote != null || s.udp != null) && gate.exhausted()))
+                s.close();
+            else if (deadline - next < 0) next = deadline;
+        }
+        arm(next);
     }
 
     private static ThreadPoolExecutor pool(String name, int capacity) {
@@ -332,6 +360,7 @@ public final class LocalProxy implements Closeable {
                 sessions.add(s);
                 if (server.isClosed() || source.isClosed()) s.close();
                 else try {
+                    arm(unmetered ? s.deadline : System.nanoTime() + TimeUnit.SECONDS.toNanos(1));
                     workers.execute(s);
                 } catch (RejectedExecutionException busy) {
                     s.close();
@@ -368,7 +397,10 @@ public final class LocalProxy implements Closeable {
         for (Session s : sessions) s.close();
         workers.shutdownNow();
         uploads.shutdownNow();
-        timer.shutdownNow();
+        synchronized (timer) {
+            alarm = null;
+            timer.shutdownNow();
+        }
         counts.clear();
     }
 
@@ -410,7 +442,14 @@ public final class LocalProxy implements Closeable {
             quietly(client);
             quietly(remote);
             quietly(udp);
-            sessions.remove(this);
+            if (sessions.remove(this) && sessions.isEmpty()) {
+                synchronized (timer) {
+                    if (alarm != null && sessions.isEmpty()) {
+                        alarm.cancel(false);
+                        alarm = null;
+                    }
+                }
+            }
         }
 
         @Override public void run() {
@@ -580,7 +619,7 @@ public final class LocalProxy implements Closeable {
             return !stopping && gate.active(ip) && !gate.exhausted() && gate.reservePacket(size);
         }
 
-        private void relayUdp(Request req, InputStream in, DatagramDialer dialer) throws IOException {
+        private void relayUdp(Request req, ClientStream in, DatagramDialer dialer) throws IOException {
             UdpEndpoint target = dialer.connect(req.host, req.port);
             udp = target.socket;
             // close() may have run while the network or DNS was being selected.
@@ -592,14 +631,9 @@ public final class LocalProxy implements Closeable {
                 back.write(ESTABLISHED);
                 uploads.execute(() -> {
                     try {
-                        DataInputStream frames = new DataInputStream(in);
-                        byte[] data = new byte[MAX_DATAGRAM];
-                        DatagramPacket packet = new DatagramPacket(data, data.length, target.peer);
+                        DatagramPacket packet = new DatagramPacket(in.buffer(), 0, target.peer);
                         while (!stopping) {
-                            int n = frames.readUnsignedShort();
-                            if (n > MAX_DATAGRAM) return;
-                            frames.readFully(data, 0, n);
-                            packet.setLength(n);
+                            int n = in.readDatagram(packet);
                             if (!admitPacket(n)) return;
                             try {
                                 udp.send(packet);
@@ -626,7 +660,8 @@ public final class LocalProxy implements Closeable {
                     received.setLength(MAX_DATAGRAM + 1);
                     udp.receive(received);
                     int n = received.getLength();
-                    if (!target.peer.equals(received.getSocketAddress()) || n > MAX_DATAGRAM) continue;
+                    if (n > MAX_DATAGRAM || received.getPort() != target.peer.getPort()
+                            || !target.peer.getAddress().equals(received.getAddress())) continue;
                     if (!admitPacket(n)) return;
                     frame[0] = (byte)(n >>> 8);
                     frame[1] = (byte)n;
@@ -720,12 +755,16 @@ public final class LocalProxy implements Closeable {
                     int grant = gate.reserve(n);
                     if (grant <= 0 || grant > n) throw new EOFException();
                     n = grant;
+                    // A peer can reset the connection as soon as its first byte
+                    // arrives, before write() returns on this thread. Publish the
+                    // attempt first, but account for bytes only after success.
                     if (!up) committed = true;
+                    else if (!sent) sent = true;
                     out.write(buffer, offset, n);
                     if (!up && !replied) {
                         replied = true;
                         progress.reply();
-                    } else if (up && !sent) sent = true;
+                    }
                     touch();
                     gate.bytes(ip, up ? n : 0, up ? 0 : n);
                     if (gate.exhausted()) return;
@@ -761,14 +800,23 @@ public final class LocalProxy implements Closeable {
             // Liveness probes do not register, approve or refresh a client.
             DiscoveryResponder responder = discovery;
             if (responder != null && req.originGet && DISCOVERY_PATH.matcher(req.localPath).matches()) {
+                // Only the socket peer may receive its own approval proof. Never
+                // register a device or extend its idle grant for a health check.
+                if (req.checkApproval && state(false) != State.APPROVED) {
+                    send("403 Forbidden", "text/plain; charset=us-ascii", "blocked", false);
+                    return;
+                }
                 byte[] proof;
                 try {
                     String nonce = req.localPath.substring("/discover/".length());
-                    proof = responder.reply(("ZR1 " + nonce).getBytes(StandardCharsets.US_ASCII));
+                    proof = responder.reply(("ZR1 " + nonce).getBytes(StandardCharsets.US_ASCII),
+                            req.checkApproval ? ip : null);
                 } catch (Exception unavailable) {
                     proof = null;
                 }
-                if (proof == null || responder != discovery) {
+                if (req.checkApproval && state(false) != State.APPROVED) {
+                    send("403 Forbidden", "text/plain; charset=us-ascii", "blocked", false);
+                } else if (proof == null || responder != discovery) {
                     send("503 Service Unavailable", "text/plain; charset=us-ascii", "zRelay", false);
                 } else {
                     sendBytes("200 OK", "text/plain; charset=us-ascii", proof, false);
@@ -872,7 +920,7 @@ public final class LocalProxy implements Closeable {
     }
 
     private static final class Request {
-        boolean head, tunnel, udp, ping, originGet;
+        boolean head, tunnel, udp, ping, originGet, checkApproval;
         int port;
         String host, localPath, login;
         byte[] header;
@@ -886,6 +934,34 @@ public final class LocalProxy implements Closeable {
         int start() { return pos; }
         byte[] buffer() { return buf; }
         InputStream socketInput() { return in; }
+
+        // The upload worker owns this buffer. send() completes before the next
+        // read, so complete frames can be sent directly, including header tails.
+        int readDatagram(DatagramPacket packet) throws IOException {
+            if (pending() < 2) require(2);
+            int size = ((buf[pos] & 255) << 8) | (buf[pos + 1] & 255);
+            pos += 2;
+            if (size > MAX_DATAGRAM) throw new IOException("Invalid datagram length");
+            if (pending() < size) require(size);
+            packet.setData(buf, pos, size);
+            pos += size;
+            return size;
+        }
+
+        // Preserve a split prefix or payload and keep any prefetched next frames.
+        private void require(int size) throws IOException {
+            byte[] data = size > buf.length ? new byte[MAX_DATAGRAM] : buf;
+            int keep = pending();
+            if (keep > 0) System.arraycopy(buf, pos, data, 0, keep);
+            if (data != buf) buf = data;
+            pos = 0;
+            count = keep;
+            while (count < size) {
+                int n = in.read(data, count, data.length - count);
+                if (n <= 0) throw new EOFException();
+                count += n;
+            }
+        }
 
         // Only the session thread reads the header before handing off to the upload worker.
         String readHeader() throws IOException, BadRequest {
@@ -943,6 +1019,10 @@ public final class LocalProxy implements Closeable {
                     if (hostField != null || value.isEmpty()) throw new BadRequest();
                     hostField = value;
                     break;
+                case "x-zrelay-check":
+                    if (req.checkApproval || !"approval".equals(value)) throw new BadRequest();
+                    req.checkApproval = true;
+                    break;
                 case "x-zrelay-login":
                     if (req.login != null || value.isEmpty() || value.length() > 256) throw new BadRequest();
                     req.login = value;
@@ -969,6 +1049,9 @@ public final class LocalProxy implements Closeable {
         if ((req.udp || req.ping) && (!"HTTP/1.1".equals(line[2]) || !line[1].equalsIgnoreCase(hostField)))
             throw new BadRequest();
         if (hostField == null && "HTTP/1.1".equals(line[2])) throw new BadRequest();
+        if (req.checkApproval && (wpadPort != 0 || !localAuthority.equals(hostField)
+                || !"GET".equals(line[0]) || !DISCOVERY_PATH.matcher(line[1]).matches()
+                || remove.contains("x-zrelay-check"))) throw new BadRequest();
         // A credential must never be forwarded, or accepted through the WPAD listener.
         if (req.login != null) {
             if (!extended || wpadPort != 0 || !localAuthority.equals(hostField)

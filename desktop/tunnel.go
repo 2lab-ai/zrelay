@@ -42,6 +42,17 @@ func laptopApproved(ctx context.Context, p phone) bool {
 	return err == nil && resp.StatusCode == 200 && string(body) == "approved"
 }
 
+// Deployed phones that ignore the optional check header return a signed
+// identity only. They still require a positive /status response. Never
+// retry after a denial, timeout or malformed proof.
+func tunnelApproved(ctx context.Context, p phone, proof proofResult) bool {
+	if !p.full || ctx.Err() != nil {
+		return false
+	}
+	approved := proof == approvalProof || (proof == identityProof && laptopApproved(ctx, p))
+	return approved && ctx.Err() == nil
+}
+
 var fullUnavailable = osError{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대전화 연결과 노트북 승인을 확인하세요."}
 var adminNeeded = osError{"Administrator access is required for All apps.", "모든 앱 연결에는 관리자 권한이 필요합니다."}
 
@@ -231,7 +242,7 @@ func serveNetwork(ctx context.Context, p phone, r relay, control io.Writer, prim
 	// Re-check the signed identity and authorization after the OS prompt.
 	valid := func() bool {
 		links := networks()
-		return ctx.Err() == nil && links.contains(p) && httpProof(ctx, p, links[p.link]) && laptopApproved(ctx, p)
+		return ctx.Err() == nil && links.contains(p) && tunnelApproved(ctx, p, requestProof(ctx, p, links[p.link], true))
 	}
 	if !valid() {
 		return fullUnavailable

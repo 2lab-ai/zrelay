@@ -38,11 +38,17 @@ final class DiscoveryProof {
         return true;
     }
     byte[] reply(byte[] buf, int len) throws GeneralSecurityException {
+        return reply(buf,len,null);
+    }
+    byte[] reply(byte[] buf, int len, String approvedIp) throws GeneralSecurityException {
         if(!valid(buf,len))throw new IllegalArgumentException("Invalid discovery query");
-        String statement=new String(buf,0,len,StandardCharsets.US_ASCII)+descriptor;
+        // ZRA is HTTP-only. Bind the proof to the observed socket peer without
+        // carrying its address in the reply or accepting an address from a header.
+        String statement=(approvedIp==null?"ZR1 ":"ZRA ")+new String(buf,4,32,StandardCharsets.US_ASCII)+descriptor;
         Signature sig=Signature.getInstance("SHA256withECDSA");
         sig.initSign(key);
         sig.update(statement.getBytes(StandardCharsets.US_ASCII));
+        if(approvedIp!=null)sig.update((" "+approvedIp).getBytes(StandardCharsets.US_ASCII));
         return (statement+" "+encodedKey+" "+Base64.getEncoder().encodeToString(sig.sign()))
                 .getBytes(StandardCharsets.US_ASCII);
     }
