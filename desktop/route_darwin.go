@@ -150,7 +150,7 @@ func macApplyRoutes(name, wifi, host string, run macRun, dns func(string) (func(
 		undo = append(undo, func() error { _, e := run(macIfconfig, name, family, ip, "delete"); return e })
 		return nil
 	}
-	if err = address("inet", macV4, macV4, "198.18.0.2", "netmask", "255.255.255.255", "up"); err != nil {
+	if err = address("inet", macV4, macV4, macPeer, "netmask", "255.255.255.255", "up"); err != nil {
 		return fail(err)
 	}
 	if err = address("inet6", macV6, macV6+"/64", "alias"); err != nil {
@@ -203,11 +203,7 @@ func macApplyRoutes(name, wifi, host string, run macRun, dns func(string) (func(
 // A temporary dynamic-store entry belongs to the scutil session. Closing
 // the pipe (including on parent process death) releases it without writing
 // permanent Wi-Fi preferences or overwriting another service's resolver.
-func macTemporaryDNS(name string) (func() error, error) {
-	if !macUTUN.MatchString(name) {
-		return nil, macConflict
-	}
-	key := "State:/Network/Service/ai.twolab.zrelay." + name + "/DNS"
+func macTemporaryValue(key, fields string) (func() error, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := macCommand(ctx, macSC)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -227,10 +223,25 @@ func macTemporaryDNS(name string) (func() error, error) {
 		defer cancel()
 		return errors.Join(pipe.Close(), cmd.Wait())
 	}
-	_, err = io.WriteString(pipe, "open\nd.init\nd.add ServerAddresses * 1.1.1.1 1.0.0.1\n"+
-		"d.add SupplementalMatchDomains * \"\"\nd.add SupplementalMatchOrders * # 1\nadd "+key+" temporary\n")
+	_, err = io.WriteString(pipe, "open\nd.init\n"+fields+"add "+key+" temporary\n")
 	if err == nil {
 		_, err = macRunTool(macSC, "-w", key, "-t", "2")
+	}
+	if err != nil {
+		return nil, errors.Join(err, stop())
+	}
+	return stop, nil
+}
+
+func macTemporaryDNS(name string) (func() error, error) {
+	if !macUTUN.MatchString(name) {
+		return nil, macConflict
+	}
+	key := "State:/Network/Service/ai.twolab.zrelay." + name + "/DNS"
+	stop, err := macTemporaryValue(key, "d.add ServerAddresses * 1.1.1.1 1.0.0.1\n"+
+		"d.add SupplementalMatchDomains * \"\"\nd.add SupplementalMatchOrders * # 1\n")
+	if err != nil {
+		return nil, errors.Join(macDNSError, err)
 	}
 	// The dynamic store is asynchronous. A stored dictionary by itself does
 	// not prove that the effective default resolver changed.

@@ -1,0 +1,200 @@
+package main
+
+import (
+	"net"
+	"net/netip"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"golang.zx2c4.com/wireguard/tun"
+)
+
+// TestMacPrimaryLive is for a disposable hosted runner only. It intentionally
+// keeps all ordinary Internet traffic on the runner's existing gateway. Only
+// the documentation address below goes through the test utun.
+func TestMacPrimaryLive(t *testing.T) {
+	if os.Getenv("ZRELAY_TEST_PRIMARY") != "1" {
+		t.Skip("requires a disposable macOS runner")
+	}
+	if os.Geteuid() != 0 {
+		t.Fatal("live primary test requires root")
+	}
+	const probe = "203.0.113.7"
+	const peer = "198.18.0.2"
+	// A route get lookup for 0.0.0.0 can return the lower /1, so inspect
+	// the actual unscoped gateway default, as used by Tailscale on Darwin.
+	type gateway struct{ device, ip string }
+	current := func() gateway {
+		table, err := macRunTool(macNetstat, "-rn", "-f", "inet")
+		if err != nil {
+			t.Error(err)
+			return gateway{}
+		}
+		var result gateway
+		for _, row := range strings.Split(table, "\n") {
+			f := strings.Fields(row)
+			if len(f) < 4 || f[0] != "default" || strings.Contains(f[2], "I") {
+				continue
+			}
+			if result.device != "" || !strings.Contains(f[2], "G") {
+				return gateway{}
+			}
+			result = gateway{f[3], f[1]}
+		}
+		return result
+	}
+	old := current()
+	addr, err := netip.ParseAddr(old.ip)
+	if err != nil || !addr.Is4() || !strings.HasPrefix(old.device, "en") {
+		t.Fatal("expected one physical IPv4 gateway")
+	}
+	if owners, err := macRouteTable(macRunTool); err != nil || len(owners) != 0 {
+		t.Fatal("unexpected routes on disposable runner")
+	}
+	check := func(dst, dev, gw string) {
+		t.Helper()
+		out, err := macRunTool(macRoute, "-n", "get", "-inet", dst)
+		f := networkFields(out)
+		if err != nil || f["interface"] != dev || (gw != "" && f["gateway"] != gw) {
+			t.Fatalf("expected %s route, gateway check=%t, error=%v", dev, gw != "", err)
+		}
+	}
+	check(old.ip, old.device, "")
+	device, err := tun.CreateTUN("utun", tunnelMTU)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer device.Close()
+	name, err := device.Name()
+	if err != nil || !macUTUN.MatchString(name) {
+		t.Fatal("invalid temporary tunnel")
+	}
+	if _, err := macRunTool(macIfconfig, name, "inet", macV4, peer, "netmask", "255.255.255.255", "up"); err != nil {
+		t.Fatal(err)
+	}
+	protect := []string{"0.0.0.0/1", "128.0.0.0/1"}
+	for _, dst := range protect {
+		out, err := macRunTool(macRoute, "-n", "add", "-inet", dst, old.ip)
+		if err != nil || !strings.HasSuffix(out, ": gateway "+old.ip) {
+			t.Fatalf("cannot protect %s: %v", dst, err)
+		}
+		defer func() {
+			// If restoration failed, leave the runner's control channel
+			// protected until the hosted VM is discarded.
+			if current() != old {
+				t.Error("physical default not restored, preserving runner route")
+				return
+			}
+			owners, err := macRouteTable(macRunTool)
+			if err != nil || owners[dst] != old.device {
+				t.Error("unexpected runner route owner")
+				return
+			}
+			if _, err := macRunTool(macRoute, "-n", "delete", "-inet", dst, old.ip); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	checkRunner := func() {
+		t.Helper()
+		owners, err := macRouteTable(macRunTool)
+		if err != nil || owners[protect[0]] != old.device || owners[protect[1]] != old.device {
+			t.Fatal("runner gateway routes missing")
+		}
+		check("1.1.1.1", old.device, old.ip)
+		check("192.0.2.7", old.device, old.ip)
+		check(old.ip, old.device, "")
+	}
+	checkRunner()
+	out, err := macRunTool(macRoute, "-n", "add", "-inet", "-host", probe, "-interface", name)
+	if err != nil || !strings.HasSuffix(out, ": gateway "+name) {
+		t.Fatalf("cannot route test address: %v", err)
+	}
+	defer macRunTool(macRoute, "-n", "delete", "-inet", "-host", probe, "-interface", name)
+	check(probe, name, "")
+	t.Log("runner routes protected, test destination isolated")
+	stop, err := macStartPrimary(name, old.device, old.ip)
+	defer func() {
+		if stop != nil {
+			if e := stop(); e != nil {
+				t.Error(e)
+			}
+		}
+		end := time.Now().Add(5 * time.Second)
+		for current() != old {
+			if time.Now().After(end) {
+				t.Error("gateway restoration timed out")
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Log("physical default restored")
+	}()
+	if err != nil || stop == nil {
+		t.Fatalf("temporary primary failed: %v, original gateway still active=%t", err, current() == old)
+	}
+	if current() != (gateway{name, peer}) {
+		t.Fatal("no unscoped gateway default through utun peer")
+	}
+	checkRunner()
+	check(probe, name, "")
+	t.Log("gateway default on utun, LAN and ordinary traffic stayed on runner NIC")
+	liveBoundPacket(t, device, probe)
+}
+
+func liveBoundPacket(t *testing.T, device tun.Device, probe string) {
+	t.Helper()
+	name, err := device.Name()
+	if err != nil {
+		t.Fatal(err)
+	}
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if err = unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_BOUND_IF, iface.Index); err != nil {
+		t.Fatal(err)
+	}
+	dst := netip.MustParseAddr(probe).As4()
+	const token = "zrelay-primary-check"
+	if err = unix.Sendto(fd, []byte(token), 0, &unix.SockaddrInet4{Port: 443, Addr: dst}); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 65539)
+		sizes := make([]int, 1)
+		for {
+			n, err := device.Read([][]byte{buf}, sizes, 4)
+			if err != nil {
+				result <- err
+				return
+			}
+			if n == 0 || sizes[0] < 28 {
+				continue
+			}
+			p := buf[4 : 4+sizes[0]]
+			if p[0] == 0x45 && p[9] == 17 && [4]byte(p[12:16]) == netip.MustParseAddr(macV4).As4() && [4]byte(p[16:20]) == dst && string(p[28:]) == token {
+				result <- nil
+				return
+			}
+		}
+	}()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Log("IP_BOUND_IF datagram observed on utun")
+	case <-time.After(2 * time.Second):
+		t.Fatal("bound packet missing from utun")
+	}
+}
