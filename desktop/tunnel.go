@@ -78,11 +78,11 @@ func (v networkRequest) resolve(links linkTable) (phone, relay, error) {
 	return phone{}, relay{}, fullUnavailable
 }
 
-func launchTunnel(ctx context.Context, p phone) (func() error, error) {
+func launchTunnel(ctx context.Context, p phone, events ...func(bool)) (func() error, error) {
 	if !p.full || !laptopApproved(ctx, p) {
 		return nil, registrationError{fullUnavailable}
 	}
-	return startNetworkHelper(ctx, p, runElevated)
+	return startNetworkHelper(ctx, p, runElevated, events...)
 }
 
 func startNetworkHelper(ctx context.Context, p phone, launch func(string, string, string) error, events ...func(bool)) (func() error, error) {
@@ -117,6 +117,7 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 		"모든 앱 · 임시 네트워크 경로와 Cloudflare DNS(1.1.1.1, 1.0.0.1)를 적용하려면 관리자 권한을 허용하세요."))
 	session, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
+	finished := make(chan struct{})
 	go func() {
 		// Windows returns as soon as UAC starts the worker. On other systems
 		// the launcher waits for completion. The control socket owns its lifetime.
@@ -125,6 +126,7 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 		}
 	}()
 	go func() {
+		defer close(finished)
 		defer listener.Close()
 		defer func() {
 			if session.Err() == nil {
@@ -181,7 +183,7 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 			}
 		}
 	}()
-	return func() error { cancel(); listener.Close(); return <-done }, nil
+	return func() error { cancel(); listener.Close(); <-finished; return <-done }, nil
 }
 
 func networkHelper(port, hash string) error {

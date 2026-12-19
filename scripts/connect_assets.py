@@ -1,6 +1,7 @@
 """Package native Connect downloads and verify APK, app bundle and split contents."""
 import argparse
 import json
+import plistlib
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -96,16 +97,72 @@ def drivers(work):
     return files
 
 
+MAC_ROOT = "zRelay.app/Contents/"
+MAC_GUI = MAC_ROOT + "MacOS/zRelay"
+MAC_HELPER = MAC_ROOT + "Resources/zRelay-Connect"
+MAC_FILES = (MAC_GUI, MAC_HELPER, MAC_ROOT + "Resources/Check.command",
+             MAC_ROOT + "Resources/zRelay.icns", MAC_ROOT + "Info.plist",
+             MAC_ROOT + "_CodeSignature/CodeResources")
+LINUX_FILES = ("zrelay", "zrelay.desktop", "zrelay.svg")
+GUI_EXECUTABLES = {MAC_GUI, MAC_HELPER, MAC_ROOT + "Resources/Check.command", "zrelay", "zRelay.exe"}
+
+
+def gui_names(target):
+    if target.startswith("macos-"):
+        return MAC_FILES
+    if target.startswith("linux-"):
+        return LINUX_FILES
+    return ("zRelay.exe",)
+
+
+def verify_gui(target, files, binary):
+    if target.startswith("macos-"):
+        require(files[MAC_HELPER] == binary, "Mac app and CLI must use the same engine")
+        require(files[MAC_ROOT + "Resources/Check.command"] == MAC_SCRIPTS["Check.command"],
+                "Mac diagnostics mismatch")
+        info = plistlib.loads(files[MAC_ROOT + "Info.plist"])
+        require(info["CFBundleExecutable"] == "zRelay" and info["LSUIElement"] is True and
+                info["CFBundleIdentifier"] == "ai.twolab.zrelay.connect", "invalid menu app")
+        require(files[MAC_ROOT + "Resources/zRelay.icns"].startswith(b"icns") and
+                files[MAC_ROOT + "_CodeSignature/CodeResources"], "incomplete Mac app")
+    elif target.startswith("linux-"):
+        for name in LINUX_FILES[1:]:
+            require(files[name] == (Path("ui/linux") / name).read_bytes(), "wrong GTK resource")
+    else:
+        pe = files["zRelay.exe"]
+        offset = int.from_bytes(pe[60:64], "little") + 24 + 68
+        require(pe[offset:offset+2] == b"\x02\0", "Windows interface must be a GUI executable")
+    check_header(target, files[gui_names(target)[0]])
+
+
+def read_desktop(work, target):
+    if target.startswith("macos-"):
+        with zipfile.ZipFile(work / (target + ".zip")) as z:
+            require(sorted(z.namelist()) == sorted(MAC_FILES), "unexpected Mac app bundle")
+            files = {name: z.read(name) for name in MAC_FILES}
+            binary = files[MAC_HELPER]
+    elif target.startswith("windows-"):
+        binary = (work / ("cli-" + target + ".exe")).read_bytes()
+        files = {"zRelay.exe": (work / ("ui-" + target + ".exe")).read_bytes()}
+    else:
+        binary = (work / ("cli-" + target)).read_bytes()
+        files = {"zrelay": (work / target).read_bytes()}
+        for name in LINUX_FILES[1:]:
+            files[name] = (Path("ui/linux") / name).read_bytes()
+    check_header(target, binary)
+    verify_gui(target, files, binary)
+    return binary, files
+
+
 def package(work, out):
     docs = [(p.name, p.read_bytes()) for p in (Path("LICENSE"), *GUIDES)]
     docs.append(("GO-LICENSE.txt", go_licenses(work)))
     extras = drivers(work)
     for target in TARGETS:
         name = executable(target)
-        binary = (work / (target + Path(name).suffix)).read_bytes()
-        check_header(target, binary)
+        binary, gui = read_desktop(work, target)
         path = out / f"zRelay-Connect-{target}.zip"
-        files = [(name, binary)] + docs + extras.get(target, [])
+        files = [(name, binary)] + list(gui.items()) + docs + extras.get(target, [])
         if target.startswith("macos-"):
             files.extend(MAC_SCRIPTS.items())
         with zipfile.ZipFile(path, "w") as archive:
@@ -113,7 +170,7 @@ def package(work, out):
             for filename, data in files:
                 item = zipfile.ZipInfo(filename)
                 item.create_system = 3
-                item.external_attr = (0o100755 if filename == name or filename in MAC_SCRIPTS else 0o100644) << 16
+                item.external_attr = (0o100755 if filename == name or filename in MAC_SCRIPTS or filename in GUI_EXECUTABLES else 0o100644) << 16
                 archive.writestr(item, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
         path.with_suffix(".zip.sha256").write_bytes(checksum(path))
         print("Packaged", path.name, path.stat().st_size, "bytes")
@@ -155,7 +212,7 @@ def verify_contents(app, prefix="", out=None):
         require(app.read(key + ".sha256") == expected, "checksum mismatch for " + key)
         name = executable(target)
         with zipfile.ZipFile(BytesIO(data)) as archive:
-            expected_files = [name, "LICENSE", *(p.name for p in GUIDES), "GO-LICENSE.txt"]
+            expected_files = [name, *gui_names(target), "LICENSE", *(p.name for p in GUIDES), "GO-LICENSE.txt"]
             if target.startswith("windows-"):
                 expected_files.extend(("wintun.dll", "WINTUN-LICENSE.txt"))
             if target.startswith("macos-"):
@@ -164,7 +221,12 @@ def verify_contents(app, prefix="", out=None):
                     and sum(i.file_size for i in archive.infolist()) <= 64 * 1024 * 1024
                     and archive.testzip() is None and archive.getinfo(name).external_attr >> 16 == 0o100755,
                     "invalid contents or permissions in " + key)
-            check_header(target, archive.read(name))
+            binary = archive.read(name)
+            check_header(target, binary)
+            verify_gui(target, {f: archive.read(f) for f in gui_names(target)}, binary)
+            for filename in gui_names(target):
+                mode = 0o100755 if filename in GUI_EXECUTABLES else 0o100644
+                require(archive.getinfo(filename).external_attr >> 16 == mode, "bad GUI permissions")
             if target.startswith("windows-"):
                 check_driver(target, archive.read("wintun.dll"), archive.read("WINTUN-LICENSE.txt"))
             if target.startswith("macos-"):

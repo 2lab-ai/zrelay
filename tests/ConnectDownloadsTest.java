@@ -107,6 +107,8 @@ public final class ConnectDownloadsTest {
         assert html.contains(ko ? "프록시 자동 검색" : "Auto proxy discovery");
         assert html.contains(ko ? "모든 앱" : "All apps");
         assert html.contains(ko ? "관리자 권한" : "administrator access");
+        assert html.contains("zRelay.app") && html.contains("zRelay.exe") && html.contains("<code>zrelay</code>");
+        assert html.contains(ko ? "상단 메뉴 막대" : "menu bar");
         assert html.contains("Wintun") && html.contains("systemd-resolved");
         assert html.contains("navigator.userAgent") && html.contains("files.prepend(match)");
         assert HASH.equals(catalog.archive("macos", "arm64").sha256);

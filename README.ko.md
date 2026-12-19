@@ -20,13 +20,15 @@
 3. **노트북을 승인하세요.** 두 화면의 노트북 IP가 같으면 폰에서 **승인**을 누르세요. IP는 다른 기기에 재할당될 수 있으니 신뢰하는 기기만 승인하세요.
 4. **Connect를 받으세요.** 안내 페이지에서 [ZIP을 받아](docs/PROXY-SETUP.ko.md) 폰의 **Connect 다운로드 검증** 화면에서 SHA-256을 대조하세요. 계속 쓸 로컬 폴더에 압축을 푸세요. Mac에서는 `~/Applications`를 권장합니다.
 
+**데스크톱 앱**을 사용하려면 Mac에서 `zRelay.app`, Windows에서 `zRelay.exe`, Linux에서 `zrelay`를 실행하고 **연결**을 누르세요. Mac에서는 상단 메뉴 막대의 **zRelay**를 클릭합니다. 필요하면 연결 전에 **Tailscale 호환 모드**를 켜세요. [Homebrew 설치](docs/CONNECT.md#desktop-apps-ko)는 `brew install 2lab-ai/tap/zrelay`, 실행은 `zrelay`입니다.
+
 **[Mac에서 자동 설정하기](docs/CONNECT.md#mac-wi-fi-ko)** — `zRelay.command`를 열고 **자동 설정**을 선택하세요. 처음 한 번 폰의 12자리 연결 코드를 입력하세요. 폰에서 **이 Mac 기억**을 누르고 Mac의 IP와 기기 코드가 두 화면에서 모두 일치할 때만 **기억하고 승인**을 누르세요.
 
 다음부터 **모든 앱**을 켠 폰의 Wi-Fi에 접속하면 Connect가 등록한 폰의 서명을 확인하고 폰이 Mac을 확인합니다. macOS 관리자 권한 창에서 Touch ID가 표시되면 지문으로, 그 외에는 관리자 암호로 승인하세요. 웹페이지에는 관리자 암호를 입력하지 마세요.
 
 **모든 운영체제에서 수동으로 연결하기** — Mac에서 **이번만**을 선택하거나 운영체제별 [실행 파일을 옵션 없이 실행](docs/CONNECT.md#수동-연결)하세요. 처음 한 번 페어링하고 공유를 시작할 때마다 폰에서 노트북 IP를 승인하세요. 연결할 때마다 관리자 권한을 허용하고 Connect를 켜 두세요.
 
-새 웹사이트를 열거나 평소 쓰던 SSH로 연결해 보세요. 자동 설정을 쓴다면 `zRelay.command`를 다시 열어 재연결하거나 자동 설정을 해제할 수 있습니다. 수동 연결에서는 `r`과 Enter로 재시도하고 `q`와 Enter로 종료하세요. 공유를 마치려면 폰에서 **공유 종료**를 누르세요.
+새 웹사이트를 열거나 평소 쓰던 SSH로 연결해 보세요. 자동 설정을 쓴다면 `zRelay.command`를 다시 열어 재연결하거나 자동 설정을 해제할 수 있습니다. 터미널에서는 `r`과 Enter로 재시도하고 `q`와 Enter로 종료하세요. 공유를 마치려면 폰에서 **공유 종료**를 누르세요.
 
 [운영체제별 준비물](docs/CONNECT.md#모든-앱) · [ping과 Tailscale 확인](docs/CONNECT.md#ping과-tailscale) · [브라우저 시연 영상](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-ko.mp4) · [로그인 시 브라우저 자동 실행](docs/CONNECT.md#로그인할-때-자동-실행하기)
 

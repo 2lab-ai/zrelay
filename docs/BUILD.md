@@ -18,6 +18,8 @@ The app runs on Android 11 and up (min SDK 30), targets SDK 36 and compiles with
 
 The build downloads the pinned Go modules, checks their hashes against `desktop/go.sum` and verifies the module cache. It obtains [Wintun 0.14.1](https://www.wintun.net/) and checks the archive, both Windows DLLs and the license by SHA-256. To build without a network connection, populate the Go module cache first with `(cd desktop && go mod download)`, set `GOPROXY=off` and point `WINTUN_ZIP` to the unmodified official ZIP.
 
+The desktop build consumes the native UI outputs of `.github/workflows/desktop-ui.yml` for this exact checkout. Place the contents of the three `desktop-ui-*` artifacts in `out/ui/`, or point `ZRELAY_UI_DIR` to that directory. To build those inputs locally, run `bash ui/macos/bundle.sh out/ui` on macOS with Xcode and the pinned Go compiler. Run `bash ui/linux/build.sh out/ui` on both x64 and ARM64 Linux hosts with GTK 3.24 development files, a C compiler and desktop-file-utils. Collect `macos-arm64.zip`, `macos-amd64.zip`, `linux-arm64` and `linux-amd64` together. The Windows GUI is cross-compiled with the engine. macOS uses local ad-hoc signing without notarization.
+
 The desktop script checks Java-to-Go discovery, runs the Go tests and vets each target. It writes six ZIPs and their SHA-256 files to `out/`. Each ZIP contains a native executable, the project, Go and dependency licenses, and the English and Korean setup guides.
 
 | OS | Filename suffixes | Executable |
@@ -50,7 +52,7 @@ The kernel path is enabled by default for eligible transfers. Compare both modes
 
 ## Automation
 
-GitHub Actions builds on pushes, pull requests and manual runs. Download the unsigned APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request such as a version tag. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. Only an explicit push of a version tag can sign an APK and create a GitHub release. The release job compares the six ZIPs and checksums inside the signed APK with the desktop artifacts, then checks the published digests.
+GitHub Actions builds on pushes, pull requests and manual runs. Download the unsigned APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request such as a version tag. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. For a private release the signing job can also consume verified artifacts from the exact merged commit after the tag is pinned. The release job compares the six ZIPs and checksums inside the signed APK with the desktop artifacts, then checks the published digests.
 
 ## Signing
 

@@ -8,7 +8,10 @@ permissions:
   contents: read
 
 jobs:
+  desktop-ui:
+    uses: ./.github/workflows/desktop-ui.yml
   check:
+    needs: desktop-ui
     if: github.repository == '2lab-ai/zrelay' && github.event.repository.private == true && github.event.deleted == false
     runs-on: ubuntu-24.04
     timeout-minutes: 28
@@ -93,6 +96,11 @@ jobs:
           java -jar bundletool.jar version
           echo "AAPT2=$tools/aapt2" >> "$GITHUB_ENV"
           echo "BUNDLETOOL_JAR=$tools/bundletool.jar" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: desktop-ui-*
+          merge-multiple: true
+          path: out/ui
       - name: Build and validate unsigned Android App Bundle
         env:
           MODE: ${{ steps.profile.outputs.mode }}

@@ -4,8 +4,15 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 base="$PWD"
 mkdir -p out
+ui="${ZRELAY_UI_DIR:-$base/out/ui}"
+for arch in amd64 arm64; do
+  for name in "macos-$arch.zip" "linux-$arch"; do
+    [[ -s "$ui/$name" ]] || { echo "Missing native UI $ui/$name. See docs/BUILD.md." >&2; exit 1; }
+  done
+done
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
+cp "$ui"/{macos-amd64.zip,macos-arm64.zip,linux-amd64,linux-arm64} "$work/"
 # Keep the selected local compiler and use only this checkout’s module graph.
 export GOTOOLCHAIN=local GOWORK=off
 if ! go version | grep -q '^go version go'; then
@@ -48,7 +55,12 @@ for target in {darwin,windows,linux}-{amd64,arm64}; do
   if [[ "$platform" == windows ]]; then alias+=.exe; fi
   export GOOS="$platform" GOARCH="$arch" CGO_ENABLED=0
   go vet ./...
-  go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$work/$alias" .
+  if [[ "$platform" == windows ]]; then
+    go build -buildvcs=false -trimpath -ldflags='-s -w -H=windowsgui' -o "$work/ui-$alias" ./cmd/zrelay-ui
+  fi
+  if [[ "$platform" != darwin ]]; then
+    go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$work/cli-$alias" .
+  fi
 done
 cd "$base"
 python3 -B scripts/connect_assets.py package "$work"
