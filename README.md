@@ -1,34 +1,63 @@
 <p align="center"><img src="docs/icon.svg" width="68" alt=""></p>
 <h1 align="center">zRelay</h1>
-<p align="center"><strong>Use your Android phone’s internet from your laptop apps.</strong></p>
+<p align="center"><strong>Use your Android phone’s internet on macOS, Windows or Linux.</strong></p>
 <p align="center">
   English · <a href="README.ko.md">한국어</a> &nbsp; / &nbsp;
-  <a href="https://github.com/2lab-ai/zrelay/releases">Downloads</a> ·
+  <a href="https://github.com/2lab-ai/zrelay/releases/latest">Downloads</a> ·
   <a href="docs/CONNECT.md">Setup</a> · <a href="MANIFESTO.md">Manifesto</a> · <a href="LICENSE">MIT</a>
 </p>
 
-When office Wi-Fi drops, your laptop may still need SSH, a browser and a video call. **All apps** lets zRelay Connect send public TCP, UDP and ping traffic through your Android phone. You can keep using your usual apps without setting a proxy or mapping individual ports.
+zRelay creates a private Wi-Fi network on an Android 11+ phone. Turn on **All apps** and run zRelay Connect on your laptop to use SSH, video calls, web browsing and ping without configuring a proxy per app. The phone needs no root access or custom certificate.
+
+For web access alone, you can skip the desktop app and [use a PAC URL](docs/PROXY-SETUP.md#use-a-pac-url).
+
+## Install
+
+**Phone** · Install `zRelay.apk` from the [latest private release](https://github.com/2lab-ai/zrelay/releases/latest). The APK includes desktop downloads for all three operating systems.
+
+**Laptop with Homebrew** · Before switching Wi-Fi, sign in with `gh auth login` if needed. Use a GitHub account with access to this private repository. The [Homebrew formula](https://github.com/2lab-ai/homebrew-tap/blob/master/Formula/zrelay.rb) selects the matching ZIP and checks its SHA-256.
+
+```sh
+brew install 2lab-ai/tap/zrelay
+zrelay
+```
+
+Run `zrelay` to reopen the app. The command-line client is `zrelay-connect`. On Windows, run Homebrew in WSL 2 with Windows executable interoperability enabled, or use the Windows ZIP directly.
+
+**Install from ZIP** · If you already have the ZIP from GitHub Releases, skip to step 3. Otherwise [download it from the phone](docs/PROXY-SETUP.md#download-connect-from-the-phone) over local Wi-Fi.
+
+1. For an offline download, [start sharing and join Wi-Fi](#get-connected) first. Enter the full address under **Open on your laptop** in the laptop browser, including `http://` and the port.
+2. Match **Laptop IP** on the page with the phone’s request. Tap **Allow** on the phone and download the ZIP for your OS and CPU.
+3. Compare its SHA-256 with **Verify Connect download** on the phone or the matching GitHub release. Extract the entire folder.
+
+| Platform | Open from ZIP | Where to find the app |
+|---|---|---|
+| macOS 12+ | `zRelay.app` | Click **zRelay** in the top menu bar for status, connection controls and Tailscale diagnostics. |
+| Windows 10 version 2004+ | `zRelay.exe` | Minimize to the notification area. Click the icon to reopen. Keep `wintun.dll` beside the executables. |
+| Linux | `zrelay` | Open the GTK 3.24+ window in a desktop session. See [Linux network requirements](docs/CONNECT.md#manual-connection). |
+
+Choose `arm64` for Apple silicon and other ARM64 devices, `amd64` for Intel or AMD x64. The Mac app is ad-hoc signed without Apple notarization. The Windows app has no publisher signature.
 
 ## Get connected
 
-Install [zRelay.apk](https://github.com/2lab-ai/zrelay/releases) on an Android 11+ phone with internet access. The laptop can download Connect from the phone over local Wi-Fi, even when offline. No account, Android root or custom certificate is required.
+1. **Start sharing.** Turn on Wi-Fi and mobile data on the phone and turn off its system hotspot. In zRelay, enable **All apps** before tapping **Start Wi-Fi**. Review the sharing notice and grant the requested Wi-Fi permissions.
+2. **Join the phone’s Wi-Fi.** Tap **Show** for the password. Stay connected if the laptop reports “No internet.” Restore any proxy or PAC settings you changed for zRelay.
+3. **Open zRelay on the laptop.** You can skip the browser if the app is installed. On Mac, enable [Tailscale compatibility](#tailscale-on-mac) first if needed. Select **Connect** and enter the phone’s 12-character pairing code on first use.
+4. **Approve the laptop.** If approval is pending, compare the laptop’s Wi-Fi IPv4 address with the request under **Devices** on the phone. Tap **Allow** only for a match. The **Phone** field in the desktop app shows the phone’s address. Approve the temporary route and DNS changes in the laptop’s system prompt.
 
-1. **Start on the phone.** Turn on Wi-Fi and mobile data and turn off the system hotspot. On the zRelay home screen, enable **All apps** before tapping **Start Wi-Fi**. Review the sharing notice and grant Wi-Fi access.
-2. **Join from the laptop.** Restore any proxy or PAC settings you changed for zRelay. Tap **Show** on the phone for the password. Stay connected if the laptop reports “No internet.” Open the full local `http://` address on the phone, including the port.
-3. **Approve the laptop.** Match the laptop IP on both screens and tap **Allow** on the phone. Approve only trusted devices. An IP address can be reassigned.
-4. **Get Connect.** [Download the ZIP](docs/PROXY-SETUP.md) on the setup page and verify its SHA-256 against the phone’s **Verify Connect download** screen. Extract it to a permanent local folder such as `~/Applications` on a Mac.
+Keep the app running. Select **Disconnect** to restore network settings, then tap **Stop sharing** on the phone.
 
-**Desktop app.** Open `zRelay.app` on macOS, `zRelay.exe` on Windows or `zrelay` on Linux. Select **Connect**. On a Mac, click **zRelay** in the menu bar. Enable **Tailscale compatibility** before connecting if you need it. You can also [install with Homebrew](docs/CONNECT.md#desktop-apps) using `brew install 2lab-ai/tap/zrelay` and launch with `zrelay`.
+**Automatic connection on Mac** · To start Connect when you join the phone’s Wi-Fi, disconnect the menu bar app and open [`zRelay.command` from the Mac ZIP](docs/CONNECT.md#mac-wi-fi). Choose **Set up automatically**. Select **Remember this Mac** on the phone and verify both the Mac code and IP before confirming. macOS asks for administrator approval each time.
 
-**[Automatic setup on Mac](docs/CONNECT.md#mac-wi-fi).** Open `zRelay.command`, choose **Set up automatically** and enter the phone’s 12-character pairing code on first use. Tap **Remember this Mac** on the phone. Compare both the IP and the separate Mac device code on the two screens. Tap **Remember and allow** only if both match.
+## Tailscale on Mac
 
-When you rejoin the phone’s Wi-Fi with **All apps** on, Connect checks the paired phone’s signature and the phone verifies the Mac. Approve the macOS administrator prompt with Touch ID if offered or an administrator password. Never enter that password on a web page.
+If websites load but Homebrew Tailscale cannot reach its control server, keep **All apps** on and use the paired phone as the Wi-Fi gateway.
 
-**Manual connection on any laptop.** Choose **Just once** on Mac or [run the executable without flags](docs/CONNECT.md#manual-connection) on any platform. Pair once, approve the laptop IP for each sharing session and allow administrator access for each connection. Keep Connect running.
+1. If already connected, select **Disconnect** in the menu bar. If using terminal Connect, press `q` then Enter. If automatic setup is active, open `zRelay.command` and choose **Disable**.
+2. In the **zRelay** menu, select **Tailscale compatibility**, then **Connect**. This makes the tunnel the temporary IPv4 default.
+3. Once **Connected · All apps** appears, select **Check Tailscale…**. `SystemDial connected=true` confirms TCP access to the control server. The check leaves your Tailscale account and daemon unchanged.
 
-Try a website or your usual SSH client. For automatic setup, reopen `zRelay.command` to reconnect or turn it off. For a terminal connection, type `r` then Enter to retry or `q` then Enter to exit. To end sharing, tap **Stop sharing** on the phone.
-
-[Platform requirements](docs/CONNECT.md#all-apps) · [Check ping and Tailscale](docs/CONNECT.md#ping-and-tailscale) · [Browser demo](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-en.mp4) · [Browser startup at login](docs/CONNECT.md#start-at-login)
+Check sign-in with `tailscale status` and [test a peer separately](docs/CONNECT.md#ping-and-tailscale).
 
 ## Choose what to share
 
@@ -38,7 +67,11 @@ Try a website or your usual SSH client. For automatic setup, reopen `zRelay.comm
 | [Web](docs/PROXY-SETUP.md#use-a-pac-url) · default | HTTPS on port 443. Plain HTTP on port 80 is optional. Use PAC, manual settings or [a separate browser window](docs/CONNECT.md#optional-browser-setup). |
 | [Individual ports](docs/CONNECT.md#port-forwarding) | Map a local port to one public TCP or UDP service or request a single phone-side ping. No system routing changes. |
 
-All apps uses a virtual network interface and adds no VPN encryption. Use HTTPS, SSH or other encrypted protocols. Ping requires a real Echo reply. Raw IP and traceroute are unsupported. [How the network path works](docs/HOW-IT-WORKS.md)
+All apps uses a virtual network interface. Applications with their own routes or DNS settings can take a different path. zRelay adds no VPN encryption. Use HTTPS, SSH or other encrypted protocols.
+
+To test public ICMP Echo, run `ping -c 3 1.1.1.1` on Mac or Linux, or `ping -n 3 1.1.1.1` on Windows. The phone must receive an Echo reply. Raw IP and traceroute are unsupported. [How the network path works](docs/HOW-IT-WORKS.md)
+
+[Browser demo](docs/zRelay-demo-en.mp4) · [Browser startup at login](docs/CONNECT.md#start-at-login) · [Terminal controls](docs/CONNECT.md#manual-connection)
 
 Allow or block laptops individually and check traffic by IP. Time and data limits apply to the session. Your phone and Wi-Fi hardware determine how many devices can join. Check your carrier account for billing and sharing allowances.
 
@@ -46,6 +79,7 @@ Allow or block laptops individually and check traffic by IP. Time and data limit
 
 | Symptom | First check |
 |---|---|
+| Homebrew cannot download the app | Check repository access with GitHub CLI and see the [keychain instructions](docs/CONNECT.md#desktop-apps). |
 | Approved, but a site fails | Open the local page. Compare [Requests, TCP and Reply](docs/CONNECT.md#web-traffic) before and after loading the site. |
 | Wi-Fi disappears when the phone locks | Check **Settings → Screen lock → Connection history** and [test the local link separately](docs/CONNECT.md#test-with-the-screen-locked). |
 | The password changes | Turn off **Use temporary Android hotspot** under **Private Wi-Fi**. |
@@ -53,7 +87,7 @@ Allow or block laptops individually and check traffic by IP. Time and data limit
 
 ## Development
 
-The Android app uses Java, C and ARM64 assembly. The desktop helper uses Go. On a [configured Linux host](docs/BUILD.md), run `bash scripts/play-host.sh` to test the relay without signing or installing the app.
+The Android app uses Java, C and ARM64 assembly. The desktop apps share a Go networking engine. The interfaces use Swift and AppKit on macOS, Go and Win32 on Windows, and C and GTK on Linux. On a [configured Linux host](docs/BUILD.md), run `bash scripts/play-host.sh` to test the relay without signing or installing the app.
 
 [Build the APK](docs/BUILD.md) · [Build an Android App Bundle](docs/PLAY-BUILD.md) · [Benchmarks](docs/PERFORMANCE.md) · [Related projects](docs/ALTERNATIVES.md) · [Report a bug](https://github.com/2lab-ai/zrelay/issues/new)
 
