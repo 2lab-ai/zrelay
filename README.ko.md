@@ -1,36 +1,63 @@
 <p align="center"><img src="docs/icon.svg" width="68" alt=""></p>
 <h1 align="center">zRelay</h1>
-<p align="center"><strong>안드로이드 폰의 인터넷을 노트북 앱에서 쓰세요.</strong></p>
+<p align="center"><strong>안드로이드 휴대폰의 인터넷을 Mac, Windows, Linux에서 쓰세요.</strong></p>
 <p align="center">
   <a href="README.md">English</a> · 한국어 &nbsp; / &nbsp;
-  <a href="https://github.com/2lab-ai/zrelay/releases">다운로드</a> ·
+  <a href="https://github.com/2lab-ai/zrelay/releases/latest">다운로드</a> ·
   <a href="docs/CONNECT.md#한국어">연결 가이드</a> · <a href="MANIFESTO.ko.md">선언문</a> · <a href="LICENSE">MIT</a>
 </p>
 
-사무실 인터넷이 끊겨도 노트북에서 SSH와 브라우저, 화상 회의를 계속 써야 할 때가 있습니다. **모든 앱**을 켜면 zRelay Connect가 공인 주소로 향하는 TCP·UDP와 ping을 휴대폰으로 보냅니다. 앱마다 프록시를 설정하거나 포트를 하나씩 지정할 필요가 없습니다.
+zRelay는 Android 11 이상 휴대폰에 전용 Wi-Fi를 엽니다. 휴대폰에서 **모든 앱**을 켜고 노트북에서 zRelay Connect를 실행하면 앱마다 프록시를 설정하지 않아도 SSH, 화상 회의, 웹 브라우징, ping을 쓸 수 있습니다. 휴대폰 루팅이나 별도 인증서 설치는 필요 없습니다.
+
+웹만 사용한다면 데스크톱 앱을 설치하지 않고 [PAC 주소로 연결](docs/PROXY-SETUP.ko.md#pac-주소로-연결하기)할 수 있습니다.
+
+## 설치하기
+
+**휴대폰** · [최신 비공개 릴리스](https://github.com/2lab-ai/zrelay/releases/latest)에서 `zRelay.apk`를 받아 설치하세요. 세 운영체제용 데스크톱 앱이 APK에 들어 있습니다. 한국어로 바꾸려면 **Settings → Language → 한국어 → Save**를 선택하세요.
+
+**Homebrew가 있는 노트북** · 이 비공개 저장소에 접근할 수 있는 GitHub 계정이 필요합니다. GitHub CLI에 로그인하지 않았다면 Wi-Fi를 바꾸기 전에 `gh auth login`을 실행하세요. [Homebrew](https://github.com/2lab-ai/homebrew-tap/blob/master/Formula/zrelay.rb)가 알맞은 ZIP을 받아 SHA-256을 확인합니다.
+
+```sh
+brew install 2lab-ai/tap/zrelay
+zrelay
+```
+
+앱을 다시 열 때는 `zrelay`만 실행하세요. 명령줄 도구는 `zrelay-connect`입니다. Windows에서는 WSL 2의 실행 파일 연동을 켜고 WSL 터미널에서 설치하세요. WSL 없이 쓰려면 Windows용 ZIP을 받으세요.
+
+**ZIP으로 설치** · GitHub 릴리스에서 ZIP을 받았다면 3단계로 이동하세요. 전용 Wi-Fi로 [휴대폰에서 직접 받으려면](docs/PROXY-SETUP.ko.md#휴대폰에서-connect-받기) 1단계부터 시작하세요.
+
+1. 먼저 [공유를 시작하고 Wi-Fi에 연결](#연결하기)하세요. 휴대폰의 **노트북 접속 주소**를 `http://`와 포트 번호까지 노트북 브라우저에 입력하세요.
+2. 안내 페이지의 **이 노트북 IP**와 휴대폰의 승인 요청 IP가 일치하면 휴대폰에서 **승인**을 누르세요. 운영체제와 CPU에 맞는 ZIP을 받으세요.
+3. 휴대폰의 **Connect 다운로드 검증**이나 해당 GitHub 릴리스에서 SHA-256을 대조한 뒤 압축을 통째로 푸세요.
+
+| 운영체제 | ZIP에서 열 파일 | 앱 사용 방법 |
+|---|---|---|
+| macOS 12 이상 | `zRelay.app` | 상단 메뉴 막대의 **zRelay**에서 상태 확인, 연결·해제, Tailscale 검사를 할 수 있습니다. |
+| Windows 10 버전 2004 이상 | `zRelay.exe` | 최소화하면 알림 영역에 표시됩니다. 아이콘을 클릭해 다시 여세요. `wintun.dll`은 실행 파일과 같은 폴더에 두세요. |
+| Linux | `zrelay` | GTK 3.24 이상이 있는 데스크톱에서 실행하세요. [Linux 네트워크 요구 사항](docs/CONNECT.md#수동-연결)을 확인하세요. |
+
+Apple Silicon과 다른 ARM64 기기는 `arm64`, Intel·AMD x64 기기는 `amd64`를 선택하세요. Mac 앱은 임시 서명된 상태로 Apple 공증을 받지 않았습니다. Windows 앱에는 게시자 서명이 없습니다.
 
 ## 연결하기
 
-인터넷에 연결된 Android 11 이상 휴대폰에 [zRelay.apk](https://github.com/2lab-ai/zrelay/releases)를 설치하세요. 노트북이 오프라인이어도 전용 Wi-Fi로 휴대폰에서 Connect를 받을 수 있습니다. 계정 가입, 안드로이드 루팅, 인증서 설치는 필요 없습니다.
+1. **휴대폰에서 공유를 시작하세요.** Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. zRelay에서 **모든 앱**을 켠 뒤 **Wi-Fi 열기**를 누르세요. 공유 안내를 읽고 Wi-Fi 권한을 허용하세요.
+2. **노트북을 휴대폰의 Wi-Fi에 연결하세요.** 휴대폰에서 **보기**를 눌러 암호를 확인하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요. zRelay용으로 바꾼 프록시나 PAC 설정은 원래대로 돌리세요.
+3. **노트북에서 zRelay를 여세요.** 이미 앱을 설치했다면 브라우저를 열 필요가 없습니다. Mac에서 [Tailscale 호환 모드](#mac에서-tailscale-사용하기)가 필요하면 먼저 켜세요. **연결**을 누르고 처음 한 번 휴대폰에 표시된 12자리 연결 코드를 입력하세요.
+4. **노트북을 승인하세요.** 승인 대기 중이면 노트북의 Wi-Fi IPv4 주소와 휴대폰 **기기 승인**에 뜬 IP가 일치할 때만 **승인**을 누르세요. 데스크톱 앱의 **휴대전화** 옆에는 휴대폰 IP가 표시됩니다. 노트북의 시스템 권한 창에서 임시 네트워크 경로와 DNS 변경을 허용하세요.
 
-한국어로 보려면 **Settings → Language → 한국어 → Save**를 선택하세요.
+사용 중에는 앱을 켜 두세요. 마칠 때는 노트북에서 **연결 해제**를 눌러 네트워크 설정을 복원한 뒤 휴대폰에서 **공유 종료**를 누르세요.
 
-1. **휴대폰에서 공유를 시작하세요.** Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. zRelay 첫 화면에서 **모든 앱**을 켠 뒤 **Wi-Fi 열기**를 누르세요. 공유 안내를 읽고 Wi-Fi 권한을 허용하세요.
-2. **노트북을 연결하세요.** zRelay용으로 바꾼 프록시나 PAC 설정을 먼저 원래대로 돌리세요. 휴대폰에서 **보기**를 눌러 암호를 확인하고 표시된 Wi-Fi에 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하고 폰에 표시된 `http://` 주소를 포트 번호까지 브라우저에 입력하세요.
-3. **노트북을 승인하세요.** 두 화면의 노트북 IP가 같으면 폰에서 **승인**을 누르세요. IP는 다른 기기에 재할당될 수 있으니 신뢰하는 기기만 승인하세요.
-4. **Connect를 받으세요.** 안내 페이지에서 [ZIP을 받아](docs/PROXY-SETUP.ko.md) 폰의 **Connect 다운로드 검증** 화면에서 SHA-256을 대조하세요. 계속 쓸 로컬 폴더에 압축을 푸세요. Mac에서는 `~/Applications`를 권장합니다.
+**Mac 자동 연결** · 휴대폰 Wi-Fi에 접속할 때 Connect를 자동으로 실행하려면 메뉴 막대 앱의 연결을 해제하고 [Mac용 ZIP의 `zRelay.command`](docs/CONNECT.md#mac-wi-fi-ko)를 여세요. **자동 설정**을 선택하고 휴대폰에서 **이 Mac 기억**을 누르세요. Mac 기기 코드와 IP가 두 화면에서 모두 일치할 때만 등록하세요. macOS 관리자 승인은 연결할 때마다 필요합니다.
 
-**데스크톱 앱**을 사용하려면 Mac에서 `zRelay.app`, Windows에서 `zRelay.exe`, Linux에서 `zrelay`를 실행하고 **연결**을 누르세요. Mac에서는 상단 메뉴 막대의 **zRelay**를 클릭합니다. 필요하면 연결 전에 **Tailscale 호환 모드**를 켜세요. [Homebrew 설치](docs/CONNECT.md#desktop-apps-ko)는 `brew install 2lab-ai/tap/zrelay`, 실행은 `zrelay`입니다.
+## Mac에서 Tailscale 사용하기
 
-**[Mac에서 자동 설정하기](docs/CONNECT.md#mac-wi-fi-ko)** — `zRelay.command`를 열고 **자동 설정**을 선택하세요. 처음 한 번 폰의 12자리 연결 코드를 입력하세요. 폰에서 **이 Mac 기억**을 누르고 Mac의 IP와 기기 코드가 두 화면에서 모두 일치할 때만 **기억하고 승인**을 누르세요.
+웹은 열리는데 Homebrew로 설치한 Tailscale이 제어 서버에 연결하지 못할 때 사용하세요. 휴대폰에서 **모든 앱**을 켜고, 등록한 휴대폰이 현재 Wi-Fi의 게이트웨이인지 확인하세요.
 
-다음부터 **모든 앱**을 켠 폰의 Wi-Fi에 접속하면 Connect가 등록한 폰의 서명을 확인하고 폰이 Mac을 확인합니다. macOS 관리자 권한 창에서 Touch ID가 표시되면 지문으로, 그 외에는 관리자 암호로 승인하세요. 웹페이지에는 관리자 암호를 입력하지 마세요.
+1. 이미 연결 중이라면 메뉴 막대에서 **연결 해제**를 누르세요. 터미널에서 Connect를 실행했다면 `q`와 Enter로 종료하세요. 자동 설정을 사용 중이면 `zRelay.command`를 열고 **자동 해제**를 선택하세요.
+2. 상단 메뉴 막대의 **zRelay → Tailscale 호환 모드**를 켜고 **연결**을 누르세요. 연결 중에는 터널이 IPv4 기본 경로가 됩니다.
+3. **연결됨 · 모든 앱**이 뜨면 **Tailscale 검사…**를 누르세요. `SystemDial connected=true`는 제어 서버까지 TCP 연결에 성공했다는 뜻입니다. 이 검사는 Tailscale 계정을 전환하거나 데몬을 재시작하지 않습니다.
 
-**모든 운영체제에서 수동으로 연결하기** — Mac에서 **이번만**을 선택하거나 운영체제별 [실행 파일을 옵션 없이 실행](docs/CONNECT.md#수동-연결)하세요. 처음 한 번 페어링하고 공유를 시작할 때마다 폰에서 노트북 IP를 승인하세요. 연결할 때마다 관리자 권한을 허용하고 Connect를 켜 두세요.
-
-새 웹사이트를 열거나 평소 쓰던 SSH로 연결해 보세요. 자동 설정을 쓴다면 `zRelay.command`를 다시 열어 재연결하거나 자동 설정을 해제할 수 있습니다. 터미널에서는 `r`과 Enter로 재시도하고 `q`와 Enter로 종료하세요. 공유를 마치려면 폰에서 **공유 종료**를 누르세요.
-
-[운영체제별 준비물](docs/CONNECT.md#모든-앱) · [ping과 Tailscale 확인](docs/CONNECT.md#ping과-tailscale) · [브라우저 시연 영상](https://github.com/2lab-ai/zrelay/raw/refs/heads/main/docs/zRelay-demo-ko.mp4) · [로그인 시 브라우저 자동 실행](docs/CONNECT.md#로그인할-때-자동-실행하기)
+로그인 상태는 `tailscale status`로, 다른 기기와의 통신은 [피어 연결 검사](docs/CONNECT.md#ping과-tailscale)로 따로 확인하세요.
 
 ## 공유 범위 선택하기
 
@@ -40,7 +67,11 @@
 | [웹](docs/PROXY-SETUP.ko.md#pac-주소로-연결하기) · 기본값 | HTTPS 443번을 사용하고 일반 HTTP 80번은 선택 사항입니다. PAC, 수동 설정, [전용 브라우저 창](docs/CONNECT.md#전용-브라우저-자동-설정) 중 하나를 쓰세요. |
 | [개별 포트](docs/CONNECT.md#포트-전달) | 시스템 경로를 유지하면서 로컬 포트 하나를 공인 TCP·UDP 서비스에 연결하거나 휴대폰에서 ping을 한 번 보냅니다. |
 
-모든 앱 모드는 가상 네트워크 인터페이스를 사용하며 VPN 암호화를 추가하지 않습니다. HTTPS, SSH 등 암호화된 통신을 사용하세요. ping은 실제 Echo 응답이 있어야 성공합니다. 원시 IP 패킷 전달과 traceroute는 지원하지 않습니다. [연결 원리와 사용량 집계](docs/HOW-IT-WORKS.ko.md)
+모든 앱 모드는 가상 네트워크 인터페이스를 사용합니다. 자체 경로나 DNS 설정을 쓰는 앱은 다른 경로로 통신할 수 있습니다. zRelay는 VPN 암호화를 추가하지 않습니다. HTTPS, SSH 등 암호화된 통신을 사용하세요.
+
+공인 주소로 ping을 시험하려면 Mac·Linux에서는 `ping -c 3 1.1.1.1`, Windows에서는 `ping -n 3 1.1.1.1`을 실행하세요. 휴대폰이 실제 Echo 응답을 받아야 성공합니다. 원시 IP 패킷 전달과 traceroute는 지원하지 않습니다. [연결 원리와 사용량 집계](docs/HOW-IT-WORKS.ko.md)
+
+[브라우저 시연 영상](docs/zRelay-demo-ko.mp4) · [로그인 시 브라우저 자동 실행](docs/CONNECT.md#로그인할-때-자동-실행하기) · [터미널 사용법](docs/CONNECT.md#수동-연결)
 
 노트북별로 승인하거나 차단하고 IP별 사용량을 확인할 수 있습니다. 시간과 데이터 한도는 공유 세션 전체에 적용됩니다. 연결 대수는 휴대폰과 Wi-Fi 하드웨어에 따라 달라집니다. 요금과 공유 한도는 통신사에서 확인하세요.
 
@@ -48,6 +79,7 @@
 
 | 증상 | 먼저 확인할 내용 |
 |---|---|
+| Homebrew에서 다운로드가 안 됨 | GitHub CLI의 저장소 접근 권한을 확인하고 [키체인 안내](docs/CONNECT.md#desktop-apps-ko)를 참고하세요. |
 | 승인 후에도 특정 사이트가 안 열림 | 노트북 안내 페이지에서 사이트를 열기 전후의 [요청·연결·응답 수치](docs/CONNECT.md#승인했는데-사이트가-안-열릴-때)를 비교하세요. |
 | 폰을 잠그면 Wi-Fi 이름이 사라짐 | **설정 → 화면 잠금 → 연결 기록**을 확인하고 [Wi-Fi 연결과 인터넷 접속을 따로 검사](docs/CONNECT.md#화면-잠금-진단)하세요. |
 | 암호가 매번 바뀜 | **설정 → 전용 Wi-Fi → Android 임시 핫스팟 사용**을 끄세요. |
@@ -55,7 +87,7 @@
 
 ## 개발
 
-안드로이드 앱은 Java, C, ARM64 어셈블리로, 노트북 도구는 Go로 작성했습니다. [Linux 빌드 환경](docs/BUILD.md)에서 `bash scripts/play-host.sh`를 실행하면 앱 서명이나 설치 없이 중계 기능을 테스트할 수 있습니다.
+안드로이드 앱은 Java, C, ARM64 어셈블리로 작성했습니다. 데스크톱 앱은 Go 네트워크 엔진을 공유합니다. 화면은 macOS에서 Swift와 AppKit, Windows에서 Go와 Win32, Linux에서 C와 GTK로 구현했습니다. [Linux 빌드 환경](docs/BUILD.md)에서 `bash scripts/play-host.sh`를 실행하면 앱 서명이나 설치 없이 중계 기능을 테스트할 수 있습니다.
 
 [APK 빌드](docs/BUILD.md) · [Android App Bundle 빌드](docs/PLAY-BUILD.md) · [성능 측정](docs/PERFORMANCE.md) · [관련 프로젝트](docs/ALTERNATIVES.md) · [버그 제보](https://github.com/2lab-ai/zrelay/issues/new)
 
