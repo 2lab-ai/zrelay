@@ -8,12 +8,12 @@ Use an Android 11+ phone with internet access. Before tapping **Start Wi-Fi**, c
 
 1. **Start sharing.** Turn on Wi-Fi and mobile data on the phone. Turn off the system hotspot. In zRelay, tap **Start Wi-Fi**. Read the disclosure and tap **Agree and start** to proceed. On Android 11–12, turn on Location services and allow precise location for Wi-Fi setup. On Android 13+, allow Nearby devices.
 2. **Join the private Wi-Fi.** Tap **Show** to see the password. Join the displayed network on your laptop. Stay connected even if it reports “No internet.”
-3. **Approve the laptop.** In the laptop browser, type the full local address shown under **Open on your laptop**, including `http://` and the port. Match the laptop IP on that page with the request on the phone. Tap **Allow** for that IP. Approve only devices you recognize. The phone can [remember a Mac](#mac-wi-fi) for future sessions.
+3. **Approve the laptop.** If you already installed the [desktop app](#desktop-apps) for All apps, open it and skip the browser steps below. Otherwise, in the laptop browser, type the full local address shown under **Open on your laptop**, including `http://` and the port. Match the laptop IP on that page with the request on the phone. Tap **Allow** for that IP. Approve only devices you recognize. The phone can [remember a Mac](#mac-wi-fi) for future sessions.
 4. **Choose one method.** For All apps or a dedicated browser window, [download and verify Connect](PROXY-SETUP.md#download-connect-from-the-phone) on this page. PAC and manual proxy settings work without Connect.
 
 ## Desktop apps
 
-Unzip the whole folder. Only run one copy of Connect. Quit a terminal session with `q` and Enter or disable Mac automatic setup before connecting in the app. Pair once with the phone’s 12-character code. Verify the laptop IP on the phone and approve only the temporary network changes you requested. Select **Disconnect** to restore settings.
+If you downloaded a ZIP, extract the entire folder. Only run one copy of Connect. Quit a terminal session with `q` and Enter or disable Mac automatic setup before connecting in the app. Pair once with the phone’s 12-character code. Verify the laptop IP on the phone and approve only the temporary network changes you requested. Select **Disconnect** to restore settings.
 
 | Platform | Open | Controls |
 |---|---|---|
@@ -21,14 +21,17 @@ Unzip the whole folder. Only run one copy of Connect. Quit a terminal session wi
 | Windows | `zRelay.exe` | Select **Connect**. Minimize to the notification area. Click the icon to reopen the window. Keep the Wintun DLL in the same folder. |
 | Linux | `zrelay` | Use a graphical session with GTK 3.24+ and select **Connect**. Keep the helper, desktop file and icon together. |
 
-For Homebrew, use a GitHub CLI account with read access to the private repository. Run the following before switching Wi-Fi. The public formula checks the selected private archive’s SHA-256. In Windows, run these commands in WSL 2 with Windows executable interoperability enabled to launch the Windows app. You can also download the Windows ZIP directly.
+Run these Homebrew commands before switching Wi-Fi. Homebrew downloads the ZIP for your system from GitHub Releases and verifies its SHA-256 checksum. No GitHub sign-in is required. On Windows, run the commands in WSL 2 with Windows executable interoperability enabled or download the Windows ZIP directly.
 
 ```sh
+brew update
 brew install 2lab-ai/tap/zrelay
 zrelay
 ```
 
-If GitHub CLI cannot access the keychain from Homebrew, use `HOMEBREW_GITHUB_API_TOKEN="$(gh auth token --hostname github.com)" brew install 2lab-ai/tap/zrelay` for this command only. The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts remain available in the ZIP.
+If Homebrew reports `No available formula` or suggests `zwallet`, run `brew update` and retry the install. If the error persists, check the registered tap with `brew tap-info 2lab-ai/tap`.
+
+The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the ZIP.
 
 ## All apps
 
@@ -227,14 +230,14 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 1. **공유를 시작하세요.** 휴대폰의 Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. 한국어로 바꾸려면 **Settings → Language → 한국어 → Save**를 선택하세요. **Wi-Fi 열기**를 누르고 안내를 읽은 뒤 **동의하고 시작**을 누르세요. Android 11·12에서는 위치 서비스를 켜고 Wi-Fi 설정을 위한 정확한 위치 권한을, Android 13 이상에서는 주변 기기 권한을 허용하세요.
 2. **전용 Wi-Fi에 연결하세요.** 휴대폰에서 **보기**를 눌러 암호를 확인하고 표시된 네트워크에 노트북을 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요.
-3. **노트북을 승인하세요.** 휴대폰의 **노트북 접속 주소**를 `http://`와 포트 번호까지 노트북 브라우저에 입력하세요. 안내 페이지에 표시된 노트북 IP와 휴대폰에 뜬 IP가 일치하면 **승인**을 누르세요. 신뢰하는 기기만 승인하세요. Mac은 [휴대폰에 등록해 다음 공유부터 자동으로 승인](#mac-wi-fi-ko)할 수 있습니다.
+3. **노트북을 승인하세요.** 모든 앱 모드에 쓸 [데스크톱 앱](#desktop-apps-ko)을 이미 설치했다면 앱을 열고 아래 브라우저 단계를 건너뛰세요. 그 외에는 휴대폰의 **노트북 접속 주소**를 `http://`와 포트 번호까지 노트북 브라우저에 입력하세요. 안내 페이지에 표시된 노트북 IP와 휴대폰에 뜬 IP가 일치하면 **승인**을 누르세요. 신뢰하는 기기만 승인하세요. Mac은 [휴대폰에 등록해 다음 공유부터 자동으로 승인](#mac-wi-fi-ko)할 수 있습니다.
 4. **연결 방법을 선택하세요.** 모든 앱과 전용 브라우저는 안내 페이지에서 [Connect를 받아 검증](PROXY-SETUP.ko.md#휴대폰에서-connect-받기)하세요. PAC와 수동 프록시는 Connect 없이 사용할 수 있습니다.
 
 <a id="desktop-apps-ko"></a>
 
 ### 데스크톱 앱
 
-압축을 통째로 풀어 주세요. Connect는 한 번에 하나만 실행하세요. 터미널에서 실행 중이면 `q`와 Enter로 종료하고 Mac 자동 설정을 사용 중이면 먼저 해제하세요. 앱에서 **연결**을 누르고 처음 한 번 휴대전화의 12자리 코드를 입력하세요. 노트북 IP를 확인한 뒤 휴대전화에서 승인하고 직접 요청한 네트워크 변경만 허용하세요. **연결 해제**를 누르면 설정을 복원합니다.
+ZIP을 받았다면 폴더 전체의 압축을 푸세요. Connect는 한 번에 하나만 실행하세요. 터미널에서 실행 중이면 `q`와 Enter로 종료하고 Mac 자동 설정을 사용 중이면 먼저 해제하세요. 앱에서 **연결**을 누르고 처음 한 번 휴대전화의 12자리 코드를 입력하세요. 노트북 IP를 확인한 뒤 휴대전화에서 승인하고 직접 요청한 네트워크 변경만 허용하세요. **연결 해제**를 누르면 설정을 복원합니다.
 
 | 플랫폼 | 실행 파일 | 사용 방법 |
 |---|---|---|
@@ -242,14 +245,17 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 | Windows | `zRelay.exe` | 최소화하면 알림 영역에 표시됩니다. 아이콘을 클릭해 다시 여세요. Wintun DLL을 같은 폴더에 두세요. |
 | Linux | `zrelay` | GTK 3.24 이상이 있는 데스크톱에서 실행하세요. 연결 프로그램과 아이콘, 데스크톱 파일을 함께 두세요. |
 
-Homebrew 설치 시 비공개 저장소 읽기 권한이 있는 계정으로 GitHub CLI에 로그인하세요. Wi-Fi를 바꾸기 전에 아래 명령을 실행하세요. 공개 설치 정의가 내려받은 비공개 ZIP의 SHA-256을 대조합니다. Windows에서는 Windows 실행 파일 연동을 켠 WSL 2에서 실행하거나 Windows ZIP을 직접 받으세요.
+Wi-Fi를 바꾸기 전에 아래 명령을 실행하세요. Homebrew가 GitHub Releases에서 시스템에 맞는 ZIP을 받아 SHA-256 체크섬을 확인합니다. GitHub 로그인은 필요 없습니다. Windows에서는 Windows 실행 파일 연동을 켠 WSL 2에서 실행하거나 Windows ZIP을 직접 받으세요.
 
 ```sh
+brew update
 brew install 2lab-ai/tap/zrelay
 zrelay
 ```
 
-Homebrew에서 GitHub CLI 키체인을 읽지 못하면 설치 명령에만 `HOMEBREW_GITHUB_API_TOKEN="$(gh auth token --hostname github.com)" brew install 2lab-ai/tap/zrelay`를 사용하세요. CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 스크립트는 ZIP에 있습니다.
+Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하면 `brew update`로 탭을 갱신한 다음 설치를 다시 시도하세요. 계속 실패하면 `brew tap-info 2lab-ai/tap`으로 등록된 탭을 확인하세요.
+
+CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 스크립트는 ZIP에 있습니다.
 
 ### 모든 앱
 

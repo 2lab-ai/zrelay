@@ -1,77 +1,51 @@
-name: Validate an isolated history copy
+name: Verify public downloads
 on:
-  push:
-    branches: ['play/verify-aab-378506fe-qa']
-    paths: ['.github/workflows/inventory.yml']
-permissions:
-  contents: read
+  public:
+  workflow_dispatch:
+permissions: {}
 jobs:
-  rehearsal:
-    if: github.repository == '2lab-ai/zrelay' && github.event.repository.private
+  downloads:
+    if: github.repository == '2lab-ai/zrelay' && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 9
+    timeout-minutes: 10
     steps:
-      - name: Pin the cleanup tools
+      - name: Verify anonymous access to the stable release
         shell: bash
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP"
-          mkdir -p engine review/config
-          cd engine
-          base=https://raw.githubusercontent.com/2lab-ai/soma-work/69e8ac285b6e21f4a90f12f65a4260de0571c597
-          fetch_script() {
-            curl --fail --silent --show-error --location --retry 3 "$base/$1" -o "$2"
-            echo "$3  $2" | sha256sum -c
-          }
-          fetch_script src/local/skills/chore-open-source/scripts/rewrite.sh rewrite.sh ddfb47c61f49a39e1db9255d2de6c0b2047ae98be28224e4e8b92b96b84cfae8
-          fetch_script src/local/skills/chore-open-source/scripts/swap.sh swap.sh 7a9eff7756172c233d52e55c9a8cd4122591ebf86b3f91f74abce770cd55afea
-          fetch_script src/local/skills/chore-open-source/scripts/filter-args.py filter-args.py 3abbc3bcdff3e17007e91a06d4023ce12caf8f583c5192d66cb5bdf470fd8d61
-          fetch_script src/local/skills/chore-open-source/scripts/blob-callback.py blob-callback.py b0043f4814e16ae5cc4efee8f03544b611a9f9c3850ce88557ff96e0b91d8367
-          fetch_script src/local/skills/chore-open-source/scripts/filename-callback.py filename-callback.py 1d850b6579ecfe18f3958b3790450a6383bbc4c944b501fcb92cea71960806d5
-          fetch_script src/local/skills/chore-open-source/scripts/refname-callback.py refname-callback.py 2fabfbc67406133df1dd62e55e9ac738e8ceb890cc63d7fa72680ec913e47857
-          fetch_script scripts/sanitize-scan.sh ../review/config/sanitize-scan.sh a9b802beee0b9ed3ac3a3ba08bd8102660f80cb21e9ba1245aa0e97c871cc1af
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/newren/git-filter-repo/6f79afc8c90c592a3052e6cc53c2ca8907515bca/git-filter-repo -o filter.py
-          test "$(git hash-object filter.py)" = a40bce548d2c0bd0b8d5e233e8930d462e35e495
-          install -m 0755 filter.py git-filter-repo
-      - name: Fetch refs
+          base="https://github.com/$GITHUB_REPOSITORY"
+          curl --proto '=https' --proto-redir '=https' --retry 3 -fsSL "$base" -o /dev/null
+          curl --proto '=https' --proto-redir '=https' --retry 3 -fsSL "$base/releases/latest" -o /dev/null -w '%{url_effective}' > final-url
+          tag=$(basename "$(cat final-url)")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for file in zRelay.apk zRelay-Connect-{macos,linux,windows}-{arm64,amd64}.zip; do
+            for path in "$file" "$file.sha256"; do
+              curl --proto '=https' --proto-redir '=https' --retry 3 -fsSL "$base/releases/download/$tag/$path" -o "$path"
+            done
+            expected=$(awk 'NR == 1 {print $1}' "$file.sha256")
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$expected" "$file" | sha256sum --check -
+            unzip -tq "$file" > /dev/null
+          done
+          for file in zRelay-Connect-*.zip; do
+            unzip -p zRelay.apk "assets/connect/$file" | cmp - "$file"
+          done
+  homebrew:
+    if: github.repository == '2lab-ai/zrelay' && github.event_name == 'workflow_dispatch' && github.event.repository.private == false
+    needs: downloads
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - name: Install from the published tap without GitHub credentials
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git -c 'credential.helper=!gh auth git-credential' clone -q --mirror "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/source.git"
-          test "$(git -C "$RUNNER_TEMP/source.git" rev-parse "$GITHUB_REF")" = "$GITHUB_SHA"
-      - name: Rehearse on a disposable local remote
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          export ENGINE="$PWD/engine" CHOS_WORK="$PWD/review"
-          export PATH="$ENGINE:$PATH" CHOS_URL="$PWD/source.git" SWAP_URL="$PWD/source.git"
-          export CHOS_DATE=2026-12-18T00:00:00+0000
-          export CHOS_POST_MESSAGE='Check public source distribution'
-          git config --global user.name 'github-actions[bot]'
-          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          : > review/config/replace.txt
-          printf '%s\n' '--invert-paths' '--path' '.prd/relay/ssot.md' '--path' '.prd/relay/loop.done.md' '--path' 'docs/active.png' > review/config/filter-args
-          cat >review/config/patterns.txt <<'RULES'
-          gh[pousr]_[a-z0-9]{30,}
-          AKIA[A-Z0-9]{16}
-          -----BEGIN [A-Z ]*PRIVATE KEY-----
-          xox[abprs]-[a-z0-9-]{10,}
-          ^[.]prd/relay/(ssot|loop[.]done)[.]md$
-          ^docs/active[.]png$
-          RULES
-          bash "$ENGINE/rewrite.sh" "$GITHUB_REPOSITORY" > result 2> errors || {
-            grep -E '^pattern hits|^scan:|^commit counts' result || true
-            test ! -f review/out/zrelay/filter-repo.log || grep -oE '^([A-Za-z]+Error|fatal|Error|Aborting)' review/out/zrelay/filter-repo.log || true
-            grep -oE '^([A-Za-z]+Error|fatal|Error|Aborting)' errors || true
-            exit 1
-          }
-          grep -E '^pattern hits|^scan:|^commit counts|^sanitize-scan: clean' result
-          test "$(git -C source.git for-each-ref refs/heads refs/tags --format='%(refname)' | wc -l)" = 12
-          test -z "$(git -C review/out/zrelay/new.git rev-list --all -- .prd/relay/ssot.md .prd/relay/loop.done.md docs/active.png)"
-          git -C source.git config receive.denyCurrentBranch ignore
-          bash "$ENGINE/swap.sh" "$GITHUB_REPOSITORY" >swap.log 2>&1 || { grep -E '^swap.sh:|^Nothing was changed|^fatal:' swap.log | cut -c1-110; exit 1; }
-          cmp review/out/zrelay/expected.refs review/out/zrelay/remote-after.refs
-          echo "Rehearsal OK. No network writes."
+          unset GH_TOKEN GITHUB_TOKEN HOMEBREW_GITHUB_API_TOKEN
+          brew update
+          brew install 2lab-ai/tap/zrelay
+          brew test 2lab-ai/tap/zrelay
+          codesign --verify --deep --strict "$(brew --prefix zrelay)/libexec/zRelay.app"
+          zrelay --self-test
+          zrelay-connect -h
