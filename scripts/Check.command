@@ -25,7 +25,11 @@ relay_interface() {
 printf 'zRelay · Tailscale 연결 검사\n'
 iface=$(relay_interface) || finish 1 'zRelay 임시 기본 경로가 없습니다. Connect를 -mac-primary 옵션으로 연결한 뒤 다시 실행하세요.'
 printf '기본 경로  %s → 198.18.0.2\n' "$iface"
-[[ -x /opt/homebrew/bin/tailscale ]] || finish 1 'Homebrew Tailscale 명령을 찾을 수 없습니다.'
+cli=/opt/homebrew/bin/tailscale
+if [[ ! -x "$cli" && $(/usr/bin/uname -m) == x86_64 ]]; then
+    cli=/usr/local/opt/tailscale/bin/tailscale
+fi
+[[ -x "$cli" ]] || finish 1 'Homebrew Tailscale 명령을 찾을 수 없습니다.'
 
 data=$(/usr/bin/curl -q --noproxy '*' -4 -sS --max-time 10 -o /dev/null \
     -w '%{http_code} %{local_ip} %{remote_ip}' 'https://controlplane.tailscale.com/key?v=148') \
@@ -37,7 +41,7 @@ read -r code src ip extra <<< "$data"
 printf 'HTTPS      HTTP 200 · %s → %s:443\n' "$src" "$ip"
 [[ "$(relay_interface)" == "$iface" ]] || finish 1 '검사 도중 기본 경로가 바뀌었습니다. 다시 실행하세요.'
 
-if ! reply=$(/opt/homebrew/bin/tailscale debug localapi POST \
+if ! reply=$("$cli" debug localapi POST \
     "/localapi/v0/debug-dial-types?ip=$ip&port=443&network=tcp4" 2>&1); then
     case "$reply" in
         *403*|*'access denied'*) finish 1 '로컬 진단 권한이 없습니다. 데몬의 연결 상태는 확인하지 못했습니다.' ;;
