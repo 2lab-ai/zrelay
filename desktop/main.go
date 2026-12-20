@@ -49,6 +49,10 @@ func msg(en, ko string) string {
 
 var desktopUI bool
 
+var allAppsRequired = errors.New(msg(
+	"Turn on All apps on the phone. Internet sharing cannot start in browser-only mode.",
+	"휴대전화에서 모든 앱을 켜세요. 브라우저 전용 모드에서는 인터넷 공유를 시작할 수 없습니다."))
+
 func main() {
 	if err := run(); err != nil {
 		if desktopUI {
@@ -385,6 +389,9 @@ func run() error {
 	connect := func(ctx context.Context, p phone, system bool) (func() error, error) {
 		if macPrimaryRequested && !p.full {
 			return nil, errors.New(msg("Turn on All apps on the phone.", "휴대전화에서 모든 앱을 켜세요."))
+		}
+		if desktopUI && !system && !unattended && !p.full {
+			return nil, allAppsRequired
 		}
 		if useAllApps(p, system, unattended) {
 			if err := register(ctx, p); err != nil {

@@ -17,7 +17,7 @@ If you downloaded a ZIP, extract the entire folder. Only run one copy of Connect
 
 | Platform | Open | Controls |
 |---|---|---|
-| macOS 12+ | `zRelay.app` | Click **zRelay** in the menu bar. While disconnected, choose **Tailscale compatibility** for the temporary IPv4 default. Select **Connect**, then **Check Tailscale control path…** to test the control path. |
+| macOS 12+ | `zRelay.app` | Open the app and its bundled Connect helper starts discovery. Turn on **All apps**, approve the Mac key on the phone and accept the administrator prompt. While disconnected, choose **Tailscale compatibility** for the temporary IPv4 default. |
 | Windows | `zRelay.exe` | Select **Connect**. Minimize to the notification area. Click the icon to reopen the window. Keep the Wintun DLL in the same folder. |
 | Linux | `zrelay` | Use a graphical session with GTK 3.24+ and select **Connect**. Keep the helper, desktop file and icon together. |
 
@@ -72,7 +72,7 @@ Restore any proxy or PAC settings you changed for zRelay. This mode needs no pro
 
 **To retry or stop**, reopen `zRelay.command` and choose **Reconnect**, **Disable** or **Cancel**. Disabling automatic setup on the Mac leaves the phone’s registration intact. On the phone, use **Remembered Macs → Forget** to remove it and end the current connection. **Block** on an identified Mac also removes its registration and ends access.
 
-**If the prompt does not appear**, check the phone’s sharing mode, the Mac’s Wi-Fi and the registration. Check Local Network access and Login Items in System Settings. Save your work and try **Reconnect**. The Mac download lacks Apple notarization. If macOS blocks it, keep security protections on and use [PAC for web access](#web-proxy). The automatic prompt and connection still need verification on a physical Mac.
+**If Internet does not start after approval**, check that the phone is in **All apps** mode. Browser-only sharing cannot route arbitrary Mac apps. If the administrator prompt does not appear, check the phone’s sharing mode, the Mac’s Wi-Fi and the registration. Check Local Network access and Login Items in System Settings. Save your work and try **Reconnect**. The Mac download lacks Apple notarization. If macOS blocks it, keep security protections on and use [PAC for web access](#web-proxy).
 
 ### Manual connection
 
