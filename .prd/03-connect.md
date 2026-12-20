@@ -1,6 +1,12 @@
+Status: in-progress
+
 # Laptop setup and optional zRelay Connect
 
 A laptop can use the local setup page and configure the PAC URL or the HTTPS proxy manually. Connect is optional. To open a dedicated browser automatically, enable discovery on the phone, accept the disclosure, run Connect on the laptop and verify the phone's pairing code. Pairing identifies the phone. The phone owner approves each laptop IP for the session.
+
+## Pairing transition
+
+The current release still uses the 12-character signed-phone prefix as an explicit first-pair confirmation. The in-progress pairing contract moves the primary flow to Mac-key approval on the phone. Connect will keep the encrypted Wi-Fi association, remove manual Wi-Fi password entry from the Connect UI and use a six-digit rotating code only as an explicit fallback. A literal open Wi-Fi network requires authenticated transport encryption and is outside this document's current implementation.
 
 | Requirement | Acceptance |
 |---|---|

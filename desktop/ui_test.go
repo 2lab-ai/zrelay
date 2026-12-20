@@ -17,6 +17,135 @@ func TestUIStatusFraming(t *testing.T) {
 	}
 }
 
+func TestUIWatchReplacesChangedPhone(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	old, current := verifiedTestPeer(), verifiedTestPeer()
+	current.host = "192.168.169.18"
+	current.pin = strings.Repeat("B", 64)
+	path := filepath.Join(t.TempDir(), "zRelay", "phone.sha256")
+	if err := savePin(path, old.pin); err != nil {
+		t.Fatal(err)
+	}
+	in := make(chan string, 2)
+	events := make(chan string, 16)
+	replies := make(chan observation, 2)
+	m := &monitor{
+		links: func() linkTable { return linkTable{current.link: sampleNetwork()} },
+		wake:  make(chan struct{}, 1),
+		ui:    func(k, v string) { events <- k + " " + v },
+	}
+	connect := func(context.Context, phone, bool) (func() error, error) { return func() error { return nil }, nil }
+	done := make(chan error, 1)
+	go func() { done <- m.watch(ctx, false, path, old.pin, in, replies, nil, connect) }()
+	select {
+	case got := <-events:
+		if got != "searching " {
+			t.Fatal("initial state", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing initial state")
+	}
+	replies <- observation{current, time.Now()}
+	select {
+	case got := <-events:
+		if !strings.HasPrefix(got, "searching ") || !strings.Contains(got, "Saved phone changed") {
+			t.Fatal("change message", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing changed-phone state")
+	}
+	if got, err := readPin(path); err != nil || got != "" {
+		t.Fatalf("stale pin remains %q %v", got, err)
+	}
+	in <- current.pin[:12]
+	select {
+	case got := <-events:
+		if got != "searching " {
+			t.Fatal("new pairing state", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing new pairing state")
+	}
+	replies <- observation{current, time.Now()}
+	select {
+	case got := <-events:
+		if !strings.HasPrefix(got, "connecting ") {
+			t.Fatal("new phone was not accepted", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing connecting state")
+	}
+	close(in)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUIWatchAutoPairsSignedPhone(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	p := verifiedTestPeer()
+	p.full = true
+	path := filepath.Join(t.TempDir(), "zRelay", "phone.sha256")
+	in := make(chan string, 1)
+	events := make(chan string, 8)
+	replies := make(chan observation, 1)
+	m := &monitor{
+		autoPair: true,
+		links:    func() linkTable { return linkTable{p.link: sampleNetwork()} },
+		wake:     make(chan struct{}, 1),
+		ui:       func(k, v string) { events <- k + " " + v },
+	}
+	connect := func(context.Context, phone, bool) (func() error, error) { return func() error { return nil }, nil }
+	done := make(chan error, 1)
+	go func() { done <- m.watch(ctx, false, path, "", in, replies, nil, connect) }()
+	select {
+	case got := <-events:
+		if got != "searching " {
+			t.Fatal("initial state", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing initial state")
+	}
+	replies <- observation{p, time.Now()}
+	select {
+	case got := <-events:
+		if !strings.HasPrefix(got, "connecting ") {
+			t.Fatal("auto pair state", got)
+		}
+	case <-ctx.Done():
+		var seen []string
+		for {
+			select {
+			case got := <-events:
+				seen = append(seen, got)
+			default:
+				t.Fatalf("missing auto pair state, seen=%v", seen)
+			}
+		}
+	}
+	deadline := time.After(time.Second)
+	for {
+		got, err := readPin(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == p.pin {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("pin not saved %q", got)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	close(in)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUIWatch(t *testing.T) {
 	for _, mode := range []string{"browser", "approval", "tunnel", "failure", "expired"} {
 		t.Run(mode, func(t *testing.T) {

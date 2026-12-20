@@ -59,9 +59,9 @@ enum Phase: String {
         case .idle where primary:
             return text("All apps · Temporary IPv4 default", "모든 앱 · 임시 IPv4 기본 경로 사용")
         case .idle, .searching, .disconnected:
-            return text("Join the Wi-Fi shown on your phone.", "휴대전화에 표시된 Wi-Fi에 연결하세요.")
+            return detail.isEmpty ? text("Join the Wi-Fi shown on your phone.", "휴대전화에 표시된 Wi-Fi에 연결하세요.") : detail
         case .pairing, .invalid:
-            return text("Enter the code shown on your phone.", "휴대전화의 12자리 코드를 입력하세요.")
+            return detail.isEmpty ? text("Enter the code shown on your phone.", "휴대전화의 12자리 코드를 입력하세요.") : detail
         case .approval:
             return text("Verify the laptop IP before approval.", "노트북 IP를 대조한 뒤 승인하세요.")
         case .connecting:
@@ -507,8 +507,9 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         while worker === process && phase.needsCode {
             let prompt = NSAlert()
             prompt.messageText = invalid ? Phase.invalid.title : Phase.pairing.title
-            prompt.informativeText = text("Enter the 12 characters shown in zRelay on your phone (0–9 and A–F).",
-                                          "휴대전화의 zRelay에 표시된 숫자와 A~F로 구성된 12자리 연결 코드를 입력하세요.")
+            let reason = detail.isEmpty ? text("Enter the 12 characters shown in zRelay on your phone (0–9 and A–F).",
+                                                "휴대전화의 zRelay에 표시된 숫자와 A~F로 구성된 12자리 연결 코드를 입력하세요.") : detail
+            prompt.informativeText = reason
             let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 265, height: 26))
             field.placeholderString = "XXXX-XXXX-XXXX"
             prompt.accessoryView = field

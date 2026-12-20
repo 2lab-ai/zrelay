@@ -13,7 +13,7 @@ Use an Android 11+ phone with internet access. Before tapping **Start Wi-Fi**, c
 
 ## Desktop apps
 
-If you downloaded a ZIP, extract the entire folder. Only run one copy of Connect. Quit a terminal session with `q` and Enter or disable Mac automatic setup before connecting in the app. Pair once with the phone’s 12-character code. Verify the laptop IP on the phone and approve only the temporary network changes you requested. Select **Disconnect** to restore settings.
+If you downloaded a ZIP, extract the entire folder. Only run one copy of Connect. Quit a terminal session with `q` and Enter or disable Mac automatic setup before connecting in the app. Connect now identifies the Mac with its local key and asks the phone to approve that key. Verify the Mac shown on the phone and approve only the temporary network changes you requested. Select **Disconnect** to restore settings.
 
 | Platform | Open | Controls |
 |---|---|---|
@@ -84,7 +84,7 @@ If automatic setup is active on the Mac, reopen `zRelay.command` and choose **Di
 | Windows | Run `.\zRelay-Connect.exe` in PowerShell | Windows 10 version 2004 or later. Keep the bundled Wintun files together and approve UAC. |
 | Linux | Run `./zRelay-Connect` | Enable IPv6. Have `pkexec`, `iproute2`, `resolvectl` and the local systemd-resolved DNS stub available. |
 
-1. Start Connect as shown above and enter the phone’s 12-character pairing code on first use. It checks the phone’s signed reply. When discovery is on, devices on this Wi-Fi can request the app’s public key before approval.
+1. Start Connect as shown above. It checks the phone’s signed reply and sends the Mac key to the phone for approval. When discovery is on, devices on this Wi-Fi can request the app’s public key before approval.
 2. Approve the matching laptop IP on the phone for each sharing session. Allow administrator access on the laptop for each connection. Wait for **All apps connected** and leave Connect running.
 3. Open a website or try your usual SSH client. If setup fails, check the prerequisites and conflicting VPN routes, then press `r` and Enter to retry.
 4. Press `q` and Enter to exit. Wait for Connect to remove its temporary routes and DNS settings, then tap **Stop sharing**. To revoke one laptop’s access, tap **Block** next to its IP.
@@ -148,7 +148,7 @@ Each forwarding command maps one IPv4 loopback port to one public destination. F
 1. **Enable discovery.** Turn off **Settings → Proxy → TCP, UDP and ping** for this browser-only mode. In **Settings → Automatic setup**, turn on **Auto proxy discovery** and **Open the setup page**, then save. Restart sharing if it’s already running. Discovery is off by default. When enabled, devices on this Wi-Fi can request the installation’s public key before approval.
 2. **Download from the phone.** Join the phone’s Wi-Fi, open its full local `http://` address and approve the matching laptop IP. Under **Download zRelay Connect**, confirm your OS and [choose the right processor](PROXY-SETUP.md#download-connect-from-the-phone). The phone serves the ZIP directly, even without internet. The local HTTP download is unencrypted. Check its SHA-256 using **Verify Connect download** on the phone or compare it with the [matching release](https://github.com/2lab-ai/zrelay/releases) through a trusted channel before running it.
 3. **Run Connect.** Extract the ZIP to a permanent folder, open a terminal there and run the command below. Desktop builds lack Apple notarization and a Windows publisher signature. If blocked, leave security protections on and use PAC.
-4. **Pair once.** Enter the 12-character code from the phone, then press Enter. Connect remembers the phone’s public key fingerprint and checks signed discovery replies. Keep Connect running. On later sessions, join the same Wi-Fi, check the IP on both screens and tap **Allow** on the phone.
+4. **Approve the Mac.** Connect sends the Mac key to the phone. Tap **Remember and allow** or **Allow once** on the phone. Connect remembers the signed phone identity only after the approved session and checks signed discovery replies on later sessions.
 
 | macOS or Linux terminal | Windows PowerShell |
 |---|---|
@@ -333,7 +333,7 @@ Mac에서 자동 설정을 사용 중이라면 먼저 `zRelay.command`를 다시
 | Windows | PowerShell에서 `.\zRelay-Connect.exe` 실행 | Windows 10 버전 2004 이상. 동봉한 Wintun 파일과 실행 파일을 같은 폴더에 두고 사용자 계정 컨트롤(UAC) 요청을 승인하세요. |
 | Linux | `./zRelay-Connect` 실행 | IPv6를 켜고 `pkexec`, `iproute2`, `resolvectl`, systemd-resolved의 로컬 DNS 스텁을 준비하세요. |
 
-1. 위 표에 따라 Connect를 실행하고 처음 한 번 휴대폰의 12자리 연결 코드를 입력하세요. Connect가 휴대폰 응답의 서명을 확인합니다. 자동 검색을 켜면 전용 Wi-Fi의 기기가 승인 전에도 앱의 공개 키를 요청할 수 있습니다.
+1. 위 표에 따라 Connect를 실행하세요. Connect가 휴대폰 응답의 서명을 확인하고 Mac 키를 휴대폰에 보내 승인을 요청합니다. 자동 검색을 켜면 전용 Wi-Fi의 기기가 승인 전에도 앱의 공개 키를 요청할 수 있습니다.
 2. 공유를 새로 시작할 때마다 폰에서 노트북 IP를 승인하세요. 연결할 때마다 노트북에서 관리자 권한을 허용하세요. **모든 앱 연결 완료**가 뜨면 Connect를 켜 두세요.
 3. 새 웹사이트를 열거나 평소 쓰던 SSH로 접속하세요. 설정이 실패하면 위 준비 사항과 VPN 경로 충돌을 확인하고 `r`과 Enter를 눌러 재시도하세요.
 4. 종료할 때는 `q`와 Enter를 누르세요. Connect가 임시 경로와 DNS 설정을 정리하면 폰에서 **공유 종료**를 누르세요. 노트북 한 대만 끊으려면 해당 IP 옆의 **차단**을 누르세요.
@@ -397,7 +397,7 @@ ping은 휴대폰에서 허용된 첫 주소로 ICMPv4 또는 ICMPv6 Echo를 한
 1. **자동 검색을 켜세요.** 브라우저 전용으로 쓸 때는 **설정 → 프록시 → TCP·UDP와 ping**을 끄세요. 휴대폰의 **설정 → 자동 연결**에서 **프록시 자동 검색**과 **연결 안내 자동 열기**를 켜고 저장하세요. 이미 공유 중이라면 다시 시작하세요. 자동 검색은 기본으로 꺼져 있습니다. 켜면 이 Wi-Fi에 연결된 기기가 승인 전에도 앱 설치별 공개 키를 요청할 수 있습니다.
 2. **휴대폰에서 파일을 받으세요.** 전용 Wi-Fi에 연결한 뒤 폰에 표시된 `http://` 주소를 열고 노트북 IP를 확인해 승인하세요. **zRelay Connect 다운로드**에서 운영체제를 확인하고 [프로세서를 선택](PROXY-SETUP.ko.md#휴대폰에서-connect-받기)하세요. 인터넷 없이도 휴대폰에서 ZIP을 바로 받을 수 있습니다. 로컬 HTTP 다운로드는 암호화되지 않으므로 압축을 풀기 전에 폰의 **Connect 다운로드 검증**에서 해시를 확인하거나 별도로 신뢰할 수 있는 경로에서 [해당 릴리스](https://github.com/2lab-ai/zrelay/releases)의 SHA-256을 확인해 대조하세요.
 3. **Connect를 실행하세요.** 계속 사용할 폴더에 압축을 풀고 그 폴더에서 터미널을 열어 아래 명령을 실행하세요. 노트북용 파일에는 Apple 공증과 Windows 게시자 서명이 없습니다. 실행이 차단되면 보안 설정을 유지하고 PAC를 사용하세요.
-4. **처음 한 번 등록하세요.** 휴대폰에 표시된 12자리 코드를 입력하고 Enter를 누르세요. Connect는 휴대폰의 공개 키 지문을 저장하고 검색 응답의 서명을 확인합니다. Connect를 켜 두세요. 다음 공유부터는 같은 Wi-Fi에 연결한 뒤 두 화면의 IP가 일치하면 폰에서 **승인**을 누르세요.
+4. **Mac을 승인하세요.** Connect가 Mac 키를 휴대폰에 보내면 휴대폰에서 **기억하고 승인** 또는 **한 번 승인**을 누르세요. 승인된 세션 뒤에 Connect가 휴대폰 공개 키 지문을 저장하고 이후 검색 응답의 서명을 확인합니다.
 
 | macOS 또는 Linux 터미널 | Windows PowerShell |
 |---|---|
