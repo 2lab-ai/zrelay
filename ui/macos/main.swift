@@ -192,6 +192,10 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         }
         monitor.start(automatic: automatic)
         refresh()
+        // The Mac app contains Connect. Start discovery immediately so a phone
+        // approval can lead directly to the existing administrator-gated route
+        // setup without a second helper installation or menu click.
+        toggle()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

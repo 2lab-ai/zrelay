@@ -43,7 +43,7 @@ Choose `arm64` for Apple silicon and other ARM64 devices, `amd64` for Intel or A
 
 1. **Start sharing.** Turn on Wi-Fi and mobile data on the phone and turn off its system hotspot. In zRelay, enable **All apps** before tapping **Start Wi-Fi**. Review the sharing notice and grant the requested Wi-Fi permissions.
 2. **Join the phone’s Wi-Fi.** Tap **Show** for the password. Stay connected if the laptop reports “No internet.” Restore any proxy or PAC settings you changed for zRelay.
-3. **Open zRelay on the laptop.** You can skip the browser if the app is installed. On Mac, enable [Tailscale compatibility](#tailscale-on-mac) first if needed. Select **Connect** and approve the Mac key on the phone when prompted.
+3. **Open zRelay on the laptop.** You can skip the browser if the app is installed. On Mac, the bundled Connect helper starts automatically. Turn on **All apps**, approve the Mac key on the phone and accept the administrator prompt.
 4. **Approve the laptop.** If approval is pending, compare the laptop’s Wi-Fi IPv4 address with the request under **Devices** on the phone. Tap **Allow** only for a match. The **Phone** field in the desktop app shows the phone’s address. Approve the temporary route and DNS changes in the laptop’s system prompt.
 
 Keep the app running. Select **Disconnect** to restore network settings, then tap **Stop sharing** on the phone.
