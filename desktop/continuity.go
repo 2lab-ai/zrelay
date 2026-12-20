@@ -50,6 +50,7 @@ func (links linkTable) owns(ip net.IP) bool {
 // only after successful pinning and activation, and never across a link change.
 type monitor struct {
 	ui          uiEvents
+	autoPair    bool // Interactive Mac All apps uses phone approval instead of a typed code.
 	login       *loginConfig
 	manageLogin func(string) error // Only set for a manual browser session on a terminal.
 	current     atomic.Pointer[observation]
