@@ -258,7 +258,10 @@ final class NetworkPanel {
     init(detail: Bool = false) {
         self.detail = detail
         let width: CGFloat = detail ? 530 : 368
-        view = StatusView(frame: NSRect(x: 0, y: 0, width: width, height: detail ? 710 : 360))
+        // The repositioned diagnostics rows need a real canvas. Keep the
+        // compact card tall enough for throughput and the detail window tall
+        // enough for freshness explanations without clipping at the bottom.
+        view = StatusView(frame: NSRect(x: 0, y: 0, width: width, height: detail ? 820 : 410))
         clock.dateFormat = "HH:mm:ss"
         view.setAccessibilityRole(.group)
         view.setAccessibilityLabel(text("zRelay network status", "zRelay 네트워크 상태"))
