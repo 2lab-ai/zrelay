@@ -1,4 +1,5 @@
 import AppKit
+import CoreLocation
 import Darwin
 
 #if NETWORK_FIXTURES
@@ -15,23 +16,21 @@ func connectArguments(primary: Bool) -> [String] {
 
 // Never send arbitrary field contents to the command stream.
 func pairingCode(_ input: String) -> String? {
-    let bytes = input.utf8.filter { $0 != 32 && $0 != 45 }
-    guard bytes.count == 12, bytes.allSatisfy({ (48...57).contains($0) ||
-        (65...70).contains($0) || (97...102).contains($0) }) else { return nil }
-    return String(decoding: bytes, as: UTF8.self).uppercased()
+    guard input.utf8.count == 6, input.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+    return input
 }
 
 enum Phase: String {
-    case idle, pairing, invalid, searching, approval, connecting, tunnel, browser
+    case idle, joining, searching, approval, connecting, tunnel, browser
     case disconnected, error, fatal, stopping
 
-    var needsCode: Bool { self == .pairing || self == .invalid }
+    var canPair: Bool { self == .searching || self == .approval || self == .error || self == .disconnected }
     var failed: Bool { self == .error || self == .fatal }
     var symbol: String {
         switch self {
         case .tunnel: return "link.circle.fill"
         case .browser: return "globe"
-        case .approval, .pairing, .invalid: return "key.fill"
+        case .approval: return "key.fill"
         case .error, .fatal: return "exclamationmark.triangle.fill"
         case .idle: return "link"
         default: return "ellipsis.circle"
@@ -41,8 +40,7 @@ enum Phase: String {
     var title: String {
         switch self {
         case .idle: return text("Disconnected", "연결 안 됨")
-        case .pairing: return text("Pair your phone", "휴대전화 등록")
-        case .invalid: return text("Check your pairing code", "연결 코드를 확인하세요")
+        case .joining: return text("Joining Wi-Fi…", "Wi-Fi 연결 중…")
         case .searching: return text("Looking for your phone…", "휴대전화 찾는 중…")
         case .approval: return text("Approve on your phone", "휴대전화 승인 대기 중")
         case .connecting: return text("Connecting…", "연결 중…")
@@ -58,12 +56,15 @@ enum Phase: String {
         switch self {
         case .idle where primary:
             return text("All apps · Temporary IPv4 default", "모든 앱 · 임시 IPv4 기본 경로 사용")
-        case .idle, .searching, .disconnected:
-            return detail.isEmpty ? text("Join the Wi-Fi shown on your phone.", "휴대전화에 표시된 Wi-Fi에 연결하세요.") : detail
-        case .pairing, .invalid:
-            return detail.isEmpty ? text("Enter the code shown on your phone.", "휴대전화의 12자리 코드를 입력하세요.") : detail
+        case .idle:
+            return text("Choose Connect to find your phone.", "연결을 선택하면 휴대전화를 찾습니다.")
+        case .searching, .disconnected:
+            return detail.isEmpty ? text("On a different network? Scan the Wi-Fi QR code on your phone.", "다른 네트워크에 있다면 휴대전화의 Wi-Fi QR 코드를 스캔하세요.") : detail
+        case .joining:
+            return text("Checking the Wi-Fi network from your phone.", "휴대전화에서 읽은 Wi-Fi 네트워크를 확인하고 있습니다.")
         case .approval:
-            return text("Verify the laptop IP before approval.", "노트북 IP를 대조한 뒤 승인하세요.")
+            return detail.isEmpty ? text("Match this Mac’s key and IP on your phone before allowing the connection.",
+                                         "휴대전화에서 이 Mac의 키와 IP를 대조한 뒤 연결을 허용하세요.") : detail
         case .connecting:
             return text("Check the system prompt.", "시스템 권한 요청을 확인하세요.")
         case .browser:
@@ -83,11 +84,19 @@ struct Event {
     let phase: Phase
     let detail: String
     var stats: LinkStats?
+    var expected: String?
 
     init?(_ bytes: [UInt8]) {
         let parts = String(decoding: bytes, as: UTF8.self)
             .split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "@zrelay" else { return nil }
+        if parts[1] == "expected" {
+            guard parts[2] == "set" || parts[2] == "clear" else { return nil }
+            expected = String(parts[2])
+            phase = .joining
+            detail = ""
+            return
+        }
         if parts[1] == "linkstats" {
             guard let row = LinkStats.parse(String(parts[2])) else { return nil }
             stats = row
@@ -96,7 +105,7 @@ struct Event {
             return
         }
         guard let value = Phase(rawValue: String(parts[1])),
-              value != .idle, value != .stopping else { return nil }
+              value != .idle, value != .joining, value != .stopping else { return nil }
         phase = value
         detail = String(parts[2].prefix(1024))
     }
@@ -125,6 +134,57 @@ struct Stream {
     }
 }
 
+// One request owns the permission prompt, scan and association. The engine
+// must be paused on the confirmed target before we request location access.
+@MainActor
+private final class WiFiJoinTask: NSObject, @preconcurrency CLLocationManagerDelegate {
+    private let cancellation = CheckCancellation()
+    private var location: CLLocationManager?
+    private var permission: ((Bool) -> Void)?
+
+    func start(_ wifi: WiFiQR, _ done: @escaping (JoinError?) -> Void) {
+        let manager = CLLocationManager()
+        location = manager
+        permission = { [cancellation] granted in
+            guard !cancellation.isCancelled else { return }
+            guard granted else { done(.location); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let failure: JoinError?
+                do { try wifi.associate { cancellation.isCancelled }; failure = nil }
+                catch { failure = error as? JoinError ?? .joinFailed }
+                DispatchQueue.main.async {
+                    if !cancellation.isCancelled { done(failure) }
+                }
+            }
+        }
+        manager.delegate = self
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+                self?.resolve(false)
+            }
+        } else { locationManagerDidChangeAuthorization(manager) }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager === location, manager.authorizationStatus != .notDetermined else { return }
+        resolve(manager.authorizationStatus == .authorizedAlways)
+    }
+
+    private func resolve(_ granted: Bool) {
+        let callback = permission
+        permission = nil
+        location?.delegate = nil
+        location = nil
+        callback?(granted)
+    }
+
+    func cancel() {
+        cancellation.cancel()
+        resolve(false)
+    }
+}
+
 @MainActor
 final class RelayApp: NSObject, NSApplicationDelegate {
     private let menu = NSMenu()
@@ -147,7 +207,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
     private let phoneItem = NSMenuItem()
     private let connectItem = NSMenuItem()
     private let codeItem = NSMenuItem()
-    private let replaceItem = NSMenuItem()
+    private let scanItem = NSMenuItem()
     private let retryItem = NSMenuItem()
     private let modeItem = NSMenuItem()
     private let checkItem = NSMenuItem()
@@ -160,6 +220,14 @@ final class RelayApp: NSObject, NSApplicationDelegate {
     private var diagnostic: CheckCancellation?
     private var quitting = false
     private var asking = false
+    private var scanner: QRScanner?
+    private var pendingQR: WiFiQR?
+    private var ackDeadline: DispatchWorkItem?
+    private var joinTask: WiFiJoinTask?
+    private var joinFailed = false
+    private var associate: (WiFiJoinTask, WiFiQR, @escaping (JoinError?) -> Void) -> Void = {
+        task, wifi, done in task.start(wifi, done)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -225,6 +293,12 @@ final class RelayApp: NSObject, NSApplicationDelegate {
             if let icon = icon { row.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil) }
             menu.addItem(row)
         }
+        add(scanItem, text("Scan Wi-Fi QR code…", "Wi-Fi QR 코드 스캔…"), "qrcode.viewfinder", #selector(scanWiFi))
+        add(codeItem, text("Use six-digit code…", "6자리 코드로 확인…"), "key", #selector(pair))
+        add(errorItem, text("Show details…", "자세히 보기…"), "info.circle", #selector(showError))
+        add(retryItem, text("Retry connection", "연결 다시 시도"), "arrow.clockwise", #selector(retry), key: "r")
+        add(connectItem, "", "power", #selector(toggle))
+        menu.addItem(.separator())
         add(chooseItem, "", "scope", #selector(choosePeer))
         add(stopItem, text("Stop peer ping", "기기 ping 중지"), "stop.circle", #selector(stopPeer))
         add(refreshItem, "", "arrow.triangle.2.circlepath", #selector(refreshNetwork))
@@ -234,12 +308,6 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         add(automaticItem, text("Automatic HTTPS checks", "HTTPS 자동 확인"), nil, #selector(toggleAutomatic))
         automaticItem.toolTip = text("Contact Google and Cloudflare every 30 seconds while enabled. This may use mobile data.",
                                      "켜 두면 30초마다 Google과 Cloudflare에 요청을 보냅니다. 모바일 데이터를 사용할 수 있습니다.")
-        menu.addItem(.separator())
-        add(connectItem, "", "power", #selector(toggle))
-        add(codeItem, text("Enter pairing code…", "연결 코드 입력…"), "key", #selector(pair))
-        add(replaceItem, text("Replace paired phone…", "등록한 휴대전화 바꾸기…"), "person.crop.circle.badge.xmark", #selector(replacePairing))
-        add(retryItem, text("Reconnect", "다시 연결"), "arrow.clockwise", #selector(retry), key: "r")
-        add(errorItem, text("Show details…", "자세히 보기…"), "info.circle", #selector(showError))
         menu.addItem(.separator())
         add(modeItem, text("Tailscale compatibility", "Tailscale 호환 모드"), nil, #selector(toggleMode))
         modeItem.toolTip = text("Disconnect to change modes. Requires All apps. Temporarily changes the IPv4 default.",
@@ -254,16 +322,17 @@ final class RelayApp: NSObject, NSApplicationDelegate {
     private func refresh() {
         let running = worker != nil
         let available = running && phase != .stopping && phase != .fatal
-        let needsIP = [Phase.approval, .connecting, .browser, .tunnel].contains(phase)
+        let needsIP = [Phase.connecting, .browser, .tunnel].contains(phase)
         phoneItem.isHidden = !needsIP || detail.isEmpty
-        phoneItem.title = phoneItem.isHidden ? "" : text("Phone · ", "휴대전화 · ") + String(detail.prefix(45))
+        phoneItem.title = phoneItem.isHidden ? "" : text("Phone · ", "휴대전화 · ") + detail
         updateNetwork()
         connectItem.title = running ? text("Disconnect", "연결 해제") : text("Connect", "연결")
         connectItem.isEnabled = !running || available
-        codeItem.isHidden = !available || !phase.needsCode
-        replaceItem.isHidden = !available || phase.needsCode
-        replaceItem.isEnabled = available && !phase.needsCode
-        retryItem.isEnabled = available && !phase.needsCode
+        scanItem.isHidden = !available || !phase.canPair
+        codeItem.isHidden = scanItem.isHidden || joinFailed
+        scanItem.isEnabled = scanner == nil
+        codeItem.isEnabled = scanner == nil
+        retryItem.isEnabled = available && phase != .joining && scanner == nil
         errorItem.isHidden = !phase.failed
         modeItem.state = primary ? .on : .off
         modeItem.isEnabled = !running
@@ -375,6 +444,15 @@ final class RelayApp: NSObject, NSApplicationDelegate {
 
     private func display(_ value: Phase, _ message: String = "") {
         if value != .tunnel { cancelCheck() }
+        if !value.canPair { scanner?.cancel() }
+        if value != .error { joinFailed = false }
+        if value != .joining {
+            joinTask?.cancel()
+            joinTask = nil
+            pendingQR = nil
+            ackDeadline?.cancel()
+            ackDeadline = nil
+        }
         if phase != value {
             if value == .tunnel || phase == .tunnel || value == .browser || phase == .browser {
                 monitor.networkChanged()
@@ -437,6 +515,29 @@ final class RelayApp: NSObject, NSApplicationDelegate {
 
     private func handle(_ event: Event, from process: Process) {
         guard worker === process, phase != .stopping || event.phase == .fatal else { return }
+        if let acknowledgement = event.expected {
+            if phase == .joining, let task = joinTask, let wifi = pendingQR, wifi.acknowledgement == acknowledgement {
+                pendingQR = nil
+                ackDeadline?.cancel()
+                ackDeadline = nil
+                associate(task, wifi) { [weak self, weak task] failure in
+                    guard let self = self, let task = task, self.joinTask === task,
+                          self.worker === process, self.phase == .joining else { return }
+                    if let failure = failure {
+                        // Keep discovery paused on the scanned phone. The old
+                        // Wi-Fi may still lead to a different trusted phone.
+                        self.joinFailed = true
+                        self.display(.error, failure.message)
+                        return
+                    }
+                    self.display(.searching)
+                    self.send("r")
+                }
+            }
+            return
+        }
+        // The engine may flush the old session before acknowledging the QR.
+        if (phase == .joining || joinFailed) && event.phase != .fatal { return }
         if let row = event.stats {
             guard phase == .tunnel else { return }
             link.record(row, at: ProcessInfo.processInfo.systemUptime)
@@ -444,7 +545,6 @@ final class RelayApp: NSObject, NSApplicationDelegate {
             return
         }
         display(event.phase, event.detail)
-        if event.phase.needsCode { pair() }
     }
 
     private func finished(_ process: Process) {
@@ -482,19 +582,40 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         send("r")
     }
 
-    @objc private func replacePairing() {
-        guard replaceItem.isEnabled else { return }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = text("Replace paired phone?", "등록한 휴대전화를 바꿀까요?")
-        alert.informativeText = text("This clears the saved phone and Mac registration. You will enter the new phone's pairing code next.",
-                                     "저장한 휴대전화와 Mac 등록을 지웁니다. 다음 화면에서 새 휴대전화의 연결 코드를 입력합니다.")
-        alert.addButton(withTitle: text("Replace", "바꾸기"))
-        alert.addButton(withTitle: text("Cancel", "취소"))
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        display(.pairing)
-        send("pair")
+    @objc private func scanWiFi() {
+        guard !asking, scanner == nil, phase.canPair, let process = worker else { return }
+        let reader = QRScanner()
+        scanner = reader
+        refresh()
+        reader.scan { [weak self, weak reader] result in
+            guard let self = self, let reader = reader, self.scanner === reader else { return }
+            self.scanner = nil
+            self.refresh()
+            guard let result = result, self.worker === process, self.phase.canPair, !self.quitting else { return }
+            switch result {
+            case let .success(wifi): self.beginJoin(wifi)
+            case let .failure(error): self.show(Phase.error.title, error.message, warning: true)
+            }
+        }
+    }
+
+    private func beginJoin(_ wifi: WiFiQR) {
+        guard phase.canPair, let process = worker else { return }
+        display(.joining)
+        let task = WiFiJoinTask()
+        joinTask = task
+        pendingQR = wifi
+        // Only one outstanding expectation per engine. On timeout, terminate
+        // that engine before allowing another attempt so a late ack cannot win.
+        let deadline = DispatchWorkItem { [weak self, weak task] in
+            guard let self = self, let task = task, self.joinTask === task,
+                  self.worker === process, self.pendingQR != nil else { return }
+            self.disconnect()
+            self.show(Phase.error.title, JoinError.timeout.message, warning: true)
+        }
+        ackDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: deadline)
+        send(wifi.expectation)
     }
 
     private func disconnect() {
@@ -503,30 +624,45 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         send("q")
     }
 
+    static func codePrompt(invalid: Bool) -> (NSAlert, NSSecureTextField) {
+        let prompt = NSAlert()
+        prompt.icon = NSImage(systemSymbolName: "key", accessibilityDescription: nil)
+        prompt.messageText = invalid ? text("Enter exactly six digits", "숫자 6자리를 입력하세요") :
+            text("Confirm the phone", "휴대전화 확인")
+        prompt.informativeText = text(
+            "Use the code in zRelay on your phone. It changes every 30 seconds. You still need to approve this Mac on the phone.",
+            "휴대전화의 zRelay에 표시된 코드를 입력하세요. 30초마다 바뀝니다. 휴대전화에서 이 Mac을 승인해야 연결됩니다.")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 265, height: 26))
+        field.placeholderString = text("Six digits", "숫자 6자리")
+        field.setAccessibilityLabel(field.placeholderString)
+        prompt.accessoryView = field
+        prompt.addButton(withTitle: text("Confirm", "확인"))
+        prompt.addButton(withTitle: text("Cancel", "취소"))
+        prompt.window.initialFirstResponder = field
+        return (prompt, field)
+    }
+
     @objc private func pair() {
-        guard !asking, phase.needsCode, let process = worker else { return }
+        guard !asking, scanner == nil, !joinFailed, phase.canPair, let process = worker else { return }
         asking = true
         defer { asking = false }
-        var invalid = phase == .invalid
-        while worker === process && phase.needsCode {
-            let prompt = NSAlert()
-            prompt.messageText = invalid ? Phase.invalid.title : Phase.pairing.title
-            let reason = detail.isEmpty ? text("Enter the 12 characters shown in zRelay on your phone (0–9 and A–F).",
-                                                "휴대전화의 zRelay에 표시된 숫자와 A~F로 구성된 12자리 연결 코드를 입력하세요.") : detail
-            prompt.informativeText = reason
-            let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 265, height: 26))
-            field.placeholderString = "XXXX-XXXX-XXXX"
-            prompt.accessoryView = field
-            prompt.addButton(withTitle: text("Pair", "등록"))
-            prompt.addButton(withTitle: text("Cancel", "취소"))
-            prompt.window.initialFirstResponder = field
+        var invalid = false
+        while worker === process && phase.canPair {
+            let (prompt, field) = Self.codePrompt(invalid: invalid)
             NSApp.activate(ignoringOtherApps: true)
-            guard prompt.runModal() == .alertFirstButtonReturn, worker === process, phase.needsCode else { return }
-            guard let code = pairingCode(field.stringValue) else { invalid = true; continue }
-            field.stringValue = ""
-            display(.searching)
-            send(code)
+            let result = prompt.runModal()
+            defer { field.stringValue = "" }
+            guard result == .alertFirstButtonReturn, worker === process, phase.canPair else { return }
+            invalid = !submitCode(field.stringValue)
+            if !invalid { return }
         }
+    }
+
+    private func submitCode(_ value: String) -> Bool {
+        guard phase.canPair, !joinFailed, let code = pairingCode(value) else { return false }
+        display(.searching)
+        send("code " + code)
+        return true
     }
 
     private func show(_ heading: String, _ body: String, warning: Bool = false) {
@@ -577,6 +713,7 @@ final class RelayApp: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         quitting = true
+        scanner?.cancel()
         monitor.stop()
         picker?.cancel()
         peers.stop()
@@ -585,6 +722,16 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         disconnect()
         return .terminateLater
     }
+
+    #if NETWORK_FIXTURES
+    func connectionMenu(search: String, failure: JoinError?) -> NSMenu {
+        setupMenu()
+        worker = Process()
+        joinFailed = failure != nil
+        display(failure == nil ? .searching : .error, failure?.message ?? search)
+        return menu
+    }
+    #endif
 
     // Exercise actual menu controls on the Mac runner without starting a tunnel.
     func selfTest() {
@@ -596,10 +743,67 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         worker = Process()
         let pipe = Pipe()
         input = pipe.fileHandleForWriting
-        display(.pairing)
-        precondition(!codeItem.isHidden && replaceItem.isHidden && !retryItem.isEnabled && !modeItem.isEnabled)
+        for phase in [Phase.searching, .approval, .error] {
+            display(phase, "Phone identity changed. Verify Mac 12CD-3456-78EF · 192.168.49.212 on your phone.")
+            precondition(!codeItem.isHidden && !scanItem.isHidden && retryItem.isEnabled && !modeItem.isEnabled,
+                         "Recovery and fallback must remain available")
+            let labels = panel.view.subviews.compactMap { $0 as? NSTextField }
+            precondition(labels.contains { !$0.isHidden && $0.stringValue == text("Phone RTT", "휴대전화 왕복 시간") },
+                         "Keep existing ping status visible while waiting for approval")
+            guard let label = labels.first(where: { $0.stringValue == detail }) else {
+                preconditionFailure("Details must be visible in the menu")
+            }
+            precondition(label.cell!.cellSize(forBounds: label.bounds).height <= label.bounds.height && label.maximumNumberOfLines != 1 && label.lineBreakMode == .byWordWrapping, "Details must wrap")
+        }
+        precondition(!submitCode("00000") && submitCode("001234"))
+        let pin = String(repeating: "ABCD0123", count: 8)
+        let sample = WiFiQR("WIFI:T:WPA;S:Android AP;P:01234567;Z:\(pin);;")!
+        var joins = 0
+        associate = { _, wifi, done in
+            precondition(wifi.ssid == "Android AP")
+            joins += 1
+            done(nil)
+        }
+        beginJoin(sample)
+        precondition(phase == .joining && joins == 0 && !retryItem.isEnabled, "Wait for engine before association")
+        handle(Event(Array("@zrelay\texpected\tclear".utf8))!, from: worker!)
+        precondition(joins == 0, "Reject a stale acknowledgement")
+        handle(Event(Array("@zrelay\texpected\tset".utf8))!, from: worker!)
+        handle(Event(Array("@zrelay\texpected\tset".utf8))!, from: worker!)
+        precondition(joins == 1 && phase == .searching, "Only join once, then resume discovery")
+        // The previous network may still have a different approved phone.
+        // Only the matching join may resume discovery, and only on success.
+        var callback: ((JoinError?) -> Void)?
+        associate = { _, _, done in callback = done }
+        let ack = Event(Array("@zrelay\texpected\tset".utf8))!
+        let secondPin = String(repeating: "56789ABC", count: 8)
+        let second = WiFiQR("WIFI:T:WPA;S:Other AP;P:01234567;Z:\(secondPin);;")!
+        beginJoin(sample)
+        handle(ack, from: worker!)
+        let previous = callback!
+        previous(nil)
+        beginJoin(second)
+        handle(ack, from: worker!)
+        previous(nil)
+        precondition(phase == .joining, "A stale Wi-Fi completion resumed the next request")
+        callback?(.joinFailed)
+        precondition(phase == .error && detail == JoinError.joinFailed.message && retryItem.isEnabled &&
+                     !scanItem.isHidden && codeItem.isHidden && !submitCode("001234"),
+                     "Unverified Wi-Fi must require a user decision")
+        handle(Event(Array("@zrelay\tapproval\told".utf8))!, from: worker!)
+        precondition(phase == .error, "Ignore events queued for the old network")
+        retry()
+        precondition(phase == .searching)
+        beginJoin(second)
+        handle(ack, from: worker!)
+        callback?(.location)
+        precondition(phase == .error && detail == JoinError.location.message && !scanItem.isHidden)
+        beginJoin(second)
+        handle(ack, from: worker!)
+        callback?(nil)
+        precondition(phase == .searching)
         display(.browser)
-        precondition(!checkItem.isEnabled && codeItem.isHidden && !replaceItem.isHidden && replaceItem.isEnabled)
+        precondition(!checkItem.isEnabled && codeItem.isHidden && scanItem.isHidden && !submitCode("001234"))
         display(.tunnel, "192.168.49.1")
         precondition(checkItem.isEnabled && !phoneItem.isHidden && phoneItem.title.contains("192.168.49.1"))
         let stats = Event(Array(("@zrelay\tlinkstats\t" + testStats).utf8))!
@@ -625,7 +829,8 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         disconnect()
         precondition(phase == .stopping && !connectItem.isEnabled)
         try! pipe.fileHandleForWriting.close()
-        precondition(pipe.fileHandleForReading.readDataToEndOfFile() == Data("r\nq\n".utf8))
+        precondition(pipe.fileHandleForReading.readDataToEndOfFile() == Data(("code 001234\nexpect \(pin)\nr\n" +
+            "expect \(pin)\nr\nexpect \(secondPin)\nr\nexpect \(secondPin)\nexpect \(secondPin)\nr\nr\nq\n").utf8))
     }
 }
 
@@ -643,14 +848,19 @@ func checkProtocol() {
     precondition(history.download == 2000 && history.upload == 0)
     history.expire(at: 13)
     precondition(history.latest == nil && history.download == nil)
-    precondition(pairingCode("0123-4567-89ab") == "0123456789AB")
-    precondition(pairingCode("0123456789AB\nq") == nil && pairingCode("0123456789AZ") == nil)
+    precondition(pairingCode("012345") == "012345", "Must keep the leading zero of a short code")
+    for invalid in ["", "12345", "1234567", "１２３４５６", " 123456", "12-3456", "123456\nq", "0123-4567-89ab"] {
+        precondition(pairingCode(invalid) == nil, "Reject invalid code")
+    }
     precondition(connectArguments(primary: false) == ["-ui", "-lang", language])
     precondition(connectArguments(primary: true).last == "-mac-primary")
     var stream = Stream()
-    let data = Data("other\n@zrelay\tfake\t\n@zrelay\tpairing\t\n@zrelay\terror\t연결 실패\n".utf8)
+    precondition(stream.read(Data("@zrelay\texpected\tset\n@zrelay\texpected\tclear\n".utf8)).count == 2,
+                 "Recognize target acknowledgements")
+    precondition(stream.read(Data("@zrelay\texpected\tother\n".utf8)).isEmpty)
+    let data = Data("other\n@zrelay\tfake\t\n@zrelay\tapproval\t\n@zrelay\terror\t연결 실패\n".utf8)
     let events = data.flatMap { stream.read(Data([$0])) }
-    precondition(events.count == 2 && events.first?.phase == .pairing && events.last?.detail == "연결 실패")
+    precondition(events.count == 2 && events.first?.phase == .approval && events.last?.detail == "연결 실패")
     precondition(stream.read(Data((String(repeating: "a", count: 8200) + "@zrelay\ttunnel\t\n").utf8)).isEmpty)
     precondition(stream.read(Data("@zrelay\tbrowser\t1\n@zrelay\tdisconnected\t\n".utf8)).count == 2)
 }
@@ -664,6 +874,7 @@ MainActor.assumeIsolated {
     let controller = RelayApp()
     if CommandLine.arguments.dropFirst().first == "--self-test" {
         checkProtocol()
+        checkWiFiQR()
         NetworkPanel.selfTest()
         NetworkMonitor.selfTest()
         PeerMonitor.selfTest()

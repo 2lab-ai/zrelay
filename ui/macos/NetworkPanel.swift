@@ -141,7 +141,7 @@ struct StatusReadout {
             text("Phone RTT ", "휴대전화 왕복 ") + phone
         let speed = warning == "!!" ? text("Very slow", "매우 느림") :
             (warning == "!" ? text("Slow", "느림") : "")
-        return ["zRelay", phase.title, active, speed, peer.path, elapsed, text("Internet ", "인터넷 ") + network.internet.label,
+        return ["zRelay", phase.title, phase.canPair || phase.failed ? subtitle : "", active, speed, peer.path, elapsed, text("Internet ", "인터넷 ") + network.internet.label,
          "Tailscale " + network.tailscale.label, text("Flows ", "연결 수 ") + capacity]
             .filter { !$0.isEmpty && $0 != "—" }.joined(separator: " · ")
     }
@@ -216,7 +216,8 @@ final class NetworkPanel {
     private var key = ""
     private var barImage: NSImage?
     private let phase = NSTextField(labelWithString: "")
-    private let subtitle = NSTextField(labelWithString: "")
+    private let subtitle = NSTextField(wrappingLabelWithString: "")
+    private let peerDivider = NSBox()
     private let elapsed = NSTextField(labelWithString: "")
     private let internet = NSTextField(labelWithString: "")
     private let tailscale = NSTextField(labelWithString: "")
@@ -275,8 +276,9 @@ final class NetworkPanel {
             place(NSTextField(labelWithString: value), x, y, w, 12, .medium)
         }
 
-        func rule(_ y: CGFloat) {
-            let line = NSBox(frame: NSRect(x: left, y: y, width: full, height: 1))
+        func rule(_ y: CGFloat, _ existing: NSBox? = nil) {
+            let line = existing ?? NSBox()
+            line.frame = NSRect(x: left, y: y, width: full, height: 1)
             line.boxType = .separator
             view.addSubview(line)
         }
@@ -284,7 +286,9 @@ final class NetworkPanel {
         place(phase, left, 9, full - 76, 15, .semibold)
         place(elapsed, right - 76, 11, 76, 12, right: true, digits: true, subtle: true)
         place(subtitle, left, 31, full, 12, subtle: true)
-        rule(56)
+        subtitle.lineBreakMode = .byWordWrapping
+        subtitle.maximumNumberOfLines = 0
+        rule(56, peerDivider)
 
         place(device, left, 67, full - 108, 14, .semibold)
         place(ping, right - 108, 62, 108, 19, .semibold, right: true, digits: true)
@@ -344,6 +348,26 @@ final class NetworkPanel {
         return String(format: i > 0 && value < 99.95 ? "%.1f" : "%.0f", value) + " " + units[i] + "/s"
     }
 
+    // Keep the menu height stable while allowing the full key, IP and
+    // recovery instructions to wrap. Only hide lower rows that no longer fit.
+    private func layoutStatus() {
+        let available = NSRect(x: 0, y: 0, width: subtitle.frame.width, height: 119)
+        let height = ceil(subtitle.cell?.cellSize(forBounds: available).height ?? 19)
+        let expanded = height > 19
+        subtitle.frame.size.height = min(119, max(19, height))
+        subtitle.textColor = expanded ? .labelColor : .secondaryLabelColor
+        let divider = subtitle.frame.maxY + 6
+        peerDivider.frame.origin.y = divider
+        peerDivider.isHidden = divider >= 149
+        let compact: CGFloat = expanded ? 1 : 0
+        for (field, offset) in [(device, 11 - 5 * compact), (ping, 6 - 5 * compact),
+                                (path, 33 - 8 * compact), (stats, 54 - 11 * compact),
+                                (loss, 73 - 12 * compact), (count, 73 - 12 * compact)] {
+            field.frame.origin.y = divider + offset
+            field.isHidden = field.frame.maxY > 155
+        }
+    }
+
     func update(_ value: StatusReadout) {
         let net = value.network
         let peer = value.peer
@@ -351,8 +375,11 @@ final class NetworkPanel {
         phase.stringValue = "zRelay · " + value.phase.title
         elapsed.stringValue = value.elapsed
         elapsed.setAccessibilityLabel(text("Connected for ", "연결 시간 ") + value.elapsed)
-        subtitle.stringValue = value.subtitle
-        subtitle.toolTip = value.subtitle
+        if subtitle.stringValue != value.subtitle {
+            subtitle.stringValue = value.subtitle
+            subtitle.toolTip = value.subtitle
+            layoutStatus()
+        }
         device.stringValue = peer.selected ? peer.device : text("Phone RTT", "휴대전화 왕복 시간")
         device.toolTip = device.stringValue
         ping.stringValue = peer.selected ? peer.last : value.phone

@@ -203,8 +203,8 @@ final class RelayPage {
                 + "</p><div id=\"platforms\">"
                 + platform(downloads, "macos", "macOS") + platform(downloads, "windows", "Windows")
                 + platform(downloads, "linux", "Linux") + "</div><p>"
-                + t("Before starting Wi-Fi, turn on <b>All apps</b> on your phone. Run Connect, pair once with the code shown on the phone, and allow administrator access on each connection. Windows needs Wintun. Linux needs GTK 3.24 and systemd-resolved.",
-                    "휴대전화에서 Wi-Fi를 열기 전에 <b>모든 앱</b>을 켜세요. Connect를 실행해 처음 한 번 휴대전화의 코드로 페어링하고, 연결할 때마다 관리자 권한을 허용하세요. Windows에는 Wintun, Linux에는 GTK 3.24와 systemd-resolved가 필요합니다.")
+                + t("All apps is enabled by default. On Mac, scan the Wi-Fi QR in zRelay, compare the Mac device code and IP, approve the Mac key on the phone, and allow administrator access on each connection. Windows and Linux keep the manual path: enter the phone’s 12-character code on first pairing, then approve the matching IP. Windows needs Wintun. Linux needs GTK 3.24 and systemd-resolved.",
+                    "<b>모든 앱</b>은 기본으로 켜져 있습니다. Mac에서는 zRelay에서 Wi-Fi QR을 스캔하고 Mac 기기 코드와 IP를 대조한 뒤 휴대전화에서 Mac 키를 승인하세요. 연결할 때마다 관리자 권한을 허용합니다. Windows와 Linux는 기존 수동 경로를 유지합니다. 처음 페어링할 때 휴대전화의 12자리 코드를 입력한 뒤 일치하는 IP를 승인하세요. Windows에는 Wintun, Linux에는 GTK 3.24와 systemd-resolved가 필요합니다.")
                 + "</p><p>"
                 + t("For a separate browser only, turn on <b>Auto proxy discovery</b> and keep TCP, UDP and ping off.",
                     "전용 브라우저만 사용하려면 <b>프록시 자동 검색</b>을 켜고 ‘TCP·UDP와 ping’을 끄세요.")
@@ -287,8 +287,8 @@ final class RelayPage {
             + t("Web access paused",
                 "공유가 중지됐어요")
             + "</h1><p>"
-            + t("Check and approve this laptop’s IP on your phone to reconnect.",
-                "다시 사용하려면 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요.")
+            + t("On the sharing phone, tap Unblock. Retry and approve only the matching device.",
+                "공유하는 휴대폰에서 차단 해제를 누르세요. 다시 연결하고 기기 정보가 일치하면 승인하세요.")
             + "</p></div><div data-show=\"expired\"><span class=\"lamp\">"
             + t("Request expired",
                 "요청 만료")

@@ -271,19 +271,29 @@ func (m *monitor) discover(ctx context.Context, host net.IP, replies chan<- obse
 			// Direct challenges continue even if broadcast or DHCP discovery
 			// stops working when the phone screen is locked.
 			start(paired.link, []net.IP{net.ParseIP(paired.host)})
-			if host == nil && paired.needsProof(time.Now()) {
+			if m.routers == nil && host == nil && paired.needsProof(time.Now()) {
 				start(paired.link, []net.IP{broadcast(all[paired.link])})
 			}
 			if paired.needsProof(time.Now()) {
 				group.Add(1)
 				go func() { defer group.Done(); m.prove(round, *paired, replies) }()
 			}
+		} else if m.routers != nil {
+			// Never let the fastest broadcast select a phone. Send only to
+			// the Wi-Fi router, even if the user specified a host.
+			routers := m.routers(round)
+			for link := range all {
+				targets := routers.targets(link, all)
+				if len(targets) == 1 && (host == nil || targets[0].Equal(host)) {
+					start(link, targets)
+				}
+			}
 		} else {
 			for link, n := range all {
 				start(link, destinations(n, nil, host))
 			}
 		}
-		if paired == nil && host == nil && len(all) > 0 {
+		if paired == nil && m.routers == nil && host == nil && len(all) > 0 {
 			group.Add(1)
 			go func() {
 				defer group.Done()

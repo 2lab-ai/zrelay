@@ -142,7 +142,7 @@ func macApplyRoutes(name, wifi, host string, run macRun, dns func(string) (func(
 		})
 		return cleanupErr
 	}
-	fail := func(e error) (func() error, error) { return nil, errors.Join(e, restore()) }
+	fail := func(e error) (func() error, error) { return nil, errors.Join(e, rollbackResult(restore())) }
 	address := func(family, ip string, args ...string) error {
 		if _, e := run(macIfconfig, append([]string{name, family}, args...)...); e != nil {
 			return e

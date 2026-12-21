@@ -101,7 +101,34 @@ public final class SettingsConsentTest {
         }
         System.out.println("Settings capacity PASS: default, migration, custom limits and explicit 128");
         int pairs=0;
-        assert !RelaySettings.DEFAULT.extended && !RelaySettings.load(new Context()).extended;
+        Context fresh=new Context();
+        RelaySettings first=RelaySettings.load(fresh);
+        assert first.discovery && first.extended && first.allApps() : "All apps on at first launch";
+        assert !first.noticeAccepted(fresh);
+        first.acceptNotice(fresh);
+        RelaySettings web=RelaySettings.setAllApps(fresh,false);
+        assert !web.allApps() && !web.extended && !web.noticeAccepted(fresh);
+        web.acceptNotice(fresh);
+        assert RelaySettings.load(fresh).noticeAccepted(fresh) && !RelaySettings.load(fresh).allApps();
+        fresh.getSharedPreferences("relay-preferences",0).edit()
+                .putString("name","my-phone").putString("sealed","unchanged").apply();
+        RelaySettings.DEFAULT.save(fresh);
+        RelaySettings reset=RelaySettings.load(fresh);
+        assert reset.discovery && reset.extended && !reset.noticeAccepted(fresh) : "reset requires all-app consent";
+        assert RelaySettings.storedName(fresh).equals("my-phone");
+        assert fresh.getSharedPreferences("relay-preferences",0).getString("sealed","").equals("unchanged");
+        Context upgraded=new Context();
+        settings(0,false).acceptNotice(upgraded);
+        assert RelaySettings.load(upgraded).allApps() && !RelaySettings.load(upgraded).noticeAccepted(upgraded)
+                : "web-only consent cannot enable all-app sharing";
+        for(String key:new String[]{"discovery","extended"}) for(boolean choice:new boolean[]{true,false}) {
+            Context profile=new Context();
+            profile.getSharedPreferences("relay-preferences",0).edit().putBoolean(key,choice).apply();
+            RelaySettings saved=RelaySettings.load(profile);
+            assert saved.discovery==(key.equals("discovery") && choice);
+            assert saved.extended==(key.equals("extended") && choice) : "preserve a partial profile";
+        }
+        System.out.println("All apps PASS: new phone, opt-out, reset, saved profiles and consent scope");
         for(int mode=0;mode<8;mode++) {
             Context app=new Context();
             RelaySettings initial=settings(mode,true);
@@ -159,5 +186,6 @@ public final class SettingsConsentTest {
 JAVA
 cd - >/dev/null
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 8 -Xlint:-options -proc:none -d "$work/out" \
-    "$work/src/"*.java "$src"/{RelaySettings,SharingNotice,SessionRecovery,WifiProfile,ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,NetworkPolicy,Upstream,RelayPage}.java
+    "$work/src/"*.java tests/WifiHandoffTest.java "$src"/{WifiHandoff,RelaySettings,SharingNotice,SessionRecovery,WifiProfile,ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,NetworkPolicy,Upstream,RelayPage}.java
 java -ea -cp "$work/out" ai.twolab.relay.SettingsConsentTest
+java -ea -cp "$work/out" ai.twolab.relay.WifiHandoffTest

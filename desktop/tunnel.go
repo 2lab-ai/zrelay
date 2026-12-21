@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"sync/atomic"
 	"syscall"
@@ -158,9 +159,14 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 	go func() {
 		defer close(finished)
 		defer listener.Close()
+		var failure error = adminNeeded
 		defer func() {
 			if session.Err() == nil {
-				notify(false)
+				if events.failed != nil {
+					events.failed(failure)
+				} else {
+					notify(false)
+				}
 			}
 		}()
 		listener.SetDeadline(time.Now().Add(2 * time.Minute))
@@ -173,12 +179,22 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 			return
 		}
 		listener.Close()
+		failure = errors.New(msg("Could not start network routes. Check Wi-Fi and permissions, then retry.", "네트워크 경로 설정 실패. Wi-Fi와 권한을 확인하고 다시 시도하세요."))
 		defer c.Close()
 		c.SetDeadline(time.Now().Add(5 * time.Second))
 		in := bufio.NewReaderSize(c, 2048)
+		cancelHandshake := context.AfterFunc(session, func() { c.Close() })
 		hello, err := in.ReadSlice('\n')
-		if err != nil || string(hello) != hash+"\n" || session.Err() != nil {
+		if !cancelHandshake() || session.Err() != nil {
+			done <- nil
+			return
+		}
+		if err != nil || string(hello) != hash+"\n" {
 			done <- errors.New("zRelay helper handshake")
+			return
+		}
+		if events.authorized != nil && !events.authorized() {
+			done <- nil
 			return
 		}
 		if _, err := c.Write(append(request, '\n')); err != nil {
@@ -215,6 +231,10 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 			}
 			switch string(msgline) {
 			case "ready\n":
+				if ready {
+					continue
+				}
+				failure = errors.New(msg("Network helper stopped. Check Wi-Fi and retry.", "연결이 중단됐습니다. Wi-Fi를 확인하고 다시 시도하세요."))
 				ready = true
 				notify(true)
 				if macPrimaryRequested {
@@ -223,10 +243,18 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				fmt.Println(msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping"))
 			case "stopped\n":
 				fmt.Println(msg("All apps disconnected. Press r to reconnect.", "모든 앱 연결을 해제했습니다. 다시 연결하려면 r을 입력하세요."))
-				done <- nil
+				if session.Err() != nil && errors.Is(failure, errMenuRollback) {
+					done <- errMenuRollback
+				} else {
+					done <- nil
+				}
 				return
 			default:
-				fmt.Fprintf(os.Stderr, "zRelay · %q\n", string(msgline[:len(msgline)-1]))
+				if events.failed != nil {
+					failure = menuFailureDetail(string(msgline[:len(msgline)-1]), failure)
+				} else if events.ui == nil {
+					fmt.Fprintf(os.Stderr, "zRelay · %q\n", string(msgline[:len(msgline)-1]))
+				}
 			}
 		}
 	}()
@@ -265,10 +293,27 @@ func networkHelper(port, hash string) error {
 		err = serveNetwork(ctx, p, r, c, v.Primary, v.UI)
 	}
 	if err != nil {
-		fmt.Fprintln(c, err)
+		if v.UI && runtime.GOOS == "darwin" {
+			fmt.Fprintln(c, menuFailureCode(err, v.Primary))
+		} else {
+			fmt.Fprintln(c, err)
+		}
 	}
 	fmt.Fprintln(c, "stopped")
 	return err
+}
+
+// Retain the original CLI diagnostic while classifying cleanup separately
+// from any setup or link error joined with it.
+type rollbackError struct{ error }
+
+func (e rollbackError) Unwrap() error { return e.error }
+
+func rollbackResult(err error) error {
+	if err == nil {
+		return nil
+	}
+	return rollbackError{err}
 }
 
 func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, primary, ui bool) (result error) {
@@ -284,6 +329,11 @@ func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, prima
 		}
 		proof, elapsed := timedProof(ctx, p, links[p.link], true)
 		phoneUs = elapsed.Microseconds()
+		if ui && runtime.GOOS == "darwin" {
+			// The Mac menu requires an IP-bound signed grant at every
+			// privilege boundary. A plain status response is insufficient.
+			return proof == approvalProof && ctx.Err() == nil
+		}
 		return tunnelApproved(ctx, p, proof)
 	}
 	if !valid() {
@@ -332,7 +382,7 @@ func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, prima
 	}
 	defer func() {
 		cancel()
-		result = errors.Join(result, restore())
+		result = errors.Join(result, rollbackResult(restore()))
 	}()
 	var healthy func() bool
 	if primary {
@@ -345,7 +395,7 @@ func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, prima
 		}
 		defer func() {
 			cancel()
-			result = errors.Join(result, closePrimary())
+			result = errors.Join(result, rollbackResult(closePrimary()))
 		}()
 		healthy = check
 	}

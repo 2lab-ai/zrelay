@@ -243,6 +243,10 @@ public final class LocalProxy implements Closeable {
     interface MacResponder {
         // A null credential requests a nonce. Null replies fail closed.
         String respond(String ip, String credential);
+        default String request(String ip,String path,String credential){
+            if(credential==null||"/mac-login".equals(path))return respond(ip,credential);
+            return null;
+        }
     }
     private volatile MacResponder mac;
     void setMacResponder(MacResponder responder) { if (extended) mac = responder; }
@@ -958,9 +962,20 @@ public final class LocalProxy implements Closeable {
             }
             if (req.login != null || (req.originGet && "/mac-challenge".equals(req.localPath))) {
                 MacResponder handler = mac;
-                String result = handler == null || gate.exhausted() ? null : handler.respond(ip, req.login);
-                if (result == null || handler != mac || gate.exhausted()) {
+                boolean bound = req.login != null && !"/mac-login".equals(req.localPath);
+                String result = handler == null || gate.exhausted() ? null : handler.request(ip, req.localPath, req.login);
+                if (gate.exhausted() && handler != null) {
+                    send("507 Insufficient Storage", "text/plain; charset=us-ascii", "exhausted", false);
+                } else if (bound && (handler == null || handler != mac)) {
+                    send("503 Service Unavailable", "text/plain; charset=us-ascii", "unavailable", false);
+                } else if (result == null && bound && state(false) != State.BLOCKED) {
+                    send("409 Conflict", "text/plain; charset=us-ascii", "unverified", false);
+                } else if (result == null || handler != mac) {
                     send("403 Forbidden", "text/plain; charset=us-ascii", "blocked", false);
+                } else if ("limited".equals(result)) {
+                    send("429 Too Many Requests", "text/plain; charset=us-ascii", "limited", false);
+                } else if ("expired".equals(result)) {
+                    send("410 Gone", "text/plain; charset=us-ascii", "expired", false);
                 } else {
                     send("200 OK", "text/plain; charset=us-ascii", result, false);
                 }
@@ -1173,7 +1188,7 @@ public final class LocalProxy implements Closeable {
                     req.checkApproval = true;
                     break;
                 case "x-zrelay-login":
-                    if (req.login != null || value.isEmpty() || value.length() > 256) throw new BadRequest();
+                    if (req.login != null || value.isEmpty() || value.length() > 288) throw new BadRequest();
                     req.login = value;
                     break;
                 case "content-length":
@@ -1204,7 +1219,10 @@ public final class LocalProxy implements Closeable {
         // A credential must never be forwarded, or accepted through the WPAD listener.
         if (req.login != null) {
             if (!extended || wpadPort != 0 || !localAuthority.equals(hostField)
-                    || !"POST /mac-login HTTP/1.1".equals(lines[0])
+                    || !("POST /mac-login HTTP/1.1".equals(lines[0]) && req.login.length()<=256
+                        || "POST /mac-approve HTTP/1.1".equals(lines[0])
+                        || "POST /pair-code HTTP/1.1".equals(lines[0])
+                        || "POST /pair-finish HTTP/1.1".equals(lines[0]))
                     || !lengthSeen || req.length != 0 || remove.contains("x-zrelay-login")) throw new BadRequest();
             req.localPath = line[1];
             return req;

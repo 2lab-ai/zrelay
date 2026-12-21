@@ -9,10 +9,16 @@
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key><array><string>en</string><string>ko</string></array>
-    <key>CFBundleShortVersionString</key><string>0.3.6</string>
-    <key>CFBundleVersion</key><string>7</string>
+    <key>CFBundleShortVersionString</key><string>0.3.7</string>
+    <key>CFBundleVersion</key><string>8</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>LSUIElement</key><true/>
+    <key>NSCameraUsageDescription</key>
+    <string>Scan the Wi-Fi QR code on your phone. zRelay processes images on this Mac without saving them.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>macOS requires location access to verify the Wi-Fi name in your phone’s QR code. zRelay does not request your coordinates.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>macOS requires location access to verify the Wi-Fi name in your phone’s QR code. zRelay does not request your coordinates.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Find the zRelay phone on this Wi-Fi network and confirm your connection.</string>
 </dict>

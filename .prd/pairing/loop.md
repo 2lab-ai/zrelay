@@ -23,12 +23,11 @@ Status: in-progress
 
 | ID | Status | Gap | Source |
 |---|---|---|---|
-| G1 | 🟡 | Existing Connect still requires the 12-character code in manual/browser paths | regression:current-flow |
-| G2 | 🟡 | Wi-Fi association still needs a credential outside Connect | requirement:passwordless-request |
-| G3 | 🟡 | Mac-key trust is implemented for automatic Wi-Fi login, not normal Connect | current-architecture |
 
 ## Build facts
 
 - Local Go tests and vet pass after the changed-phone and Mac approval-first changes.
 - macOS menu self-test passes with the current pairing UI.
 - Android host gate passes Java, relay and policy suites with JDK 21. Its Darwin native C probe remains Linux-only and fails on macOS for `getrandom`, `GRND_NONBLOCK`, `SOCK_NONBLOCK` and `SOCK_CLOEXEC`.
+- 2026-12-21: Java/Go approval interop passes for signed one-tap, pending, deny, stale session, IP-only rejection, remembered key, six-digit rotation, expiry, reuse and rate limiting.
+- 2026-12-21: Mac QR Vision round-trips pass for six synthetic Android QR symbols. Physical camera and physical Wi-Fi handoff remain unexecuted.

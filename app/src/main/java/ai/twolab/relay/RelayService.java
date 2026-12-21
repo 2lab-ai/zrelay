@@ -29,8 +29,9 @@ public final class RelayService extends Service {
     static String lastError="";
     String ssid="",pass="",address="",message="";
     RelaySettings options=RelaySettings.DEFAULT;
-    String fingerprint="";
-    boolean discoveryReady, recovered;
+    String fingerprint="",fullFingerprint="";
+    ApprovalCode approvalCode(){return macTrust==null?null:macTrust.codes;}
+    boolean discoveryReady, discoveryFailed, recovered;
     private long readyAt, revision;
     private int boot = -1;
     private Discovery discovery;
@@ -267,8 +268,8 @@ public final class RelayService extends Service {
         if(meter!=null)carriedBytes+=meter.total();
         if(proxy!=null){carriedKernel+=proxy.kernelBytes();carriedFallback+=proxy.fallbacks();}
         closeEndpoints();
-        address=ssid=pass=fingerprint="";
-        discoveryReady=inFlight=groupUnavailable=false;
+        address=ssid=pass=fingerprint=fullFingerprint="";
+        discoveryReady=discoveryFailed=inFlight=groupUnavailable=false;
         local=null;
         attempts=0;
         message=tr("Restoring saved Wi-Fi","고정 Wi-Fi 복구 중")+"  ·  "+health.attempts()+"/3";
@@ -290,6 +291,7 @@ public final class RelayService extends Service {
 
     private void closeEndpoints(){
         if(gate!=null){gate.close();gate=null;}
+        if(macTrust!=null)macTrust.codes.stop();
         macTrust=null;
         if(discovery!=null){discovery.close();discovery=null;}
         if(proxy!=null){proxy.close();proxy=null;}
@@ -541,15 +543,23 @@ public final class RelayService extends Service {
             Discovery live=new Discovery(ep.ip,ep.prefix,policy,options);
             ui.post(()->{
                 if(stopped.get()||gate!=policy){live.close();return;}
-                discovery=live;fingerprint=live.code;
+                discovery=live;fingerprint=live.code;fullFingerprint=live.identity.fingerprint;
                 if(options.allApps()){
-                    macTrust=new MacTrust(live.session,policy,meter,new RememberedMacs(this),SystemClock::elapsedRealtime);
+                    macTrust=new MacTrust(live.identity,policy,meter,new RememberedMacs(this),SystemClock::elapsedRealtime);
                     proxy.setMacResponder(macTrust);
                 }
                 proxy.setDiscoveryResponder(live::respond);
+                live.start();
                 discoveryReady=true;
             });
-        }catch(Exception ignored){ /* The explicit proxy and PAC still work. */ }
+        }catch(Exception unavailable){
+            ui.post(()->{
+                if(stopped.get()||gate!=policy)return;
+                discoveryFailed=true;
+                event("Discovery unavailable. Restart sharing or use a web proxy.",
+                        "자동 검색이 시작되지 않았어요. 공유를 다시 열거나 웹 프록시를 사용하세요.");
+            });
+        }
     }
     boolean wpadListening(){return proxy!=null && proxy.wpadListening();}
     String routeLabel(){
@@ -671,15 +681,23 @@ public final class RelayService extends Service {
         return ips;
     }
     List<NetworkPolicy.Client> clients(){return gate==null?Collections.emptyList():gate.snapshot();}
-    boolean authorize(int token,String ip,boolean approve){
+    boolean unblock(int token,String ip){
+        return health.current(token)&&gate!=null&&gate.unblock(ip);
+    }
+    boolean authorize(int token,String ip,String displayedKey,boolean approve){
         if(!health.current(token)||gate==null)return false;
-        if(!approve&&macTrust!=null){
+        if(approve){
+            // Web proxy keeps its IP-only approval. All apps requires a signed Mac key.
+            if(displayedKey==null)return !options.allApps()&&meter!=null&&!meter.exhausted()&&gate.set(ip,true);
+            return meter!=null&&!meter.exhausted()&&gate.approve(ip,displayedKey);
+        }
+        if(macTrust!=null){
             List<String> blocked=macTrust.block(ip);
             for(String peer:blocked)proxy.disconnect(peer);
             return !blocked.isEmpty();
         }
-        if(!gate.set(ip,approve))return false;
-        if(!approve)proxy.disconnect(ip);
+        if(!gate.set(ip,false))return false;
+        proxy.disconnect(ip);
         return true;
     }
     boolean remember(int token,String ip,String key){

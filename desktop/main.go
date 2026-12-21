@@ -4,7 +4,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/ecdsa"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -370,41 +369,32 @@ func run() error {
 	m := &monitor{links: networks, wake: make(chan struct{}, 1)}
 	if desktopUI {
 		m.ui = uiStream(os.Stdout)
-		m.autoPair = !*system && !unattended
 	} else if unattended {
 		m.login = &cfg
 	} else if !*system && !macPrimaryRequested {
 		m.manageLogin = terminalLogin(cfg, *lang, os.Stdin)
 	}
-	var macKey *ecdsa.PrivateKey
-	if m.autoPair {
-		macKey, _, err = macIdentity(cfg.dir)
+	check := time.NewTicker(time.Second)
+	defer check.Stop()
+	if desktopUI && !*system && !unattended {
+		menu, err := newMacMenu(cfg.dir)
 		if err != nil {
 			return err
 		}
+		if menu != nil {
+			m.routers = menuRouters
+			go m.discover(ctx, host, replies)
+			return m.watchMac(ctx, path, pin, input, replies, check.C, *menu)
+		}
 	}
 	go m.discover(ctx, host, replies)
-	check := time.NewTicker(time.Second)
-	defer check.Stop()
 	connect := func(ctx context.Context, p phone, system bool) (func() error, error) {
 		if macPrimaryRequested && !p.full {
 			return nil, errors.New(msg("Turn on All apps on the phone.", "휴대전화에서 모든 앱을 켜세요."))
 		}
-		if desktopUI && !system && !unattended && !p.full {
-			return nil, allAppsRequired
-		}
 		if useAllApps(p, system, unattended) {
 			if err := register(ctx, p); err != nil {
 				return nil, registrationError{err}
-			}
-			if macKey != nil {
-				approved, trustErr := requestMacTrust(ctx, p, macKey)
-				if trustErr != nil {
-					return nil, trustErr
-				}
-				if !approved {
-					return nil, registrationError{errMacOnce}
-				}
 			}
 			return launchTunnel(ctx, p, m.ui.helperEvent(p))
 		}
@@ -422,7 +412,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		}
 	}
 	loginHint()
-	if pin == "" && !m.autoPair {
+	if pin == "" {
 		m.ui.emit("pairing", "")
 	} else {
 		m.ui.emit("searching", "")
@@ -571,54 +561,30 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				continue
 			}
 			if pin == "" {
-				if m.autoPair {
-					if !q.full || len(q.pin) != 64 {
-						continue
-					}
-					pin = q.pin
-					m.ui.emit("connecting", q.host)
-				} else {
-					if entered == "" {
-						continue
-					}
-					if q.pin[:12] != entered {
-						if !warned {
-							m.ui.emit("invalid", "")
-							fmt.Println(msg("No matching phone found. Check the code and re-enter it.", "입력한 코드와 일치하는 휴대전화를 찾지 못했습니다. 확인 후 다시 입력하세요."))
-							warned = true
-						}
-						continue
-					}
-					if err := savePin(path, q.pin); err != nil {
-						return err
-					}
-					pin = q.pin
-					entered = ""
-					fmt.Println(msg("Phone paired. This computer will recognize it automatically while zRelay Connect is running.", "휴대전화를 등록했습니다. 다음부터 이 휴대전화에 자동으로 연결됩니다."))
-					loginHint()
+				if entered == "" {
+					continue
 				}
-			}
-			if pin != q.pin {
-				if m.ui == nil {
+				if q.pin[:12] != entered {
 					if !warned {
-						fmt.Println(msg("Ignoring a different phone. If you changed phones, quit and run with -forget to pair again.", "다른 휴대전화의 응답은 무시합니다. 기기를 바꿨다면 종료 후 -forget 으로 등록을 해제하세요."))
+						m.ui.emit("invalid", "")
+						fmt.Println(msg("No matching phone found. Check the code and re-enter it.", "입력한 코드와 일치하는 휴대전화를 찾지 못했습니다. 확인 후 다시 입력하세요."))
 						warned = true
 					}
 					continue
 				}
-				if path != "" {
-					if err := forgetPairing(path); err != nil {
-						return err
-					}
+				if err := savePin(path, q.pin); err != nil {
+					return err
 				}
-				pin, entered, warned = "", "", false
-				failed = phone{}
-				lastTry = time.Time{}
-				m.rediscover()
-				m.ui.emit("searching", msg(
-					"Saved phone changed. Approve the new Mac key on the phone.",
-					"저장한 휴대전화가 바뀌었습니다. 휴대전화에서 새 Mac 키를 승인하세요."))
-				fmt.Println(msg("Saved phone registration cleared because the phone identity changed. Approve the new Mac key on the phone.", "휴대전화 식별자가 바뀌어 이전 등록을 지웠습니다. 휴대전화에서 새 Mac 키를 승인하세요."))
+				pin = q.pin
+				entered = ""
+				fmt.Println(msg("Phone paired. This computer will recognize it automatically while zRelay Connect is running.", "휴대전화를 등록했습니다. 다음부터 이 휴대전화에 자동으로 연결됩니다."))
+				loginHint()
+			}
+			if pin != q.pin {
+				if !warned {
+					fmt.Println(msg("Ignoring a different phone. If you changed phones, quit and run with -forget to pair again.", "다른 휴대전화의 응답은 무시합니다. 기기를 바꿨다면 종료 후 -forget 으로 등록을 해제하세요."))
+					warned = true
+				}
 				continue
 			}
 			if active.refresh(q) {
@@ -670,11 +636,6 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			hint = true
 			failed = phone{}
 			active = connection{q.phone, q.at, cleanup}
-			if m.autoPair && path != "" {
-				if err := savePin(path, pin); err != nil {
-					return err
-				}
-			}
 			if active.expired(time.Now(), system) || !m.links().contains(q.phone) {
 				if err := stop(); err != nil {
 					return err

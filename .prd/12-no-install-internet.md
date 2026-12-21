@@ -1,6 +1,10 @@
 Status: in-progress
 
-# Mac approval to immediate Internet
+# Internet for a second phone without installing an app
+
+## Acceptance before release
+
+The second phone is the client. Join it without installing zRelay or a configuration profile. Full-device access requires an Android Internet hotspot, subject to system and carrier policy. Use a separate owner action and disclose the system's control of access, accounting and shutdown. Provide a direct settings path when app control is unavailable. On a private relay, provide explicit per-device web proxy settings and QR joining. A web-only workaround does not pass the full-device scenario. Verify an external site with the receiving phone's mobile data disabled. Report lack of device evidence explicitly. The Mac path below is separate.
 
 ## User intent
 
@@ -13,7 +17,7 @@ The user reports that zRelay `0.3.4` connected the Mac to another phone's Wi-Fi 
 - [LIVE] If the phone is not in **All apps** mode, Connect can fall back to browser proxy mode. That does not make arbitrary Mac applications use the phone's Internet.
 - [LIVE] The Mac app already bundles `zRelay-Connect`, so a separate helper installation is unnecessary. The missing behavior is automatic helper startup and a clear All apps requirement.
 
-## Contract for 0.3.6
+## Contract for 0.3.7
 
 1. `zRelay.app` starts its bundled Connect helper when the menu app launches. It only applies routes after signed phone discovery, Mac-key approval and the normal macOS administrator prompt.
 2. The helper waits quietly when the phone is absent. It never changes routes or DNS before the phone is approved.
@@ -21,6 +25,10 @@ The user reports that zRelay `0.3.4` connected the Mac to another phone's Wi-Fi 
 4. Once the phone approves the Mac key, the helper applies the TUN, IPv4/IPv6 routes and Cloudflare DNS. The menu shows `Connected · All apps` and a network-health status.
 5. Disconnect, quit, phone identity change, Wi-Fi loss, admin denial and route conflicts restore the prior Mac network state and show an actionable error.
 6. No additional helper installation is required. The release Mac app contains the helper it starts.
+
+## Observed emulator receipt
+
+Two Android 36 emulators used the sender's protected system hotspot. The receiver had no zRelay package and mobile data disabled. Its `wlan0` route went through the sender, DNS and ping worked, and Chrome loaded `example.org`. Stopping the sender hotspot removed the receiver's route. This does not prove physical-carrier behavior.
 
 ## Security and platform boundary
 

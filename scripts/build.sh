@@ -29,8 +29,8 @@ if [[ "$mode" != sign ]]; then
     src="$app/java/ai/twolab/relay"
     mkdir -p "$work"/{tests,classes,generated,dex}
     javac -encoding UTF-8 --release 8 -d "$work/tests" \
-      "$src"/{SharingNotice,ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,IcmpEcho,DiscoveryProof,MacTrust,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,ConnectDownloadsTest,LocalProxyTest,MuxServerTest,MuxDiagnosticsTest,UdpRelayTest,EchoRelayTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,MacTrustTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
-    for test in SharingNoticeTest PlayPortalTest ConnectDownloadsTest LocalProxyTest MuxServerTest MuxDiagnosticsTest UdpRelayTest EchoRelayTest KernelPathTest RelayComparisonTest MultiDeviceTest MacTrustTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
+      "$src"/{SharingNotice,ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,IcmpEcho,DiscoveryProof,MacTrust,ApprovalCode,WifiJoinQr,NetworkPolicy,RelayPage,RelayComparison,SessionMeter,WifiProfile,SessionRecovery,LinkGuard,Upstream}.java tests/{SharingNoticeTest,PlayPortalTest,ConnectDownloadsTest,LocalProxyTest,MuxServerTest,MuxDiagnosticsTest,UdpRelayTest,EchoRelayTest,KernelPathTest,RelayComparisonTest,MultiDeviceTest,MacTrustTest,ApprovalCodeTest,WifiJoinQrTest,NetworkPolicyTest,SessionMeterTest,WifiProfileTest,SessionRecoveryTest,LinkGuardTest,UpstreamTest}.java
+    for test in SharingNoticeTest PlayPortalTest ConnectDownloadsTest LocalProxyTest MuxServerTest MuxDiagnosticsTest UdpRelayTest EchoRelayTest KernelPathTest RelayComparisonTest MultiDeviceTest MacTrustTest ApprovalCodeTest WifiJoinQrTest NetworkPolicyTest SessionMeterTest WifiProfileTest SessionRecoveryTest LinkGuardTest UpstreamTest; do
       java -ea -cp "$work/tests" "ai.twolab.relay.$test"
     done
 
@@ -39,6 +39,7 @@ if [[ "$mode" != sign ]]; then
     javac -encoding UTF-8 --release 8 -Xlint:-options -d "$work/direct-test" \
       "$src"/{DirectGroup,LinkGuard}.java tests/direct/*.java
     java -ea -cp "$work/direct-test" ai.twolab.relay.DirectLab
+    bash scripts/play-consent-test.sh
     bash scripts/test-https.sh
     bash scripts/desktop.sh
 
