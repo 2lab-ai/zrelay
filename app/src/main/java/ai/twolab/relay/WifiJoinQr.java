@@ -16,12 +16,11 @@ final class WifiJoinQr {
         return out.toString();
     }
 
-    // Only manual profiles omit the pin. A null result means the identity is pending.
+    // Connect waits for the phone identity when discovery is on. Manual profiles omit the pin.
     static String identity(boolean discovery, boolean ready, String fingerprint) {
         if (!discovery) return "";
         return ready && fingerprint != null && !fingerprint.isEmpty() ? fingerprint : null;
     }
-
 
     static String payload(String ssid, String password, String fingerprint) {
         if (ssid.isEmpty() || ssid.getBytes(StandardCharsets.UTF_8).length > 32 ||
@@ -30,6 +29,32 @@ final class WifiJoinQr {
             throw new IllegalArgumentException();
         return "WIFI:T:WPA;S:" + escape(ssid) + ";P:" + escape(password)
                 + (fingerprint.isEmpty() ? "" : ";Z:" + fingerprint) + ";;";
+    }
+
+    /** Standard Android Wi-Fi QR for a guest device. It carries no Mac identity. */
+    static String guestPayload(String ssid, String password) {
+        return payload(ssid, password, "");
+    }
+
+    /** A local setup or PAC URL shown after association. QR never changes proxy settings. */
+    static String localUrl(String host, int port, String path) {
+        if (host == null || !privateIpv4(host) || port < 1024 || port > 65535 ||
+                !("/guest".equals(path) || "/proxy.pac".equals(path)))
+            throw new IllegalArgumentException();
+        return "http://" + host + ":" + port + path;
+    }
+
+    private static boolean privateIpv4(String host) {
+        String[] octets = host.split("\\.", -1);
+        if (octets.length != 4) return false;
+        int[] value = new int[4];
+        for (int i = 0; i < 4; i++) {
+            if (!octets[i].matches("0|[1-9][0-9]{0,2}")) return false;
+            value[i] = Integer.parseInt(octets[i]);
+            if (value[i] > 255) return false;
+        }
+        return value[0] == 10 || value[0] == 192 && value[1] == 168 ||
+                value[0] == 172 && value[1] >= 16 && value[1] <= 31;
     }
 
     // Version, total data codewords, block count, parity codewords per block.

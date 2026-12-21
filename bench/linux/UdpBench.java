@@ -91,6 +91,7 @@ public final class UdpBench {
         SessionMeter gate = new SessionMeter(new LocalProxy.Gate() {
             public boolean local(String ip) { return "127.0.0.1".equals(ip); }
             public boolean allowed(String ip) { return local(ip); }
+            public boolean full(String ip) { return local(ip); }
             public LocalProxy.State status(String ip, boolean register) { return LocalProxy.State.APPROVED; }
             public void bytes(String ip, long up, long down) {}
         }, 0);

@@ -17,6 +17,12 @@ public final class SharingNoticeTest {
                 assert body.contains(ko?"주변 기기":"Nearby devices")==nearby;
                 assert body.contains(ko?"정확한 위치":"precise location")!=nearby;
                 assert body.contains(ko?"일반 HTTP":"Plain HTTP")==http;
+                assert body.contains(ko?"웹만":"web only");
+                assert body.contains(ko?"프록시":"proxy");
+                assert body.contains(ko?"Wi-Fi 암호":"Wi-Fi password");
+                assert body.contains(ko?"서명":"signed")== (discovery && extended);
+                assert body.contains(ko?"수동 연결":"manual connection")== (!discovery && extended);
+                assert body.contains(ko?"설정 → 프록시":"Settings → Proxy")==http;
                 assert body.contains(ko?"공개 키":"public key")==discovery;
                 assert body.contains("WPAD")==discovery;
                 assert body.contains("80")== (discovery||extended);

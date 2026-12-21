@@ -18,8 +18,10 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
 import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -44,6 +46,13 @@ public final class LocalProxy implements Closeable {
         State status(String ip, boolean register);
         boolean allowed(String ip);
         default boolean active(String ip) { return status(ip, false) == State.APPROVED; }
+        /** A web-only gate must explicitly opt in to the wider transport. */
+        default boolean full(String ip) { return false; }
+        /** Admit traffic, optionally holding a first web request for approval. */
+        default boolean admit(String ip, boolean requireFull, boolean waitForWeb)
+                throws InterruptedException {
+            return (!requireFull || full(ip)) && allowed(ip);
+        }
         void bytes(String ip, long up, long down);
         default boolean exhausted() { return false; }
         default int reserve(int n) { return n; }
@@ -259,6 +268,7 @@ public final class LocalProxy implements Closeable {
     private final MuxServer.Connector mux;
     private final String muxHeaders;
     private final byte[] established;
+    private static final byte[] WEB_ESTABLISHED = latin("HTTP/1.1 200 Connection Established\r\n\r\n");
     // At most 4 MiB in large copy buffers. A busy relay still moves data in 8 KiB chunks.
     private final Semaphore bulk = new Semaphore(64);
     private final boolean unmetered;
@@ -580,6 +590,9 @@ public final class LocalProxy implements Closeable {
                 boolean enabled = req.tunnel ? extended || https : http;
                 if (req.udp) enabled = extended && udpDialer != null;
                 if (req.ping) enabled = extended && echo != null;
+                // WEB accepts parsed HTTP on 80 and CONNECT on 443 only. Extended
+                // TCP must not override a guest's disabled HTTPS setting.
+                boolean requireFull = req.tunnel && (req.udp || req.ping || req.port != 443 || !https);
                 if (!enabled) {
                     reply("403 Forbidden", korean ? "휴대전화에서 이 연결 방식을 꺼 두었습니다."
                             : "This protocol is disabled on the phone.");
@@ -591,14 +604,23 @@ public final class LocalProxy implements Closeable {
                             : "Data limit reached. Increase the limit in zRelay on the phone.");
                     return;
                 }
-                if (!gate.allowed(ip)) {
-                    reply("403 Forbidden", (korean ? "휴대전화에서 이 노트북의 주소 " + ip + "를 확인하고 승인하세요."
-                            : "Check and approve this laptop's IP " + ip + " on the phone.")
-                            + "\nhttp://" + localAuthority + "/");
+                if (!gate.admit(ip, requireFull, !requireFull && req.canWait)) {
+                    if (stopping || !gate.local(ip, client.getPort())) return;
+                    State status = state(false);
+                    if (status == State.BLOCKED)
+                        reply("403 Forbidden", korean ? "공유 휴대전화에서 차단을 해제하세요." : "Unblock this device on the sharing phone.");
+                    else if (status == State.EXHAUSTED)
+                        reply("403 Forbidden", korean ? "중계 한도를 모두 썼어요." : "Data limit reached.");
+                    else if (requireFull)
+                        reply("403 Forbidden", korean ? "웹 승인으로는 이 연결을 사용할 수 없습니다." : "This connection needs more than web approval.");
+                    else reply("403 Forbidden", (korean ? "공유 휴대전화에서 이 기기의 IP " + ip + "를 확인하고 승인하세요."
+                            : "Approve this device's IP " + ip + " on the sharing phone.")
+                            + "\nhttp://" + localAuthority + "/guest");
                     return;
                 }
+                if (client.isClosed() || server.isClosed() || state(false) != State.APPROVED
+                        || (requireFull && !gate.full(ip))) return;
                 progress = counts.computeIfAbsent(ip, k -> new Progress());
-                if (client.isClosed() || server.isClosed() || state(false) != State.APPROVED) return;
                 progress.request();
                 ordinary = direct.tryAcquire();
                 forwarding = ordinary && forwards.tryAcquire();
@@ -627,12 +649,12 @@ public final class LocalProxy implements Closeable {
                     throw ex;
                 }
                 // Revocation can race DNS and connect. No traffic may survive that race.
-                if (client.isClosed() || gate.exhausted() || !gate.allowed(ip)) return;
+                if (client.isClosed() || gate.exhausted() || !gate.admit(ip, requireFull, false)) return;
                 OutputStream out = remote.getOutputStream();
-                OutputStream back = client.getOutputStream();
+                OutputStream back = req.tunnel ? duplexOutput(client) : client.getOutputStream();
                 if (req.tunnel) {
                     committed = true;
-                    back.write(established);
+                    back.write(gate.full(ip) ? established : WEB_ESTABLISHED);
                     CountDownLatch uploaded = new CountDownLatch(1);
                     uploads.execute(() -> {
                         try {
@@ -692,12 +714,12 @@ public final class LocalProxy implements Closeable {
             final int size = 24; // Echo header, sequence and random payload (echo.c).
             try {
                 Echo target = echo.resolve(host);
-                if (stopping || state(false) != State.APPROVED) return;
+                if (stopping || !fullApproval()) return;
                 if (!gate.reservePacket(2 * size)) {
                     reply("403 Forbidden", korean ? "중계 한도가 부족합니다." : "Insufficient data.");
                     return;
                 }
-                if (stopping || !gate.active(ip)) {
+                if (stopping || !gate.full(ip)) {
                     gate.refundPacket(2 * size);
                     return;
                 }
@@ -719,7 +741,7 @@ public final class LocalProxy implements Closeable {
                 gate.bytes(ip, size, size);
                 progress.echo();
                 if (us < 0 || us >= 2_000_000L) throw new IOException("Invalid ICMP round trip");
-                if (stopping || !gate.active(ip)) return;
+                if (stopping || !gate.full(ip)) return;
                 committed = true;
                 client.getOutputStream().write(latin("HTTP/1.1 200 OK\r\nX-ZRelay-RTT-Us: " + us
                         + "\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"));
@@ -730,16 +752,16 @@ public final class LocalProxy implements Closeable {
         }
 
         private boolean admitPacket(int size) {
-            return !stopping && gate.active(ip) && !gate.exhausted() && gate.reservePacket(size);
+            return !stopping && gate.full(ip) && !gate.exhausted() && gate.reservePacket(size);
         }
 
         private void relayUdp(Request req, ClientStream in, DatagramDialer dialer) throws IOException {
             UdpEndpoint target = dialer.connect(req.host, req.port);
             udp = target.socket;
             // close() may have run while the network or DNS was being selected.
-            if (stopping || state(false) != State.APPROVED) return;
+            if (stopping || !fullApproval()) return;
             progress.udp();
-            OutputStream back = client.getOutputStream();
+            OutputStream back = duplexOutput(client);
             committed = true;
             try {
                 back.write(established);
@@ -909,8 +931,10 @@ public final class LocalProxy implements Closeable {
             return gate.exhausted() ? State.EXHAUSTED : current;
         }
 
+        private boolean fullApproval() { return state(false) == State.APPROVED && gate.full(ip); }
+
         private void multiplex(ClientStream in) throws IOException {
-            if (mux == null || state(false) != State.APPROVED) {
+            if (mux == null || !fullApproval()) {
                 reply("403 Forbidden", "All apps access required");
                 return;
             }
@@ -921,7 +945,7 @@ public final class LocalProxy implements Closeable {
             }
             try {
                 progress = counts.computeIfAbsent(ip, k -> new Progress());
-                if (stopping || state(false) != State.APPROVED) return;
+                if (stopping || !fullApproval()) return;
                 committed = true;
                 client.getOutputStream().write(latin("HTTP/1.1 200 OK\r\n" + muxHeaders + "\r\n"));
                 touch();
@@ -939,7 +963,7 @@ public final class LocalProxy implements Closeable {
             if (responder != null && req.originGet && DISCOVERY_PATH.matcher(req.localPath).matches()) {
                 // Only the socket peer may receive its own approval proof. Never
                 // register a device or extend its idle grant for a health check.
-                if (req.checkApproval && state(false) != State.APPROVED) {
+                if (req.checkApproval && !fullApproval()) {
                     send("403 Forbidden", "text/plain; charset=us-ascii", "blocked", false);
                     return;
                 }
@@ -951,7 +975,7 @@ public final class LocalProxy implements Closeable {
                 } catch (Exception unavailable) {
                     proof = null;
                 }
-                if (req.checkApproval && state(false) != State.APPROVED) {
+                if (req.checkApproval && !fullApproval()) {
                     send("403 Forbidden", "text/plain; charset=us-ascii", "blocked", false);
                 } else if (proof == null || responder != discovery) {
                     send("503 Service Unavailable", "text/plain; charset=us-ascii", "zRelay", false);
@@ -995,15 +1019,23 @@ public final class LocalProxy implements Closeable {
                     break;
                 case "/status":
                     State status = state(false);
-                    byte[] body = latin(status.name().toLowerCase(Locale.ROOT));
+                    // Connect treats the literal 'approved' as direct TCP authorization
+                    // even without a multiplexer. A web grant must never signal it.
+                    boolean full = status == State.APPROVED && mux != null && gate.full(ip);
+                    String stateText = status == State.APPROVED && mux != null && !full
+                            ? "web" : status.name().toLowerCase(Locale.ROOT);
+                    byte[] body = latin(stateText);
                     try {
-                        String headers = req.originGet && mux != null && status == State.APPROVED ? muxHeaders : "";
+                        String headers = req.originGet && full ? muxHeaders : "";
                         OutputStream out = headers("200 OK", "text/plain; charset=utf-8", body.length, null, headers);
                         if (!req.head) out.write(body);
                     } catch (IOException ignored) { }
                     break;
                 case "/":
                     send("200 OK", "text/html; charset=utf-8", page.html(ip, state(!req.head)), req.head);
+                    break;
+                case "/guest":
+                    send("200 OK", "text/html; charset=utf-8", page.guestHtml(ip, state(!req.head)), req.head);
                     break;
                 default:
                     ConnectDownloads.File file = downloads.find(req.localPath);
@@ -1069,6 +1101,30 @@ public final class LocalProxy implements Closeable {
                 if (!head) out.write(content);
             } catch (IOException ignored) { }
         }
+
+    }
+
+    // Android's socket adaptor can hold the channel blocking lock for the
+    // entire upload read. Direct channel writes keep the reply independent.
+    // Only the ordinary CONNECT and UDP downlink worker owns this buffer.
+    private static OutputStream duplexOutput(Socket socket) throws IOException {
+        SocketChannel channel = socket.getChannel();
+        if (channel == null) return socket.getOutputStream();
+        return new OutputStream() {
+            private ByteBuffer buffer;
+            @Override public void write(int value) throws IOException {
+                write(new byte[]{(byte)value}, 0, 1);
+            }
+            @Override public void write(byte[] bytes, int offset, int length) throws IOException {
+                if (buffer == null || buffer.array() != bytes) buffer = ByteBuffer.wrap(bytes);
+                buffer.clear();
+                buffer.limit(offset + length);
+                buffer.position(offset);
+                while (buffer.hasRemaining()) {
+                    if (channel.write(buffer) <= 0) throw new IOException("Blocking channel write stalled");
+                }
+            }
+        };
     }
 
     private static byte[] latin(String text) { return text.getBytes(StandardCharsets.ISO_8859_1); }
@@ -1078,7 +1134,7 @@ public final class LocalProxy implements Closeable {
     }
 
     private static final class Request {
-        boolean head, tunnel, udp, ping, originGet, checkApproval, mux;
+        boolean head, tunnel, udp, ping, originGet, checkApproval, mux, canWait;
         int port;
         String host, localPath, login;
         byte[] header;
@@ -1221,6 +1277,7 @@ public final class LocalProxy implements Closeable {
             if (!extended || wpadPort != 0 || !localAuthority.equals(hostField)
                     || !("POST /mac-login HTTP/1.1".equals(lines[0]) && req.login.length()<=256
                         || "POST /mac-approve HTTP/1.1".equals(lines[0])
+                        || "POST /connect-approve HTTP/1.1".equals(lines[0])
                         || "POST /pair-code HTTP/1.1".equals(lines[0])
                         || "POST /pair-finish HTTP/1.1".equals(lines[0]))
                     || !lengthSeen || req.length != 0 || remove.contains("x-zrelay-login")) throw new BadRequest();
@@ -1262,6 +1319,8 @@ public final class LocalProxy implements Closeable {
             throw new BadRequest();
         }
         req.port = port;
+        req.canWait = req.length == 0 && (line[0].equals("GET") || line[0].equals("HEAD")
+                || (line[0].equals("CONNECT") && port == 443));
         if (hostField != null && !host.equalsIgnoreCase(hostField)
                 && !(host + ":" + port).equalsIgnoreCase(hostField)) throw new BadRequest();
         req.host = host.startsWith("[") ? host.substring(1, host.length()-1) : host;

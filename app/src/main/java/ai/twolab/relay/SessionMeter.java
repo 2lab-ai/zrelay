@@ -43,5 +43,9 @@ final class SessionMeter implements LocalProxy.Gate {
     @Override public boolean local(String ip){return gate.local(ip);}
     @Override public LocalProxy.State status(String ip,boolean register){return gate.status(ip,register);}
     @Override public boolean active(String ip){return gate.active(ip);}
+    @Override public boolean full(String ip){return gate.full(ip);}
+    @Override public boolean admit(String ip,boolean requireFull,boolean waitForWeb)throws InterruptedException{
+        return !exhausted()&&gate.admit(ip,requireFull,waitForWeb)&&!exhausted();
+    }
     @Override public boolean allowed(String ip){return !exhausted()&&gate.allowed(ip);}
 }

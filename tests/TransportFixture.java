@@ -10,6 +10,7 @@ public final class TransportFixture {
             public boolean local(String peer) { return peer.equals(ip.getHostAddress()); }
             public LocalProxy.State status(String peer, boolean register) { return LocalProxy.State.APPROVED; }
             public boolean allowed(String peer) { return local(peer); }
+            public boolean full(String peer) { return active(peer); }
             public void bytes(String peer, long up, long down) {}
         };
         try (ServerSocket tcp = new ServerSocket(0, 1, ip);

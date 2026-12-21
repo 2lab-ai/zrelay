@@ -498,7 +498,7 @@ public final class RelayService extends Service {
                     return;
                 }
                 Endpoint ep=fresh.get(0);
-                NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes);
+                NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes,10_000);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
                         options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo,
@@ -681,27 +681,30 @@ public final class RelayService extends Service {
         return ips;
     }
     List<NetworkPolicy.Client> clients(){return gate==null?Collections.emptyList():gate.snapshot();}
-    boolean unblock(int token,String ip){
-        return health.current(token)&&gate!=null&&gate.unblock(ip);
-    }
-    boolean authorize(int token,String ip,String displayedKey,boolean approve){
+    boolean unblock(int token,NetworkPolicy.Client shown){
         if(!health.current(token)||gate==null)return false;
-        if(approve){
-            // Web proxy keeps its IP-only approval. All apps requires a signed Mac key.
-            if(displayedKey==null)return !options.allApps()&&meter!=null&&!meter.exhausted()&&gate.set(ip,true);
-            return meter!=null&&!meter.exhausted()&&gate.approve(ip,displayedKey);
-        }
-        if(macTrust!=null){
-            List<String> blocked=macTrust.block(ip);
-            for(String peer:blocked)proxy.disconnect(peer);
-            return !blocked.isEmpty();
-        }
-        if(!gate.set(ip,false))return false;
-        proxy.disconnect(ip);
-        return true;
+        synchronized(gate){return gate.matches(shown)&&gate.unblock(shown.ip);}
     }
-    boolean remember(int token,String ip,String key){
-        return health.current(token)&&macTrust!=null&&macTrust.remember(ip,key);
+    boolean authorizeManual(int token,NetworkPolicy.Client shown){
+        return health.current(token)&&options.extended&&!options.discovery&&gate!=null
+                &&meter!=null&&!meter.exhausted()&&gate.approveManual(shown);
+    }
+    boolean authorize(int token,NetworkPolicy.Client shown,boolean approve){
+        if(!health.current(token)||gate==null)return false;
+        List<String> blocked;
+        synchronized(gate){
+            if(!gate.matches(shown))return false;
+            if(approve)return meter!=null&&!meter.exhausted()&&gate.approve(shown.ip,shown.mac);
+            if(macTrust!=null)blocked=macTrust.block(shown.ip);
+            else if(gate.set(shown.ip,false))blocked=Collections.singletonList(shown.ip);
+            else return false;
+        }
+        for(String peer:blocked)proxy.disconnect(peer);
+        return !blocked.isEmpty();
+    }
+    boolean remember(int token,NetworkPolicy.Client shown){
+        if(!health.current(token)||gate==null||macTrust==null)return false;
+        synchronized(gate){return gate.matches(shown)&&macTrust.remember(shown.ip,shown.mac);}
     }
     void forget(String key){
         if(macTrust==null)new RememberedMacs(this).update(key,false);

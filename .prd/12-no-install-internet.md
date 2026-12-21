@@ -2,22 +2,16 @@ Status: in-progress
 
 # Internet for a second phone without installing an app
 
-## Acceptance before release
+## Guest phone
 
-The second phone is the client. Join it without installing zRelay or a configuration profile. Full-device access requires an Android Internet hotspot, subject to system and carrier policy. Use a separate owner action and disclose the system's control of access, accounting and shutdown. Provide a direct settings path when app control is unavailable. On a private relay, provide explicit per-device web proxy settings and QR joining. A web-only workaround does not pass the full-device scenario. Verify an external site with the receiving phone's mobile data disabled. Report lack of device evidence explicitly. The Mac path below is separate.
+The sharing phone runs zRelay. The receiving phone needs only its Wi-Fi settings, a QR reader and a browser that honors the Wi-Fi proxy. Use zRelay’s own WPA-protected network. Android system tethering is outside this flow. The guest QR contains the name and password. It has no desktop identity field and grants no access.
 
-## User intent
+1. Open **Other phone · Wi-Fi QR**. Scan with the receiving phone and confirm the Wi-Fi join. Check the SSID and that the receiver obtained a local IP. The OS may display “No internet.”
+2. On first use, set the proxy host and port on that network, or paste the PAC URL. The optional `/guest` page can copy these values. A standard Wi-Fi QR cannot set a system proxy on another phone.
+3. Open a website, compare the requesting IP with the receiving phone and choose **Allow web**. Short approval waits can resume the first request. A timeout may require a reload. HTTP and HTTPS follow the owner’s web settings.
+4. Verify a public HTTP result and an HTTPS response with the receiver’s mobile data off. Do not count association, approval or a CONNECT response alone as web access. Block the guest or end sharing and verify access stops. A subsequent sharing session needs a new approval.
 
-The user reports that zRelay `0.3.4` connected the Mac to another phone's Wi-Fi and the phone approval succeeded, but Internet access still did not start. The user wants the next release to make Wi-Fi connection plus phone approval enough to use Internet without separately installing or manually launching Connect.
-
-## Current state
-
-- [LIVE] The Android network is Wi-Fi Direct or a local-only hotspot. Association alone does not provide the phone's mobile-data route.
-- [LIVE] Internet through all Mac apps currently requires the bundled `zRelay-Connect` helper to create a TUN, apply routes and set temporary DNS. The helper starts only after the user clicks **Connect** in the Mac menu app.
-- [LIVE] If the phone is not in **All apps** mode, Connect can fall back to browser proxy mode. That does not make arbitrary Mac applications use the phone's Internet.
-- [LIVE] The Mac app already bundles `zRelay-Connect`, so a separate helper installation is unnecessary. The missing behavior is automatic helper startup and a clear All apps requirement.
-
-## Contract for 0.3.7
+## Mac with the bundled Connect helper
 
 1. `zRelay.app` starts its bundled Connect helper when the menu app launches. It only applies routes after signed phone discovery, Mac-key approval and the normal macOS administrator prompt.
 2. The helper waits quietly when the phone is absent. It never changes routes or DNS before the phone is approved.
@@ -26,9 +20,9 @@ The user reports that zRelay `0.3.4` connected the Mac to another phone's Wi-Fi 
 5. Disconnect, quit, phone identity change, Wi-Fi loss, admin denial and route conflicts restore the prior Mac network state and show an actionable error.
 6. No additional helper installation is required. The release Mac app contains the helper it starts.
 
-## Observed emulator receipt
+## Verification boundary
 
-Two Android 36 emulators used the sender's protected system hotspot. The receiver had no zRelay package and mobile data disabled. Its `wlan0` route went through the sender, DNS and ping worked, and Chrome loaded `example.org`. Stopping the sender hotspot removed the receiver's route. This does not prove physical-carrier behavior.
+The first dual-emulator test used system tethering. It does not establish zRelay access. Test the private Wi-Fi, QR, proxy, signed grants and shutdown independently. See the [release contract](13-release-1-0.md) for the Android and desktop paths. Physical radio, carrier, OEM camera and power behavior require separate evidence.
 
 ## Security and platform boundary
 

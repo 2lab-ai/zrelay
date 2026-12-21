@@ -72,8 +72,8 @@ static void display(State state, const char *value) {
         break;
     case APPROVAL:
         title = TR("Approve on your phone", "휴대전화에서 승인");
-        detail = TR("On your phone, check this computer’s IP address before allowing access.",
-                    "휴대전화에서 이 컴퓨터의 IP 주소를 확인한 뒤 승인하세요.");
+        detail = TR("Match the Connect code and this computer’s IP on the phone. Tap Allow once.",
+                    "휴대전화에서 Connect 기기 코드와 이 컴퓨터의 IP를 대조한 뒤 한 번 승인을 누르세요.");
         ip = value;
         icon = "phone-symbolic";
         break;
@@ -110,7 +110,7 @@ static void display(State state, const char *value) {
         detail = TR("Waiting for network cleanup.", "네트워크 설정 복구를 기다리고 있습니다.");
         break;
     }
-    g_autofree char *subtitle = ip ? g_strconcat(TR("Phone · ", "휴대전화 · "), ip, NULL) : NULL;
+    g_autofree char *subtitle = ip ? g_strconcat(state == APPROVAL ? "" : TR("Phone · ", "휴대전화 · "), ip, NULL) : NULL;
     gtk_header_bar_set_subtitle(GTK_HEADER_BAR(app.header), subtitle);
     gtk_image_set_from_icon_name(GTK_IMAGE(app.icon), icon, GTK_ICON_SIZE_DIALOG);
     gtk_widget_set_name(app.icon, state == TUNNEL || state == BROWSER ? "connected" :
@@ -350,8 +350,9 @@ static void self_test(void) {
     g_assert(app.state == INVALID && gtk_widget_get_visible(app.entry));
     event("@zrelay\tsearching\t");
     g_assert(app.state == SEARCH && !gtk_widget_get_visible(app.entry));
-    event("@zrelay\tapproval\t192.168.49.1");
+    event("@zrelay\tapproval\tAABB-CCDD-EEFF · 192.168.49.101");
     g_assert(app.state == APPROVAL);
+    g_assert_cmpstr(gtk_header_bar_get_subtitle(GTK_HEADER_BAR(app.header)), ==, "AABB-CCDD-EEFF · 192.168.49.101");
     event("@zrelay\tconnecting\t192.168.49.1");
     g_assert(app.state == CONNECTING);
     event("@zrelay\ttunnel\t192.168.49.1");

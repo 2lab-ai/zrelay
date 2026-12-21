@@ -54,7 +54,7 @@ func (l locale) describe(s status) (string, string) {
 	case "searching":
 		return t("Finding your phone…", "휴대전화 찾는 중…"), t("Join the phone’s Wi-Fi and check that automatic connection is enabled on the phone.", "휴대전화의 Wi-Fi에 연결하고 휴대전화에서 자동 연결 설정을 확인하세요.")
 	case "approval":
-		return t("Waiting for approval", "승인 대기 중"), t("Check this PC’s IP address on the phone and approve it.", "휴대전화에서 이 PC의 IP 주소를 대조한 뒤 승인하세요.")
+		return t("Waiting for approval", "승인 대기 중"), t("Match the Connect code and this PC’s IP on your phone. Tap Allow once.", "휴대전화에서 Connect 기기 코드와 이 PC의 IP를 대조한 뒤 한 번 승인을 누르세요.")
 	case "connecting":
 		return t("Connecting…", "연결 중…"), t("All apps requires Windows approval for temporary routes and Cloudflare DNS.", "모든 앱 연결에는 임시 경로와 Cloudflare DNS를 위한 Windows 관리자 승인이 필요합니다.")
 	case "tunnel":

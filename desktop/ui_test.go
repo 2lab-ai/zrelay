@@ -87,9 +87,12 @@ func TestUIWatch(t *testing.T) {
 			fn := func(context.Context, phone, bool) (func() error, error) {
 				switch mode {
 				case "approval":
-					return nil, registrationError{fullUnavailable}
+					return nil, approvalPending{"AABB-CCDD-EEFF · " + p.link.address}
 				case "failure":
 					return nil, errors.New("offline")
+				}
+				if p.full {
+					m.ui.emit("connecting", p.host)
 				}
 				return func() error { stopped++; return nil }, nil
 			}
@@ -113,12 +116,14 @@ func TestUIWatch(t *testing.T) {
 			in <- p.pin[:12]
 			expect("searching ")
 			replies <- observation{p, time.Now()}
-			expect("connecting " + p.host)
+			if mode != "approval" && mode != "failure" {
+				expect("connecting " + p.host)
+			}
 			switch mode {
 			case "browser":
 				expect("browser " + p.host)
 			case "approval":
-				expect("approval " + p.host)
+				expect("approval AABB-CCDD-EEFF · " + p.link.address)
 			case "failure":
 				expect("error offline")
 			default:

@@ -18,7 +18,7 @@ final class RelaySettings {
     static final int DISCOVERY_PORT = 48787;
     static final boolean DEFAULT_SPLICE = true;
     static final RelaySettings DEFAULT = new RelaySettings(8787, 0, 0, 0,
-            true, true, false, true, false, true, false, "", "",
+            true, true, true, true, false, true, false, "", "",
             LocalProxy.DEFAULT_SESSIONS, DEFAULT_SPLICE, true);
 
     final int port, idleMinutes, stopMinutes, budgetMB, maxSessions;
@@ -84,6 +84,9 @@ final class RelaySettings {
         RelaySettings d = DEFAULT;
         // A saved mode may contain only one switch. Do not expand its scope on upgrade.
         boolean defaultMode = !p.contains("discovery") && !p.contains("extended");
+        // A partial HTTPS-only profile must not acquire cleartext access.
+        boolean https = p.getBoolean("https", d.https);
+        boolean http = p.getBoolean("http", p.contains("https") ? !https : d.http);
         int sessions = p.getInt("maxSessions", d.maxSessions);
         // Unversioned profiles saved 128 even when the field was never edited.
         // They cannot distinguish that default from an explicit choice of 128.
@@ -92,7 +95,7 @@ final class RelaySettings {
         return new RelaySettings(p.getInt("port", d.port),
                 p.getInt("idle", d.idleMinutes), p.getInt("stop", d.stopMinutes),
                 p.getInt("budget", d.budgetMB), p.getBoolean("discovery", defaultMode && d.discovery), p.getBoolean("page", d.openPage),
-                p.getBoolean("http", d.http), p.getBoolean("https", d.https), p.getBoolean("korean", false),
+                http, https, p.getBoolean("korean", false),
                 p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "",
                 sessions, p.getBoolean("splice", d.splice),
                 p.getBoolean("extended", defaultMode && d.extended));

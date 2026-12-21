@@ -196,7 +196,9 @@ func (w *window) render(s status) {
 	setText(w.detail, detail)
 	phone := ""
 	switch s.state {
-	case "connecting", "approval", "browser", "tunnel":
+	case "approval":
+		phone = s.detail
+	case "connecting", "browser", "tunnel":
 		phone = w.text("Phone   ", "휴대전화   ") + s.detail
 	}
 	pair := s.state == "pairing" || s.state == "invalid"

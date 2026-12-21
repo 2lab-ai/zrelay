@@ -497,6 +497,7 @@ public final class LocalProxyTest {
                 return approved ? LocalProxy.State.APPROVED : LocalProxy.State.PENDING;
             }
             @Override public boolean allowed(String ip) { checks.incrementAndGet(); return approved && local(ip); }
+            @Override public boolean full(String ip) { return active(ip); }
             @Override public boolean exhausted() { return exhausted || remaining == 0; }
             @Override public synchronized int reserve(int n) {
                 if (remaining < 0) return n;

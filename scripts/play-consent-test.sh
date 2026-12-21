@@ -104,10 +104,13 @@ public final class SettingsConsentTest {
         Context fresh=new Context();
         RelaySettings first=RelaySettings.load(fresh);
         assert first.discovery && first.extended && first.allApps() : "All apps on at first launch";
+        assert first.http && first.https : "both web protocols on at first launch";
         assert !first.noticeAccepted(fresh);
         first.acceptNotice(fresh);
+        assert RelaySettings.load(fresh).noticeAccepted(fresh);
         RelaySettings web=RelaySettings.setAllApps(fresh,false);
         assert !web.allApps() && !web.extended && !web.noticeAccepted(fresh);
+        assert web.http && web.https : "switching modes preserves web choices";
         web.acceptNotice(fresh);
         assert RelaySettings.load(fresh).noticeAccepted(fresh) && !RelaySettings.load(fresh).allApps();
         fresh.getSharedPreferences("relay-preferences",0).edit()
@@ -115,6 +118,7 @@ public final class SettingsConsentTest {
         RelaySettings.DEFAULT.save(fresh);
         RelaySettings reset=RelaySettings.load(fresh);
         assert reset.discovery && reset.extended && !reset.noticeAccepted(fresh) : "reset requires all-app consent";
+        assert reset.http && reset.https : "reset restores both web protocols";
         assert RelaySettings.storedName(fresh).equals("my-phone");
         assert fresh.getSharedPreferences("relay-preferences",0).getString("sealed","").equals("unchanged");
         Context upgraded=new Context();
@@ -129,6 +133,33 @@ public final class SettingsConsentTest {
             assert saved.extended==(key.equals("extended") && choice) : "preserve a partial profile";
         }
         System.out.println("All apps PASS: new phone, opt-out, reset, saved profiles and consent scope");
+        for (String key : new String[]{"http", "https"}) for (boolean choice : new boolean[]{true,false}) {
+            Context partial=new Context();
+            partial.getSharedPreferences("relay-preferences",0).edit().putBoolean(key,choice).apply();
+            RelaySettings saved=RelaySettings.load(partial);
+            assert saved.http==(key.equals("http") ? choice : !choice) : "HTTP changed in partial profile";
+            assert saved.https==(!key.equals("https") || choice) : "HTTPS changed in partial profile";
+            saved.save(partial);
+            assert RelaySettings.load(partial).http==saved.http && RelaySettings.load(partial).https==saved.https;
+        }
+        for(int sdk : new int[]{32,33,36}) for(int protocol=1;protocol<=3;protocol++) {
+            android.os.Build.VERSION.SDK_INT=sdk;
+            Context phone=new Context();
+            boolean http=(protocol&1)!=0, https=(protocol&2)!=0;
+            phone.getSharedPreferences("relay-preferences",0).edit()
+                    .putBoolean("http",http).putBoolean("https",https)
+                    .putInt("sharingNotice",(http?702:700)+(sdk>=33?10:0)).apply();
+            RelaySettings loaded=RelaySettings.load(phone);
+            assert loaded.http==http && loaded.https==https : "preserve saved web protocol choices";
+            assert !loaded.noticeAccepted(phone) : "old consent cannot authorize guest sharing";
+            loaded.acceptNotice(phone);
+            assert RelaySettings.load(phone).noticeAccepted(phone);
+            RelaySettings.DEFAULT.save(phone);
+            RelaySettings defaults=RelaySettings.load(phone);
+            assert defaults.allApps() && defaults.http && defaults.https;
+            assert http || !defaults.noticeAccepted(phone) : "enabling cleartext requires fresh consent";
+        }
+        System.out.println("Web defaults PASS: fresh, reset, partial settings, saved choices and new disclosure");
         for(int mode=0;mode<8;mode++) {
             Context app=new Context();
             RelaySettings initial=settings(mode,true);

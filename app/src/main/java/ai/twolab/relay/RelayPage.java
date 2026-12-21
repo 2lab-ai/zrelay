@@ -9,6 +9,7 @@ import java.util.Locale;
 /** All variable HTML values come from the bound IPv4 socket or a closed set of states. */
 final class RelayPage {
     private final String template;
+    private final String guestTemplate;
     private final String pac;
     private final String csp;
 
@@ -26,16 +27,25 @@ final class RelayPage {
         this.korean = korean;
         String protocols = http && https ? "HTTP · HTTPS" : http ? "HTTP" : "HTTPS";
         String script = downloads.available() ? SCRIPT + PLATFORM_SCRIPT : SCRIPT;
-        csp = "default-src 'none'; connect-src 'self'; script-src 'sha256-"
-                + hash(script) + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+        // /guest always uses the small script. Only the desktop page sorts downloads by platform.
+        csp = "default-src 'none'; connect-src 'self'; script-src 'sha256-" + hash(SCRIPT) + "'"
+                + (downloads.available() ? " 'sha256-" + hash(script) + "'" : "")
+                + "; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
                 + "form-action 'none'; frame-ancestors 'none'";
         template = content(https, downloads).replace("@host", host).replace("@port", Integer.toString(port))
                 .replace("@protocols", protocols).replace("@script", script);
+        guestTemplate = guestContent(https).replace("@host", host).replace("@port", Integer.toString(port))
+                .replace("@protocols", protocols).replace("@script", SCRIPT);
         pac = pacScript(host + ":" + port, http, https);
     }
 
     String html(String client, LocalProxy.State state) {
         return template.replace("@client", client).replace("@state", state.name().toLowerCase(Locale.ROOT));
+    }
+
+    /** A phone-sized setup page for a second phone that has no zRelay app. */
+    String guestHtml(String client, LocalProxy.State state) {
+        return guestTemplate.replace("@client", client).replace("@state", state.name().toLowerCase(Locale.ROOT));
     }
 
     String pac() { return pac; }
@@ -70,14 +80,14 @@ final class RelayPage {
 
     private static final String SCRIPT = "'use strict';\n"
             + "const hero = document.getElementById('hero');\n"
-            + "const pac = document.getElementById('pac');\n"
-            + "const result = document.getElementById('result');\n"
-            + "document.getElementById('copy').addEventListener('click',async () => {\n"
-            + "  pac.focus(); pac.select();\n"
+            + "for (const button of document.querySelectorAll('button[data-copy]')) button.addEventListener('click',async () => {\n"
+            + "  const field = document.getElementById(button.dataset.copy);\n"
+            + "  const result = document.getElementById(button.dataset.result);\n"
+            + "  field.focus(); field.select(); field.setSelectionRange(0, field.value.length);\n"
             + "  let copied = false;\n"
             + "  try {\n"
             + "    if (navigator.clipboard && window.isSecureContext) {\n"
-            + "      await navigator.clipboard.writeText(pac.value); copied = true;\n"
+            + "      await navigator.clipboard.writeText(field.value); copied = true;\n"
             + "    } else copied = document.execCommand('copy');\n"
             + "  } catch (_) {}\n"
             + "  result.textContent = copied ? result.dataset.success : result.dataset.manual;\n"
@@ -119,7 +129,9 @@ final class RelayPage {
             + "  const timeout = setTimeout(() => controller.abort(), 3500);\n"
             + "  try {\n"
             + "    const response = await fetch('/status', {cache:'no-store', credentials:'omit', redirect:'error', signal:controller.signal});\n"
-            + "    const state = await response.text();\n"
+            + "    const grant = await response.text();\n"
+            // Both pages report web access. Connect must still see the distinct grant on the wire.
+            + "    const state = grant === 'web' ? 'approved' : grant;\n"
             + "    if (!response.ok || !['pending','approved','blocked','expired','exhausted'].includes(state)) throw Error();\n"
             + "    if (hero.dataset.state !== state) hero.dataset.state = state;\n"
             + "    failures = 0;\n"
@@ -195,16 +207,16 @@ final class RelayPage {
         if (!downloads.available()) return "";
         return "<section class=\"card\" id=\"connect\"><h2>"
                 + t("Download zRelay Connect", "zRelay Connect 다운로드") + "</h2><p class=\"notice\">"
-                + t("Approve this laptop to download directly from your phone.",
-                    "휴대전화에서 이 노트북을 승인하면 바로 내려받을 수 있어요.")
+                + t("Approve web access for this IP to download directly from the phone.",
+                    "휴대폰에서 이 IP의 웹 연결을 승인하면 바로 내려받을 수 있어요.")
                 + "</p><div class=\"files\"><p>"
                 + t("Choose your processor. The ZIP comes from your phone over Wi-Fi, even when you’re offline.",
                     "노트북의 프로세서를 선택하세요. 인터넷 없이도 Wi-Fi로 휴대전화에서 ZIP을 바로 받아요.")
                 + "</p><div id=\"platforms\">"
                 + platform(downloads, "macos", "macOS") + platform(downloads, "windows", "Windows")
                 + platform(downloads, "linux", "Linux") + "</div><p>"
-                + t("All apps is enabled by default. On Mac, scan the Wi-Fi QR in zRelay, compare the Mac device code and IP, approve the Mac key on the phone, and allow administrator access on each connection. Windows and Linux keep the manual path: enter the phone’s 12-character code on first pairing, then approve the matching IP. Windows needs Wintun. Linux needs GTK 3.24 and systemd-resolved.",
-                    "<b>모든 앱</b>은 기본으로 켜져 있습니다. Mac에서는 zRelay에서 Wi-Fi QR을 스캔하고 Mac 기기 코드와 IP를 대조한 뒤 휴대전화에서 Mac 키를 승인하세요. 연결할 때마다 관리자 권한을 허용합니다. Windows와 Linux는 기존 수동 경로를 유지합니다. 처음 페어링할 때 휴대전화의 12자리 코드를 입력한 뒤 일치하는 IP를 승인하세요. Windows에는 Wintun, Linux에는 GTK 3.24와 systemd-resolved가 필요합니다.")
+                + t("All apps is enabled by default. On Mac, scan the Wi-Fi QR in zRelay, compare the Mac device code and IP, approve the Mac key on the phone, and allow administrator access on each connection. For Windows, Linux or terminal Connect, enter the 12-character phone code on first pairing. For All apps, compare the temporary Connect code and laptop IP, then tap <b>Allow once</b>. Windows needs Wintun. Linux needs GTK 3.24 and systemd-resolved.",
+                    "<b>모든 앱</b>은 기본으로 켜져 있습니다. Mac에서는 zRelay에서 Wi-Fi QR을 스캔하고 Mac 기기 코드와 IP를 대조한 뒤 휴대전화에서 Mac 키를 승인하세요. 연결할 때마다 관리자 권한을 허용합니다. Windows·Linux와 터미널에서는 처음 등록할 때 휴대전화의 12자리 코드를 입력하세요. 모든 앱 연결 시 임시 Connect 기기 코드와 노트북 IP를 대조한 뒤 <b>한 번 승인</b>을 누르세요. Windows에는 Wintun, Linux에는 GTK 3.24와 systemd-resolved가 필요합니다.")
                 + "</p><p>"
                 + t("For a separate browser only, turn on <b>Auto proxy discovery</b> and keep TCP, UDP and ping off.",
                     "전용 브라우저만 사용하려면 <b>프록시 자동 검색</b>을 켜고 ‘TCP·UDP와 ping’을 끄세요.")
@@ -214,13 +226,12 @@ final class RelayPage {
                 + "</small></p></div></section>";
     }
 
-    private String content(boolean https, ConnectDownloads downloads) {
+    private String pageStart(String title, String styles) {
         return "<!doctype html><html "
             + t("lang=\"en\"",
                 "lang=\"ko\"")
             + "><head><meta charset=\"utf-8\"><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>zRelay · "
-            + t("Laptop setup",
-                "노트북 연결")
+            + title
             + "</title><link rel=\"icon\" href=\"data:,\"><style>*{box-sizing:border-box}"
             + ":root{color-scheme:light dark;--paper:#f7f7f7;--ink:#101010;--surface:#fff;--soft:#efefef;--line:#e3e3e3;--muted:#575757;"
             + "font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif;"
@@ -243,7 +254,6 @@ final class RelayPage {
             + ".card{margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:22px 26px;background:var(--surface)}"
             + ".card p{margin-top:7px}summary{cursor:pointer}summary::marker{font-size:.8em}summary:hover,footer a:hover{text-decoration:underline}"
             + "#hero:not([data-state=approved])~#diagnostics{display:none}#diagnostics .split{flex-wrap:wrap;gap:6px 12px}"
-            + (downloads.available() ? DOWNLOAD_STYLE : "")
             + "#webTest{padding:9px 14px;font-size:14px}#counters{white-space:pre-line;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}"
             + "#diagnostics summary{font-size:14px;margin-top:9px;color:var(--muted)}.copy{margin-top:14px;gap:8px}"
             + "input,button{font:inherit;font-size:14px;border-radius:9px;padding:12px;border:1px solid var(--line)}"
@@ -257,11 +267,88 @@ final class RelayPage {
             + ".brand{font-size:23px}main{padding:22px 14px}header{margin:0 3px 18px}.copy{flex-wrap:wrap}button{padding:12px 14px}}"
             + "@media(max-width:400px){.copy input,.copy button{width:100%;flex-basis:100%}}"
             + "@media(forced-colors:active){.hero,.card{border-color:CanvasText}.lamp:before{border-color:CanvasText}}"
-            + "</style></head><body><main>"
-            + "<header><span class=\"brand\">zRelay</span><small>2lab.ai　/　"
-            + t("Laptop setup",
-                "노트북 연결")
-            + "</small></header><section class=\"hero\" id=\"hero\" data-state=\"@state\"><div class=\"split\"><div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
+            + styles + "</style></head><body><main>"
+            + "<header><span class=\"brand\">zRelay</span><small>2lab.ai　/　" + title + "</small></header>";
+    }
+
+    private String copyFields(String field, String label, String value, String button, boolean mobile) {
+        String buttonId = field.equals("pac") ? "copy" : "copyHost";
+        String resultId = field.equals("pac") ? "result" : "hostResult";
+        String fallback = mobile ? t("Touch and hold the address, then tap Copy.", "주소를 길게 눌러 복사하세요.")
+                : t("Press ⌘C or Ctrl+C to copy the selected address.", "선택한 주소를 ⌘C 또는 Ctrl+C로 복사하세요.");
+        return "<div class=\"copy\"><input id=\"" + field + "\" aria-label=\"" + label
+                + "\" readonly dir=\"ltr\" value=\"" + value + "\"><button id=\"" + buttonId
+                + "\" type=\"button\" data-copy=\"" + field + "\" data-result=\"" + resultId + "\">"
+                + button + "</button></div><small class=\"copymsg\" id=\"" + resultId + "\" data-success=\""
+                + t("Address copied.", "주소를 복사했어요.") + "\" data-manual=\"" + fallback + "\" role=\"status\"></small>";
+    }
+
+    private String pacFields(boolean mobile) {
+        return copyFields("pac", t("PAC address", "자동 프록시 구성 주소"),
+                "http://@host:@port/proxy.pac", t("Copy URL", "주소 복사"), mobile);
+    }
+
+    private static final String GUEST_STYLE =
+              "main{max-width:560px}.hero{padding:19px 20px}.hero h1{font-size:clamp(25px,7.8vw,34px);margin:6px 0 8px;"
+            + "letter-spacing:-.02em;font-variant-numeric:tabular-nums}.card{padding:17px 19px}"
+            + ".split{flex-wrap:wrap;gap:4px 12px}.server{display:block;margin-top:14px;color:var(--muted);font-size:14px}"
+            + ".server+.copy{margin-top:4px}.copy input{font-size:16px;padding:9px 10px}.copy button{padding:10px 14px}"
+            + ".copymsg:empty{display:none}.port{display:flex;align-items:center;gap:14px;font-variant-numeric:tabular-nums;"
+            + "font-size:17px;margin:9px 0 12px}.port small{font-size:14px}.card summary{font-size:15px;padding-top:10px;"
+            + "border-top:1px solid var(--line)}summary,button{min-height:44px}.card details[open]{padding-bottom:8px}"
+            + "@media(min-width:350px){.server+.copy{flex-wrap:nowrap}.server+.copy input{flex:1 1 0}.server+.copy button{width:auto;flex-basis:auto}}";
+
+    private static String guestState(String state, String title, String help) {
+        return "<div data-show=\"" + state + "\"><span class=\"lamp\">" + title + "</span>"
+                + "<h1 dir=\"ltr\">@client</h1><p>" + help + "</p></div>";
+    }
+
+    private String guestContent(boolean https) {
+        return pageStart(t("Guest web access", "게스트 웹 연결"), GUEST_STYLE)
+            + "<section class=\"hero\" id=\"hero\" data-state=\"@state\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
+            + guestState("pending", t("This phone’s IP · Awaiting approval", "이 휴대폰의 IP · 승인 대기"),
+                t("On the sharing phone, approve web access only for the matching IP. This page updates automatically.",
+                    "공유하는 휴대폰에서 이 IP를 대조한 뒤 웹 연결을 승인하세요. 화면이 자동으로 바뀝니다."))
+            + guestState("approved", t("This phone’s IP · Web access approved", "이 휴대폰의 IP · 웹 승인 완료"),
+                t("Check the proxy below. Open a website and check for new replies here.",
+                    "아래 프록시 설정을 확인하세요. 웹사이트를 연 뒤 여기에서 응답 수가 늘었는지 확인하세요."))
+            + guestState("blocked", t("This phone’s IP · Blocked", "이 휴대폰의 IP · 차단됨"),
+                t("On the sharing phone, tap Unblock for this IP. Reload this page and check the new request.",
+                    "공유하는 휴대폰에서 이 IP의 차단을 해제하세요. 이 페이지를 새로고침하고 새 요청을 확인하세요."))
+            + guestState("expired", t("This phone’s IP · Request expired", "이 휴대폰의 IP · 요청 만료"),
+                t("Reload this page to request web access again.", "이 페이지를 새로고침해 웹 승인을 다시 요청하세요."))
+            + guestState("exhausted", t("This phone’s IP · Data limit reached", "이 휴대폰의 IP · 데이터 한도 도달"),
+                t("Increase the data limit on the sharing phone to resume.", "공유하는 휴대폰에서 한도를 늘리면 다시 이용할 수 있어요."))
+            + guestState("offline", t("Last IP · No response from zRelay", "마지막 IP · zRelay 응답 없음"),
+                t("Rejoin the private Wi-Fi. If the address changed, open the new setup page.",
+                    "전용 Wi-Fi에 다시 연결하세요. 주소가 바뀌었다면 새 안내 페이지를 여세요."))
+            + "</section><section class=\"card\"><div class=\"split\"><h2>" + t("Wi-Fi proxy", "Wi-Fi 프록시")
+            + "</h2><small>@protocols</small></div><p>"
+            + t("Edit the Wi-Fi network you joined by QR. Choose <b>Proxy → Manual</b>, enter both values and save.",
+                "QR로 연결한 Wi-Fi의 세부 설정에서 <b>프록시 → 수동</b>을 선택하세요. 아래 두 값을 입력하고 저장하세요.")
+            + "</p><label class=\"server\" for=\"server\">" + t("Proxy host", "프록시 서버") + "</label>"
+            + copyFields("server", t("Proxy host", "프록시 서버"), "@host", t("Copy host", "서버 복사"), true)
+            + "<div class=\"port\"><small>" + t("Port", "포트") + "</small><strong>@port</strong></div>"
+            + "<details><summary>" + t("Use a PAC URL instead", "자동 프록시 구성(PAC)으로 설정하기") + "</summary><p>"
+            + t("If this network offers automatic proxy configuration, paste this URL and save.",
+                "자동 프록시 구성을 지원하면 이 주소를 붙여넣고 저장하세요.")
+            + "</p>" + pacFields(true) + "</details></section>"
+            + "<section class=\"card\" id=\"diagnostics\"><div class=\"split\"><h2>" + t("Web traffic", "웹 통신")
+            + "</h2>" + (https ? "<button id=\"webTest\" type=\"button\" data-url=\"https://example.com/\">"
+                + t("Open example.com ↗", "example.com 열기 ↗") + "</button>" : "")
+            + "</div><p id=\"counters\" data-error=\"" + t("Retrying traffic check…", "통계를 다시 불러오고 있어요.")
+            + "\">" + t("Checking requests…", "요청을 확인하고 있어요.") + "</p><p>"
+            + t("If Requests stays flat, check the proxy. Reply counts connections that received data, even if the page didn’t finish loading.",
+                "요청 수가 그대로라면 프록시를 확인하세요. 페이지가 다 열리지 않아도 데이터를 받으면 응답 수가 늘어요.")
+            + "</p></section><footer>"
+            + t("Only apps that use this proxy can browse. Opening a website through it can also request approval. Restore the previous proxy setting when finished.",
+                "프록시를 따르는 앱에서만 웹을 이용할 수 있어요. 첫 웹 요청으로도 승인을 요청할 수 있습니다. 사용 후 프록시 설정을 원래대로 되돌리세요.")
+            + "</footer></main><script>@script</script></body></html>";
+    }
+
+    private String content(boolean https, ConnectDownloads downloads) {
+        return pageStart(t("Laptop setup", "노트북 연결"), downloads.available() ? DOWNLOAD_STYLE : "")
+            + "<section class=\"hero\" id=\"hero\" data-state=\"@state\"><div class=\"split\"><div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
             + "<div data-show=\"pending\"><span class=\"lamp\">"
             + t("Awaiting approval",
                 "승인 대기")
@@ -269,17 +356,17 @@ final class RelayPage {
             + t("Approve on your phone",
                 "휴대전화에서 승인하세요")
             + "</h1><p>"
-            + t("In zRelay, approve the laptop IP shown below.<br>This page updates automatically.",
-                "zRelay의 기기 승인 목록에서 아래 노트북 IP를 찾고 승인하세요.<br>승인되면 이 화면이 자동으로 바뀝니다.")
+            + t("In zRelay, approve web access for the matching laptop IP below.<br>This page updates automatically.",
+                "zRelay에서 아래 노트북 IP를 대조한 뒤 웹 연결을 승인하세요.<br>승인되면 이 화면이 자동으로 바뀝니다.")
             + "</p></div><div data-show=\"approved\"><span class=\"lamp\">"
             + t("Approved",
                 "승인 완료")
             + "</span><h1>"
-            + t("Your phone approved this laptop",
-                "휴대전화가 이 노트북을 승인했어요")
+            + t("Web access approved",
+                "웹 연결이 승인됐어요")
             + "</h1><p>"
-            + t("Run Connect or configure the web proxy below, then open a website to check your connection.",
-                "Connect를 실행하거나 아래 웹 프록시를 설정한 뒤 웹사이트를 열어 연결을 확인하세요.")
+            + t("Configure the proxy below and open a website. All apps requires separate approval in Connect.",
+                "아래 프록시를 설정한 뒤 웹사이트를 여세요. ‘모든 앱’은 Connect에서 별도 승인이 필요합니다.")
             + "</p></div><div data-show=\"blocked\"><span class=\"lamp\">"
             + t("Blocked",
                 "차단됨")
@@ -349,19 +436,7 @@ final class RelayPage {
             + "</summary><p>"
             + t("Save your existing proxy settings. Use the PAC address below or enter the proxy manually.",
                 "기존 설정을 기록한 후 아래 PAC 주소를 네트워크 설정에 입력하거나 프록시를 직접 설정하세요.")
-            + "</p><div class=\"copy\"><input id=\"pac\" aria-label=\""
-            + t("PAC address",
-                "자동 프록시 구성 주소")
-            + "\" readonly value=\"http://@host:@port/proxy.pac\"><button id=\"copy\" type=\"button\">"
-            + t("Copy URL",
-                "주소 복사")
-            + "</button></div><small class=\"copymsg\" id=\"result\" data-success=\""
-            + t("Address copied.",
-                "주소를 복사했어요.")
-            + "\" data-manual=\""
-            + t("Press ⌘C or Ctrl+C to copy the selected address.",
-                "선택한 주소를 ⌘C 또는 Ctrl+C로 복사하세요.")
-            + "\" role=\"status\"></small><ol><li><b>Mac</b>　"
+            + "</p>" + pacFields(false) + "<ol><li><b>Mac</b>　"
             + t("Go to System Settings → Network → Wi-Fi → Details → Proxies → Automatic proxy configuration and enter the URL.",
                 "시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시 → 자동 프록시 구성에서 URL을 입력하세요.")
             + "</li><li><b>Windows</b>　"

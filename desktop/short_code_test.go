@@ -22,6 +22,15 @@ func TestMacGrantNeedsMatchingPhoneSignature(t *testing.T) {
 			t.Fatalf("approval response %d misclassified", status)
 		}
 	}
+	t.Run("mac-approve", func(t *testing.T) { testDeviceGrant(t, false) })
+	t.Run("connect-approve", func(t *testing.T) { testDeviceGrant(t, true) })
+}
+
+func testDeviceGrant(t *testing.T, temporary bool) {
+	path, prefix := "/mac-approve", "zRelay-Mac-2"
+	if temporary {
+		path, prefix = "/connect-approve", "zRelay-Connect-2"
+	}
 	for _, tc := range []struct {
 		name, state string
 		ok          bool
@@ -50,7 +59,7 @@ func TestMacGrantNeedsMatchingPhoneSignature(t *testing.T) {
 					fmt.Fprint(w, challenge)
 					return
 				}
-				if r.Method != "POST" || r.URL.Path != "/mac-approve" || r.ContentLength != 0 {
+				if r.Method != "POST" || r.URL.Path != path || r.ContentLength != 0 {
 					t.Error("bad request")
 					w.WriteHeader(400)
 					return
@@ -61,7 +70,7 @@ func TestMacGrantNeedsMatchingPhoneSignature(t *testing.T) {
 					w.WriteHeader(400)
 					return
 				}
-				d := sha256.Sum256([]byte("zRelay-Mac-2 " + challenge + " " + sessionID + " " + addr + " " + v[1] + " " + pin))
+				d := sha256.Sum256([]byte(prefix + " " + challenge + " " + sessionID + " " + addr + " " + v[1] + " " + pin))
 				sig, err := base64.StdEncoding.DecodeString(v[3])
 				if err != nil || !ecdsa.VerifyASN1(&mac.PublicKey, d[:], sig) {
 					t.Error("Mac proof failed")
@@ -98,8 +107,12 @@ func TestMacGrantNeedsMatchingPhoneSignature(t *testing.T) {
 			}))
 			defer srv.Close()
 			p := phone{host: addr, port: srv.Listener.Addr().(*net.TCPAddr).Port, link: linkID{address: addr}, pin: pin, full: true, session: sessionID}
-			got, err := exchangeApproval(context.Background(), p, mac, func() bool { return true })
-			if got != tc.ok || err != tc.want {
+			got, err := exchangeDeviceApproval(context.Background(), p, mac, func() bool { return true }, temporary)
+			ok, want := tc.ok, tc.want
+			if temporary && tc.name == "saved" {
+				ok, want = false, errMacProof
+			}
+			if got != ok || err != want {
 				t.Fatalf("grant=%v, err=%v", got, err)
 			}
 		})

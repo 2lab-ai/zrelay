@@ -16,6 +16,7 @@ public final class EchoRelayTest implements LocalProxy.Gate {
     private EchoRelayTest() throws Exception {}
     public boolean local(String ip) { return ip.equals(loop.getHostAddress()); }
     public boolean allowed(String ip) { return approved; }
+    public boolean full(String ip) { return active(ip); }
     public LocalProxy.State status(String ip, boolean register) {
         return approved ? LocalProxy.State.APPROVED : LocalProxy.State.BLOCKED;
     }
