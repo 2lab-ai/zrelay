@@ -18,6 +18,7 @@ struct NetworkSnapshot {
     var lastInternet: Date?
     var lastTailscale: Date?
     var checking = false
+    var tailscaleRecovery = false
 
     mutating func expire(at now: Date) {
         if let date = lastInternet, !(0..<45).contains(now.timeIntervalSince(date)) {
@@ -176,6 +177,15 @@ struct LocalStatus: Decodable {
         return classify(data)
     }
 
+    /// Reattach a running, already-authenticated local daemon. This does not
+    /// switch accounts or open a browser. A login-required response is left for
+    /// the user so the app never loops through a credential flow.
+    static func reconnect(_ cancellation: CheckCancellation?) -> Bool {
+        guard let path = executable else { return false }
+        let result = capture(path, ["up", "--accept-dns=false"], timeout: 12, cancellation: cancellation)
+        return result?.success == true
+    }
+
     private static func terminate(_ command: Process, _ finished: DispatchSemaphore) {
         guard command.isRunning else { return }
         command.terminate()
@@ -332,6 +342,9 @@ final class NetworkMonitor: NSObject {
     private var web: URLSession?
     private var webID = 0
     private var automatic = false
+    private var recoveryToken: CheckCancellation?
+    private var recoveryAttempts = 0
+    private var nextRecovery: TimeInterval = 0
 
     func start(automatic: Bool = false) {
         guard timer == nil else { return }
@@ -363,6 +376,8 @@ final class NetworkMonitor: NSObject {
         path = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         clear()
+        recoveryToken?.cancel()
+        recoveryToken = nil
     }
 
     func refresh() { check(manual: true) }
@@ -402,6 +417,10 @@ final class NetworkMonitor: NSObject {
         statusToken?.cancel()
         statusToken = nil
         cancelWeb()
+        recoveryToken?.cancel()
+        recoveryToken = nil
+        recoveryAttempts = 0
+        snapshot.tailscaleRecovery = false
     }
 
     private func cancelWeb() {
@@ -452,6 +471,12 @@ final class NetworkMonitor: NSObject {
                     guard self.generation == epoch, !token.isCancelled else { return }
                     self.snapshot.tailscale = result
                     self.snapshot.lastTailscale = Date()
+                    if result == .offline || result == .stopped {
+                        self.reconnectTailscaleIfNeeded()
+                    } else if result == .online || result == .degraded || result == .needsLogin {
+                        self.recoveryAttempts = 0
+                        self.snapshot.tailscaleRecovery = false
+                    }
                     self.publish()
                 }
             }
@@ -472,6 +497,33 @@ final class NetworkMonitor: NSObject {
             }.start()
         }
         if manual || snapshot.checking != (web != nil || statusToken != nil) { publish() }
+    }
+
+    private func reconnectTailscaleIfNeeded() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard recoveryToken == nil, now >= nextRecovery, recoveryAttempts < 3,
+              LocalStatus.executable != nil else { return }
+        recoveryAttempts += 1
+        nextRecovery = now + 30
+        let token = CheckCancellation()
+        recoveryToken = token
+        snapshot.tailscaleRecovery = true
+        publish()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let restored = LocalStatus.reconnect(token)
+            DispatchQueue.main.async {
+                guard let self = self, self.recoveryToken === token else { return }
+                self.recoveryToken = nil
+                self.snapshot.tailscaleRecovery = false
+                if restored {
+                    self.recoveryAttempts = 0
+                    self.nextStatus = 0
+                    self.check(manual: true)
+                } else {
+                    self.publish()
+                }
+            }
+        }
     }
 
     static func selfTest() {

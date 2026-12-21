@@ -20,6 +20,38 @@ func pairingCode(_ input: String) -> String? {
     return input
 }
 
+// Keep accessory UI below the menu bar and outside the camera/notch safe area.
+// These pure helpers are also exercised by the offline self-test.
+func safeVisibleFrame(screenFrame: NSRect, visibleFrame: NSRect, safeAreaInsets: NSEdgeInsets) -> NSRect {
+    let safe = NSRect(x: screenFrame.minX + safeAreaInsets.left,
+                      y: screenFrame.minY + safeAreaInsets.bottom,
+                      width: max(0, screenFrame.width - safeAreaInsets.left - safeAreaInsets.right),
+                      height: max(0, screenFrame.height - safeAreaInsets.top - safeAreaInsets.bottom))
+    return safe.intersection(visibleFrame)
+}
+
+func notchFallbackFrame(screenFrame: NSRect, visibleFrame: NSRect, safeAreaInsets: NSEdgeInsets,
+                        size: NSSize = NSSize(width: 184, height: 48), margin: CGFloat = 8) -> NSRect? {
+    guard safeAreaInsets.top > 0 else { return nil }
+    let area = safeVisibleFrame(screenFrame: screenFrame, visibleFrame: visibleFrame,
+                                safeAreaInsets: safeAreaInsets)
+    guard !area.isNull, area.width >= size.width + margin * 2, area.height >= size.height + margin * 2 else { return nil }
+    return NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - margin,
+                  width: size.width, height: size.height)
+}
+
+func safeDetailFrame(screenFrame: NSRect, visibleFrame: NSRect, safeAreaInsets: NSEdgeInsets,
+                     size: NSSize = NSSize(width: 530, height: 690), margin: CGFloat = 16) -> NSRect {
+    let area = safeVisibleFrame(screenFrame: screenFrame, visibleFrame: visibleFrame,
+                                safeAreaInsets: safeAreaInsets)
+    guard !area.isNull else { return NSRect(origin: .zero, size: size) }
+    let width = min(size.width, max(1, area.width - margin * 2))
+    let height = min(size.height, max(1, area.height - margin * 2))
+    let x = min(max(area.minX + margin, area.midX - width / 2), area.maxX - width - margin)
+    let y = min(max(area.minY + margin, area.midY - height / 2), area.maxY - height - margin)
+    return NSRect(x: x, y: y, width: width, height: height)
+}
+
 enum Phase: String {
     case idle, joining, searching, approval, connecting, tunnel, browser
     case disconnected, error, fatal, stopping
@@ -186,9 +218,94 @@ private final class WiFiJoinTask: NSObject, @preconcurrency CLLocationManagerDel
 }
 
 @MainActor
+private final class NotchIndicatorView: NSView {
+    var onActivate: (() -> Void)?
+    private let phase = NSTextField(labelWithString: "")
+    private let metric = NSTextField(labelWithString: "")
+
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(calibratedWhite: 0.12, alpha: 0.98).cgColor
+        layer?.cornerRadius = 12
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        phase.font = .systemFont(ofSize: 12, weight: .semibold)
+        phase.textColor = .white
+        metric.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        metric.textColor = NSColor.white.withAlphaComponent(0.82)
+        for field in [phase, metric] {
+            field.isBezeled = false
+            field.drawsBackground = false
+            field.lineBreakMode = .byTruncatingTail
+            addSubview(field)
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(text("Open zRelay network status", "zRelay 네트워크 상태 열기"))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(_ value: StatusReadout) {
+        phase.stringValue = value.phase.title
+        metric.stringValue = value.warning.isEmpty ? value.bar : value.warning + " " + value.bar
+        phase.frame = NSRect(x: 14, y: 8, width: bounds.width - 86, height: 18)
+        metric.frame = NSRect(x: bounds.width - 70, y: 8, width: 56, height: 18)
+        metric.alignment = .right
+        setAccessibilityValue(value.summary)
+        toolTip = value.summary
+    }
+
+    override func mouseDown(with event: NSEvent) { onActivate?() }
+}
+
+@MainActor
+private final class NotchIndicatorPanel: NSPanel {
+    private let indicator: NotchIndicatorView
+    var onActivate: (() -> Void)? {
+        didSet { indicator.onActivate = onActivate }
+    }
+
+    init() {
+        indicator = NotchIndicatorView(frame: NSRect(x: 0, y: 0, width: 184, height: 48))
+        super.init(contentRect: indicator.frame, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        contentView = indicator
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        isMovableByWindowBackground = false
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(text("zRelay notch-safe status", "zRelay 노치 안전 상태"))
+    }
+
+    func update(_ value: StatusReadout) { indicator.update(value) }
+
+    func reposition(on screen: NSScreen?) {
+        guard let screen = screen,
+              let frame = notchFallbackFrame(screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
+                                             safeAreaInsets: screen.safeAreaInsets, size: frame.size) else {
+            orderOut(nil)
+            return
+        }
+        setFrame(frame, display: true)
+        orderFrontRegardless()
+    }
+}
+
+@MainActor
 final class RelayApp: NSObject, NSApplicationDelegate {
     private let menu = NSMenu()
     private var item: NSStatusItem?
+    private var notchPanel: NotchIndicatorPanel?
     private let monitor = NetworkMonitor()
     private let peers = PeerMonitor()
     private let panel = NetworkPanel()
@@ -230,7 +347,9 @@ final class RelayApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        // Keep the menu-bar footprint to one square glyph. A wide status item is
+        // the first thing macOS hides around a camera cutout.
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item?.button?.imagePosition = .imageOnly
         // Accessory apps do not inherit the standard Edit menu. Make paste and
         // select-all available to the secure pairing field.
@@ -244,6 +363,10 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = bar
         setupMenu()
         item?.menu = menu
+        notchPanel = NotchIndicatorPanel()
+        notchPanel?.onActivate = { [weak self] in self?.item?.button?.performClick(nil) }
+        NotificationCenter.default.addObserver(self, selector: #selector(screenParametersChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
         monitor.onUpdate = { [weak self] state in
             self?.snapshot = state
             self?.updateNetwork()
@@ -265,6 +388,8 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         // setup without a second helper installation or menu click.
         toggle()
     }
+
+    @objc private func screenParametersChanged() { updateNotchPanel() }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { item?.button?.performClick(nil) }
@@ -355,6 +480,8 @@ final class RelayApp: NSObject, NSApplicationDelegate {
             button.toolTip = value.summary
             button.setAccessibilityLabel(value.summary)
         }
+        notchPanel?.update(value)
+        updateNotchPanel()
         refreshItem.title = snapshot.checking ? text("Checking network…", "네트워크 확인 중…") :
             text("Refresh network and ping", "네트워크 및 ping 새로 고침")
         refreshItem.isEnabled = !snapshot.checking
@@ -363,6 +490,12 @@ final class RelayApp: NSObject, NSApplicationDelegate {
         chooseItem.isEnabled = picker == nil
         stopItem.isHidden = !peer.selected
         automaticItem.state = automatic ? .on : .off
+    }
+
+    private func updateNotchPanel() {
+        guard let panel = notchPanel else { return }
+        let screen = item?.button?.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        panel.reposition(on: screen)
     }
 
     @objc private func refreshNetwork() {
@@ -384,7 +517,12 @@ final class RelayApp: NSObject, NSApplicationDelegate {
             window.title = text("zRelay network details", "zRelay 네트워크 상세 정보")
             window.isReleasedWhenClosed = false
             window.contentView = content.view
-            window.center()
+            let screen = item?.button?.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
+            if let screen = screen {
+                window.setFrame(safeDetailFrame(screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
+                                                safeAreaInsets: screen.safeAreaInsets, size: content.view.bounds.size),
+                                display: false)
+            }
             detailsWindow = window
             details = content
         }
@@ -735,6 +873,19 @@ final class RelayApp: NSObject, NSApplicationDelegate {
 
     // Exercise actual menu controls on the Mac runner without starting a tunnel.
     func selfTest() {
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        let visible = NSRect(x: 0, y: 0, width: 1512, height: 950)
+        let notch = notchFallbackFrame(screenFrame: screen, visibleFrame: visible,
+                                       safeAreaInsets: NSEdgeInsets(top: 37, left: 0, bottom: 0, right: 0))
+        precondition(notch != nil && notch!.maxY <= visible.maxY && notch!.minY >= 0,
+                     "Notch fallback must stay within the safe visible frame")
+        precondition(notchFallbackFrame(screenFrame: screen, visibleFrame: visible,
+                                       safeAreaInsets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)) == nil,
+                     "Non-notch screens must not get a floating fallback")
+        let detailFrame = safeDetailFrame(screenFrame: screen, visibleFrame: visible,
+                                          safeAreaInsets: NSEdgeInsets(top: 37, left: 0, bottom: 0, right: 0))
+        precondition(detailFrame.maxY <= visible.maxY && detailFrame.minY >= 37,
+                     "Details window must stay below the notch safe area")
         setupMenu()
         refresh()
         precondition(modeItem.state == .off && modeItem.isEnabled && !checkItem.isEnabled)
