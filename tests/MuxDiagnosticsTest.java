@@ -41,6 +41,7 @@ public final class MuxDiagnosticsTest {
         LocalProxy.Gate gate = new LocalProxy.Gate() {
             public boolean local(String ip) { return IP.equals(ip); }
             public boolean allowed(String ip) { return local(ip); }
+            public boolean full(String ip) { return active(ip); }
             public LocalProxy.State status(String ip, boolean register) {
                 return local(ip) ? LocalProxy.State.APPROVED : LocalProxy.State.BLOCKED;
             }

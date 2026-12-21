@@ -25,3 +25,13 @@
 | P1 | feat/approval-first | Mac primary flow | Mac QR/key approval and helper startup are wired | desktop/mac_menu.go, ui/macos/main.swift | ✅ | physical admin prompt not run | mac_engine, mac_join | CI + 176 renders + JavaApproval | 2026-12-21 |
 | P3 | feat/approval-first | Android approval UI | Mac pending, one-tap, remembered, unblock and QR states render | MainActivity.java, MacTrust.java, WifiJoinQr.java | ✅ | physical phone UI not run | android_start | SDK36 compile, consent/QR tests, dual emulator | 2026-12-21 |
 | P4 | feat/approval-first | docs/release | English/Korean docs and v0.3.7 stable assets are current | README*, docs/*, release v0.3.7 | ✅ | inventory dispatch denied by GitHub integration | pairing_guides | product text, policy, CI, checksums, Homebrew 0.3.7 | 2026-12-21 |
+
+## R3 — closed 2026-12-21
+
+- measured P2✅ · result: rotating six-digit fallback remains bounded, single-use and separate from traffic approval. Windows/Linux/terminal temporary Connect approval uses a distinct per-process key.
+
+### Closed rows
+
+| ID | Source | Universe Item | Observable Acceptance | AS-IS Evidence | Status | Gap | Dispatch | Verification Evidence | Last Measured |
+|---|---|---|---|---|---|---|---|---|---|
+| P2 | release038 | Rotating fallback and manual Connect | six-digit selection and temporary Connect keys cannot persist or bypass phone approval | ApprovalCode.java, MacTrust.java, desktop/manual_approval.go | ✅ | physical UI remains external | pairing | ApprovalCode, MacTrust, Java/Go interop, Go race/vet | 2026-12-21 |

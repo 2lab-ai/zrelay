@@ -19,6 +19,7 @@ public final class MuxServerTest {
         volatile boolean approved;
         public boolean local(String ip) { return ip.startsWith("127.0.0."); }
         public boolean allowed(String ip) { throw new AssertionError("Refreshed idle grant"); }
+        public boolean full(String ip) { return active(ip); }
         public LocalProxy.State status(String ip, boolean register) {
             if (register) throw new AssertionError("Registered through carrier");
             return approved && local(ip) ? LocalProxy.State.APPROVED : LocalProxy.State.BLOCKED;

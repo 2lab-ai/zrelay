@@ -1,5 +1,12 @@
 # No-install Internet SSOT
 
+## Guest Wi-Fi · 2026-12-21
+
+> /goal 이 기능 포함하여 1.0에 걸맞는 기능 포함하여 릴리즈 끝까지 진행해줘
+> (1번으로 zrealy 폰 앱에서 qr을 출력하고 다른 폰에서 해당 qr만 읽어서 자동으로 연결되도록
+
+The other phone joins the **same zRelay private Wi-Fi** with its camera. Keep the sender's own Android hotspot settings out of this flow. The QR joins Wi-Fi without typing a password. Public HTTP and HTTPS are enabled after fresh consent by default. Preserve saved protocol choices. The first proxied request can trigger per-session web approval without opening a setup page. A receiver that does not import a proxy from its OS needs one proxy setting on that Wi-Fi. Never infer working web access from association or approval alone.
+
 ## User request verbatim
 
 > 그리고 지금 0.3.4로 내 다른 휴대폰으로 와이파이 연결하고 승인했는데 자동으로 인터넷 사용을 못하네? 이쪽도 지금 하던 작업(0.3.5)을 하고 나서 0.3.6으로 해결해줘 뭔가 방법을 찾아줘 그냥 연결하고 수락누르면 즉시 인터넷 사용할수 있도록 별도 설치 없이

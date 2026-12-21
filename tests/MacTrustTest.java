@@ -42,6 +42,17 @@ public final class MacTrustTest {
         return nonce+"."+Base64.getEncoder().encodeToString(pair.getPublic().getEncoded())
                 +"."+Base64.getEncoder().encodeToString(s.sign());
     }
+    private String boundSign(DiscoveryProof identity,boolean temporary) throws Exception {
+        String nonce=trust.request(A,"/mac-challenge",null);
+        String request="abcdefabcdefabcdefabcdefabcdefab";
+        String prefix=temporary?"zRelay-Connect-2 ":"zRelay-Mac-2 ";
+        Signature s=Signature.getInstance("SHA256withECDSA");
+        s.initSign(pair.getPrivate());
+        s.update((prefix+nonce+" "+identity.session+" "+A+" "+request+" "+identity.fingerprint)
+                .getBytes(StandardCharsets.US_ASCII));
+        return nonce+"."+request+"."+Base64.getEncoder().encodeToString(pair.getPublic().getEncoded())
+                +"."+Base64.getEncoder().encodeToString(s.sign());
+    }
     private String login(String ip) throws Exception {
         policy.status(ip,true);
         return trust.respond(ip,sign(pair,ip,trust.respond(ip,null),SESSION));
@@ -49,7 +60,8 @@ public final class MacTrustTest {
     private void policyTests() throws Exception {
         start();
         policy.status(A,true);
-        assert policy.set(A,true)&&"once".equals(login(A))&&keys.saved.isEmpty();
+        assert policy.approve(A,null)&&"pending".equals(login(A))&&keys.saved.isEmpty();
+        assert policy.active(A)&&!meter.full(A);
         assert trust.remember(A,digest)&&"approved".equals(login(A));
         keys.saved.clear();
         start();
@@ -151,10 +163,63 @@ public final class MacTrustTest {
             }finally{proxy.close();}
         }
     }
+    private void temporaryConnect() throws Exception {
+        start();
+        keys.saved.clear();
+        KeyPairGenerator generator=KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        DiscoveryProof identity=new DiscoveryProof(generator.generateKeyPair(),"192.168.49.1",8787,false,true);
+        trust=new MacTrust(identity,policy,meter,keys,()->now);
+        policy.status(A,true);
+        NetworkPolicy.Client initial=policy.snapshot().get(0);
+        String connect="/connect-approve", mac="/mac-approve";
+        assert trust.request(A,mac,boundSign(identity,true))==null;
+        assert trust.request(A,connect,boundSign(identity,false))==null;
+        assert policy.matches(initial);
+        String credential=boundSign(identity,true);
+        assert trust.request(A,connect,credential).startsWith("pending.");
+        assert trust.request(A,connect,credential)==null;
+        NetworkPolicy.Client row=policy.snapshot().get(0);
+        assert row.temporary&&!row.keyGrant&&row.mac.equals(digest)&&row.requestId!=initial.requestId;
+        assert !policy.matches(initial)&&!trust.remember(A,digest)&&keys.saved.isEmpty();
+        assert trust.request(A,mac,boundSign(identity,false))==null;
+        assert policy.matches(row)&&policy.approve(A,digest);
+        assert trust.request(A,connect,boundSign(identity,true)).startsWith("once.");
+        assert !trust.remember(A,digest)&&keys.saved.isEmpty();
+        assert policy.approvedKey(A,digest,true)&&!policy.approvedKey(A,digest,false);
+        assert trust.request(A,mac,boundSign(identity,false))==null;
+        assert trust.respond(A,sign(pair,A,trust.respond(A,null),identity.session))==null;
+        assert !policy.identify(A,"another-key",true,false)&&policy.approvedKey(A,digest,true);
+        now+=60_000;
+        assert policy.expire().contains(A);
+        assert trust.request(A,connect,boundSign(identity,true)).startsWith("pending.");
+        assert !meter.full(A)&&!trust.remember(A,digest);
+        assert trust.block(A).contains(A)&&policy.unblock(A);
+        assert !policy.snapshot().get(0).temporary;
+
+        // A pre-existing saved digest must never authorize a temporary login.
+        start();
+        trust=new MacTrust(identity,policy,meter,keys,()->now);
+        keys.saved.add(digest);
+        policy.status(A,true);
+        assert policy.approve(A,null);
+        assert trust.request(A,connect,boundSign(identity,true)).startsWith("pending.");
+        assert !meter.full(A)&&!trust.remember(A,digest);
+        assert policy.approve(A,digest);
+        assert trust.request(A,connect,boundSign(identity,true)).startsWith("once.");
+        assert trust.block(A).contains(A)&&keys.saved.contains(digest);
+        start();
+        trust=new MacTrust(identity,policy,meter,keys,()->now);
+        policy.status(A,true);
+        assert trust.request(A,mac,boundSign(identity,false)).startsWith("approved.");
+        assert trust.request(A,connect,boundSign(identity,true))==null;
+        assert policy.approvedKey(A,digest,false)&&!policy.approvedKey(A,digest,true);
+    }
     public static void main(String[] args)throws Exception {
         MacTrustTest t=new MacTrustTest();
         t.policyTests();
         t.sockets();
-        System.out.println("Mac trust PASS: signed session/IP, replay, consent, reconnect, revoke, idle, quota, HTTP framing");
+        t.temporaryConnect();
+        System.out.println("Mac trust PASS: signed session/IP, temporary Connect role, replay, consent, reconnect, revoke, idle, quota, HTTP framing");
     }
 }

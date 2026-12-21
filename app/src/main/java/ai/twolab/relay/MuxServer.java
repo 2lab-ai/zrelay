@@ -111,7 +111,7 @@ final class MuxServer implements Closeable {
         try { carrier.close(); } catch (IOException ignored) {}
     }
 
-    private boolean active() { return !closing && carrier.isOpen() && gate.active(ip); }
+    private boolean active() { return !closing && carrier.isOpen() && gate.full(ip); }
 
     void run(byte[] prefetched, int offset, int length) throws IOException {
         try {

@@ -97,13 +97,13 @@ public final class SettingsActivity extends RelayScreen {
                 "모든 앱 모드에서는 전 기기가 이 한도를 공유합니다. 직접 연결은 최대 192개이며, 휴대전화에 따라 실제 연결 수가 더 적을 수 있습니다."),13,muted,false,5);
         http=option(network,"HTTP  ·  80",4);
         https=option(network,"HTTPS  ·  443",5);
-        text(network,tr("Plain HTTP can expose addresses, passwords and page contents in transit. Keep it off unless required.",
-                "일반 HTTP는 전송 중 주소와 비밀번호, 페이지 내용이 노출될 수 있습니다. 필요한 경우에만 켜세요."),13,muted,false,6);
+        text(network,tr("Approved guests can use the web protocols selected here. Both are on by default. Plain HTTP can expose addresses, passwords and page contents. Turn it off for HTTPS only.",
+                "게스트 IP를 승인하면 여기서 선택한 웹 프로토콜만 허용됩니다. 기본적으로 두 가지 모두 켜져 있습니다. 일반 HTTP는 주소와 비밀번호, 페이지 내용이 노출될 수 있습니다. HTTPS만 허용하려면 HTTP를 끄세요."),13,muted,false,6);
         http.setOnCheckedChangeListener((v,on)->allowOne(http,https,on));
         https.setOnCheckedChangeListener((v,on)->allowOne(https,http,on));
         extended=option(network,tr("TCP, UDP and ping","TCP·UDP와 ping"),18);
-        text(network,tr("Approved laptops can ping public hosts (ICMP Echo) and use TCP and UDP ports 1–65535, including 80 and 443 regardless of web settings. Use encrypted connections.",
-                "승인한 노트북에서 공인 주소로 ping(ICMP Echo)을 보내고 TCP·UDP 1~65535번 포트를 사용할 수 있습니다. 웹 설정과 관계없이 80번과 443번도 포함됩니다. 암호화된 연결을 사용하세요."),13,muted,false,6);
+        text(network,tr("Match the Connect or Mac code and IP before approving the signed request. With discovery off, approve the laptop’s manual connection separately. This allows ping (ICMP Echo) and TCP and UDP ports 1–65535 on public hosts, including 80 and 443 regardless of web settings. Use encrypted connections.",
+                "Connect 또는 Mac 기기 코드와 IP를 대조한 뒤 서명된 요청을 승인하세요. 자동 검색을 끈 경우에는 노트북의 수동 연결을 별도로 승인하세요. 공인 주소로 ping(ICMP Echo)과 TCP·UDP 1~65535번 포트를 허용합니다. 웹 설정과 관계없이 80번과 443번도 포함됩니다. 암호화된 연결을 사용하세요."),13,muted,false,6);
         splice=option(network,tr("Kernel relay (splice)","커널 중계(splice)"),17);
         text(network,tr("Reduces copying during large transfers. zRelay uses the standard relay if you turn this off, set a session limit or use an unsupported device.",
                 "대용량 전송 시 데이터 복사를 줄입니다. 이 옵션을 끄거나 공유 한도를 설정하면 기본 방식으로 중계합니다. 미지원 기기에서도 기본 방식을 사용합니다."),13,muted,false,5);

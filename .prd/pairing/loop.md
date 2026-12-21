@@ -14,7 +14,6 @@ Status: in-progress
 
 | ID | Status | Scope | Evidence |
 |---|---|---|---|
-| P2 | 🚪 | Six-digit rotating fallback if Mac-key approval is unavailable | `.prd/11-pairing-and-wifi.md` |
 
 ## Open gaps
 
@@ -28,3 +27,4 @@ Status: in-progress
 - Android host gate passes Java, relay and policy suites with JDK 21. Its Darwin native C probe remains Linux-only and fails on macOS for `getrandom`, `GRND_NONBLOCK`, `SOCK_NONBLOCK` and `SOCK_CLOEXEC`.
 - 2026-12-21: Java/Go approval interop passes for signed one-tap, pending, deny, stale session, IP-only rejection, remembered key, six-digit rotation, expiry, reuse and rate limiting.
 - 2026-12-21: Mac QR Vision round-trips pass for six synthetic Android QR symbols. Physical camera and physical Wi-Fi handoff remain unexecuted.
+- 2026-12-21: Windows/Linux/terminal All apps uses a per-process Connect P-256 key and the connect-approve endpoint. Phone code, Connect code and laptop IP are distinct. Temporary keys cannot be remembered. Go race/vet, Java interop and cross-build compile checks pass.

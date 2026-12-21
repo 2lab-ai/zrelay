@@ -38,6 +38,11 @@ func TestNativeControls(t *testing.T) {
 		t.Fatal("window self-test failed")
 	}
 	defer user("DestroyWindow", ui.hwnd)
+	const request = "AABB-CCDD-EEFF · 192.168.49.101"
+	ui.render(status{"approval", request})
+	if getText(ui.phone) != request {
+		t.Fatal("the Connect code and PC address must be visible without a phone label")
+	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestUIChild$")
 	cmd.Env = append(os.Environ(), "ZRELAY_GUI_FIXTURE=enabled")
 	events := make(chan status, 10)

@@ -388,15 +388,13 @@ func run() error {
 		}
 	}
 	go m.discover(ctx, host, replies)
+	manualTunnel := interactiveTunnel{register: register, approve: requestConnectApproval, launch: launchTunnel}
 	connect := func(ctx context.Context, p phone, system bool) (func() error, error) {
 		if macPrimaryRequested && !p.full {
 			return nil, errors.New(msg("Turn on All apps on the phone.", "휴대전화에서 모든 앱을 켜세요."))
 		}
 		if useAllApps(p, system, unattended) {
-			if err := register(ctx, p); err != nil {
-				return nil, registrationError{err}
-			}
-			return launchTunnel(ctx, p, m.ui.helperEvent(p))
+			return manualTunnel.connect(ctx, p, m.ui.helperEvent(p))
 		}
 		return activate(ctx, p, system)
 	}
@@ -436,7 +434,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 	var entered string
 	var warned bool
 	var lastTry time.Time
-	var failed phone
+	var failed, pending phone
 	started := time.Now()
 	var hint bool
 	for {
@@ -477,7 +475,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					return err
 				}
 				pin, entered, warned = "", "", false
-				failed = phone{}
+				failed, pending = phone{}, phone{}
 				lastTry = time.Time{}
 				m.rediscover()
 				m.ui.emit("pairing", "")
@@ -489,7 +487,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					return err
 				}
 				lastTry = time.Time{}
-				failed = phone{}
+				failed, pending = phone{}, phone{}
 				m.rediscover()
 				if pin == "" {
 					m.ui.emit("pairing", "")
@@ -523,7 +521,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 						return err
 					}
 					lastTry = time.Time{}
-					failed = phone{}
+					failed, pending = phone{}, phone{}
 					m.rediscover()
 					continue
 				}
@@ -599,19 +597,38 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			}
 			// A temporary desktop startup failure must not strand a login
 			// session. Never repeat system confirmation or retry a manual failure.
-			if failed.sameSession(q.phone) && (system || m.login == nil || !elapsed(time.Now(), lastTry, time.Minute)) || time.Since(lastTry) < 5*time.Second {
+			interval := 5 * time.Second
+			if pending == q.phone {
+				interval = time.Second
+			}
+			if failed.sameSession(q.phone) && (system || m.login == nil || !elapsed(time.Now(), lastTry, time.Minute)) || time.Since(lastTry) < interval {
 				continue
 			}
 			if !m.links().contains(q.phone) {
 				continue
 			}
 			lastTry = time.Now()
-			m.ui.emit("connecting", q.host)
+			if !useAllApps(q.phone, system, m.login != nil) {
+				m.ui.emit("connecting", q.host)
+			}
 			cleanup, err := connect(ctx, q.phone, system)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil
 				}
+				// Retry only on fresh discovery, leaving the input loop free to cancel.
+				if wait, ok := err.(approvalPending); ok {
+					if pending != q.phone {
+						m.ui.emit("approval", wait.detail)
+						if m.ui == nil {
+							fmt.Println(msg("Check the Connect code and this computer’s IP on the phone, then tap Allow once.",
+								"휴대전화에서 Connect 기기 코드와 이 컴퓨터의 IP를 대조한 뒤 한 번 승인을 누르세요."), wait.detail)
+						}
+					}
+					pending = q.phone
+					continue
+				}
+				pending = phone{}
 				if _, ok := err.(registrationError); !ok {
 					// Do not repeat system prompts or relaunch a failing browser.
 					failed = q.phone
@@ -619,22 +636,17 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					if m.login != nil {
 						fmt.Println(msg("Browser unavailable. Retrying in a minute.", "브라우저를 열지 못했습니다. 1분 뒤 다시 시도합니다."), err)
 					} else {
-						fmt.Println(msg("Proxy setup failed. Press r + Enter to retry.", "프록시 설정 실패. 다시 시도하려면 r + Enter를 누르세요."), err)
+						fmt.Println(msg("Connection failed. Press r + Enter to retry.", "연결 실패. 다시 시도하려면 r + Enter를 누르세요."), err)
 					}
 				} else {
-					if q.full && !system && m.login == nil {
-						m.ui.emit("approval", q.host)
-						fmt.Println(msg("Approve this laptop on the phone. Checking again…", "휴대전화에서 이 노트북을 승인하세요. 다시 확인 중입니다."))
-					} else {
-						m.ui.emit("disconnected", "")
-						fmt.Println(msg("Connection failed. Retrying…", "연결 실패. 다시 시도합니다."), err)
-					}
+					m.ui.emit("disconnected", "")
+					fmt.Println(msg("Connection failed. Retrying…", "연결 실패. 다시 시도합니다."), err)
 				}
 				fmt.Println(msg("Manual setup page", "수동 연결 주소"), q.origin())
 				continue
 			}
 			hint = true
-			failed = phone{}
+			failed, pending = phone{}, phone{}
 			active = connection{q.phone, q.at, cleanup}
 			if active.expired(time.Now(), system) || !m.links().contains(q.phone) {
 				if err := stop(); err != nil {

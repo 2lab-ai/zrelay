@@ -21,6 +21,7 @@ public final class MuxFixture {
                 return allowed(peer) ? LocalProxy.State.APPROVED : LocalProxy.State.BLOCKED;
             }
             public boolean allowed(String peer) { return local(peer) && approved.get(); }
+            public boolean full(String peer) { return active(peer); }
             public void bytes(String peer, long up, long down) {}
         }, 64);
         MuxServer.Connector connector = new MuxServer.Connector() {

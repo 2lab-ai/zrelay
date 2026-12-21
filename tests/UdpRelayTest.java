@@ -19,6 +19,7 @@ public final class UdpRelayTest {
             return approved ? LocalProxy.State.APPROVED : LocalProxy.State.BLOCKED;
         }
         public boolean allowed(String ip) { return approved; }
+        public boolean full(String ip) { return active(ip); }
         public boolean exhausted() { return remaining == 0; }
         public synchronized boolean reservePacket(int n) {
             if (remaining < n) return false;

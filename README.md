@@ -12,8 +12,8 @@ Choose the device that needs internet. The sharing phone needs Android 11 or lat
 | Device | How to connect |
 |---|---|
 | [Mac](#get-connected) | Scan the phone’s Wi-Fi QR in the zRelay menu, check the Mac device code and IP on both screens, then approve on the phone. |
-| [Windows or Linux](docs/CONNECT.md#first-connection) | Join the private Wi-Fi and enter the phone’s 12-character manual code in Connect on first pairing. |
-| [Another phone, no installation](docs/PROXY-SETUP.md#another-phone) | Use Android’s hotspot for internet across apps. For web only, join zRelay’s private Wi-Fi and set a manual proxy. |
+| [Windows or Linux](docs/CONNECT.md#manual-pairing) | Pair once with the 12-character phone code. For All apps, match the Connect code and laptop IP, then tap **Allow once** on the phone. |
+| [Another phone, no installation](docs/PROXY-SETUP.md#another-phone) | Scan the guest QR to join zRelay Wi-Fi. Set the web proxy for this network on first use. |
 | [Laptop browser, no installation](docs/PROXY-SETUP.md#use-a-pac-url) | Use the phone’s proxy configuration URL (PAC) in a browser that supports it. |
 
 ## Install
@@ -33,7 +33,7 @@ Run `zrelay` to reopen the app. The command-line client is `zrelay-connect`. On 
 **Install from ZIP** · If you already have the ZIP from GitHub Releases, skip to step 3. Otherwise [download it from the phone](docs/PROXY-SETUP.md#download-connect-from-the-phone) over local Wi-Fi.
 
 1. For an offline download, [start sharing](#get-connected) on Android. Tap **Show** for the password and join the displayed Wi-Fi in your laptop’s network settings. Enter the full address under **Open on your laptop** in the laptop browser, including `http://` and the port.
-2. Match **Laptop IP** on the page with the phone’s request. Tap **Allow** on the phone and download the ZIP for your OS and CPU.
+2. Match **Laptop IP** on the page with the phone’s request. Tap **Allow web** on the phone and download the ZIP for your OS and CPU.
 3. Compare its SHA-256 with **Verify Connect download** on the phone or the matching GitHub release. Extract the entire folder.
 
 | Platform | Open from ZIP | Where to find the app |
@@ -50,17 +50,17 @@ For the Mac menu, install the app first. To download it offline, follow steps 1 
 
 1. On Android, enable mobile data and Wi-Fi and turn off the system hotspot. **All apps** is on after installation or reset. Updates preserve a saved opt-out. Turn it back on for laptop apps if needed. Tap **Start Wi-Fi**, read the notice and grant the requested permissions.
 2. If Android opens Wi-Fi settings, disconnect from the current network and leave Wi-Fi on. Return to zRelay to resume setup. Wait for **Private Wi-Fi is ready**.
-3. On the phone, tap **Show Wi-Fi QR**. On the Mac, open `zRelay.app` and choose **Scan Wi-Fi QR code…** in the menu bar. Allow Camera, scan, check the network name and choose **Join**. Allow Location Services so zRelay can verify the Wi-Fi name. No password entry is needed. If already on this Wi-Fi, open the app and skip the scan.
+3. On the phone, tap **Mac · Show Wi-Fi QR**. On the Mac, open `zRelay.app` and choose **Scan Wi-Fi QR code…** in the menu bar. Allow Camera, scan, check the network name and choose **Join**. Allow Location Services so zRelay can verify the Wi-Fi name. No password entry is needed. If already on this Wi-Fi, open the app and skip the scan.
 4. Close the QR on the phone. Compare the Mac device code and IP in the Mac menu with the request on the phone. Only if both match, tap **Allow once**. After Connect verifies the signed approval, authorize temporary routes and DNS in the macOS system prompt. Wait for **Connected · All apps**.
 5. Open an HTTPS site or use SSH. Keep Connect running. Select **Disconnect** to restore network settings and tap **Stop sharing** on the phone.
 
-**Windows, Linux and terminal users** can [join manually](docs/CONNECT.md#manual-pairing). Stay connected if Wi-Fi reports “No internet.” Restore any proxy settings you changed for zRelay before using All apps. For Mac startup at login, disconnect the menu app and use [`zRelay.command`](docs/CONNECT.md#mac-wi-fi). Both the terminal and automatic setup use the 12-character manual code for first pairing.
+**Windows, Linux and terminal users** can [join manually](docs/CONNECT.md#manual-pairing). Stay connected if Wi-Fi reports “No internet.” Restore any proxy settings you changed for zRelay before using All apps. On first pairing, enter the 12-character phone code. For All apps, compare the temporary Connect device code and laptop IP on both screens, then tap **Allow once**. For automatic Mac login, disconnect the menu app and [register your Mac with `zRelay.command`](docs/CONNECT.md#mac-wi-fi).
 
 ## Another phone without installing an app
 
-For internet across apps, stop private sharing and tap **Other phone · Android Wi-Fi hotspot → Open settings**. Enable a password-protected hotspot and use Android’s own QR or password. Anyone with the password can join. Android controls access and shutdown. zRelay cannot approve, limit or meter this traffic. Carrier charges and tethering limits may apply.
-
-For [web access over private Wi-Fi](docs/PROXY-SETUP.md#another-phone), tap **Show Wi-Fi QR** and scan with the other phone. Open the displayed local address, approve the matching IP on the sharing phone and set the other phone’s Wi-Fi proxy to **Manual**. Only proxy-aware apps can browse.
+1. On the sharing phone, tap **Start Wi-Fi → Other phone · Wi-Fi QR**. Scan with the other phone’s camera and confirm the connection. No password entry is needed.
+2. The QR supplies Wi-Fi credentials only. On first use, save the displayed host and port under **Proxy → Manual** on that Wi-Fi network. You can also [use the PAC URL](docs/PROXY-SETUP.md#another-phone).
+3. Open a website. On the sharing phone, match the IP and tap **Allow web**. Reload if needed. Browsers and apps that use the proxy can access HTTP and HTTPS.
 
 ## Tailscale on Mac
 
@@ -81,7 +81,7 @@ Check sign-in with `tailscale status` and [test a peer separately](docs/CONNECT.
 | Mode | Scope |
 |---|---|
 | [All apps](docs/CONNECT.md#all-apps) · default | Temporarily routes outbound public IPv4 and IPv6 (`2000::/3`) TCP and UDP ports 1–65535 and ICMP Echo through the phone. Connect sets Cloudflare DNS (`1.1.1.1`, `1.0.0.1`). |
-| [Web](docs/PROXY-SETUP.md#use-a-pac-url) | HTTPS on port 443. Plain HTTP on port 80 is optional. Use PAC, manual settings or [a separate browser window](docs/CONNECT.md#optional-browser-setup). |
+| [Web](docs/PROXY-SETUP.md#use-a-pac-url) | HTTPS on 443 and HTTP on 80 are enabled on fresh setup. You can disable plain HTTP in Settings. Use PAC, manual settings or [a separate browser window](docs/CONNECT.md#optional-browser-setup). |
 | [Individual ports](docs/CONNECT.md#port-forwarding) | Map a local port to one public TCP or UDP service or request a single phone-side ping. No system routing changes. |
 
 All apps uses a virtual network interface. Applications with their own routes or DNS settings can take a different path. zRelay adds no VPN encryption. Use HTTPS, SSH or other encrypted protocols.

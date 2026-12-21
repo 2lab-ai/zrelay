@@ -47,11 +47,15 @@ public final class ApprovalFixture implements AutoCloseable {
         host.setAccessible(true);
         host.setInt(policy,0x7f000002);
         if(!policy.local(PEER)||policy.local("127.0.0.2"))throw new AssertionError("bad fixture subnet");
-        relay=new LocalProxy((Inet4Address)InetAddress.getByName(PEER),0,policy,
+        SessionMeter meter=new SessionMeter(policy,0);
+        relay=new LocalProxy((Inet4Address)InetAddress.getByName(PEER),0,meter,
                 (h,p)->{throw new AssertionError("unexpected uplink");},
-                true,true,false,16,null,ConnectDownloads.NONE,true,null,null);
+                true,true,false,16,null,ConnectDownloads.NONE,true,null,null,new MuxServer.Connector(){
+                    public java.nio.channels.SocketChannel tcp(InetAddress ip,int port){throw new AssertionError();}
+                    public MuxServer.UdpRoute udp(InetAddress ip,int port){throw new AssertionError();}
+                });
         DiscoveryProof identity=new DiscoveryProof(key,AP,relay.port(),false,true);
-        trust=new MacTrust(identity,policy,new SessionMeter(policy,0),saved,()->now);
+        trust=new MacTrust(identity,policy,meter,saved,()->now);
         relay.setMacResponder(trust);
         relay.setDiscoveryResponder((request,ip)->identity.reply(request,request.length,ip));
         return relay.port();
@@ -65,14 +69,16 @@ public final class ApprovalFixture implements AutoCloseable {
             case "open": trust.codes.start(); // fall through to read the phone display
             case "display": return Integer.parseInt(trust.codes.display());
             case "saved": return saved.keys().size();
-            case "ip": policy.status(PEER,true); return !policy.active(PEER)&&policy.set(PEER,true) ? 1 : 0; // Existing web IP row.
+            case "ip": policy.status(PEER,true); return policy.approve(PEER,null) ? 1 : 0;
             case "deny": return trust.block(PEER).contains(PEER)?1:0;
             case "allow":
+            case "connect-allow":
             case "remember":
                 for(NetworkPolicy.Client c:policy.snapshot()){
                     if(PEER.equals(c.ip)&&c.mac!=null&&MacTrust.code(c.mac).equals(fields[1])){
-                        boolean ok="remember".equals(fields[0])?trust.remember(c.ip,c.mac):policy.approve(c.ip,c.mac);
-                        return ok?1:0;
+                        if("remember".equals(fields[0]))return trust.remember(c.ip,c.mac)?1:0;
+                        boolean connect="connect-allow".equals(fields[0]);
+                        return c.temporary==connect&&policy.approve(c.ip,c.mac)?1:0;
                     }
                 }
                 return 0;

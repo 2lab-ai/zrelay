@@ -2,7 +2,7 @@
 
 [한국어 안내](#한국어) · [First connection](#first-connection) · [Mac approval](#approve-mac) · [Mac troubleshooting](#mac-help) · [Mac menu bar](#mac-status) · [All apps](#all-apps) · [Automatic setup on Mac](#mac-wi-fi) · [Ping and Tailscale](#ping-and-tailscale) · [Optional browser setup](#optional-browser-setup) · [Browser startup at login](#start-at-login) · [Screen lock test](#test-with-the-screen-locked)
 
-For a Mac, use the menu bar and approve the Mac on the sharing phone. On Windows, Linux or the command line, enter the phone’s manual code on first pairing. For [another phone without installing an app](PROXY-SETUP.md#another-phone), choose Android’s hotspot for internet across apps or the private Wi-Fi proxy for web access.
+For a Mac, use the menu bar and approve the Mac on the sharing phone. On Windows, Linux or the command line, pair once using the phone code. For All apps, compare the Connect code and laptop IP, then tap **Allow once**. For [another phone without installing an app](PROXY-SETUP.md#another-phone), scan the guest QR in zRelay and set the web proxy on that Wi-Fi.
 
 ## First connection
 
@@ -11,7 +11,7 @@ For a Mac, use the menu bar and approve the Mac on the sharing phone. On Windows
 3. If Android opens Wi-Fi settings, disconnect from the current network. Leave Wi-Fi on without joining another network. Return to zRelay and setup resumes after it checks the connection. If the phone rejoined a network or the request expired, disconnect from that network and tap **Start Wi-Fi** again.
 4. Wait for **Private Wi-Fi is ready**. Choose the [Mac menu](#approve-mac) or [manual pairing](#manual-pairing). Stay on this Wi-Fi if the laptop says “No internet.” Restore any proxy or PAC settings you changed for zRelay before starting All apps.
 
-If you need the app offline, tap **Show** for the Wi-Fi password, join from the laptop and [download and verify Connect from the phone](PROXY-SETUP.md#download-connect-from-the-phone). The local page needs its own IP approval. Skip the page if the app is installed.
+If you need the app offline, tap **Show** for the Wi-Fi password, join from the laptop and [download and verify Connect from the phone](PROXY-SETUP.md#download-connect-from-the-phone). For the download, match the laptop IP and tap **Allow web**. Skip the page if the app is installed.
 
 <a id="approve-mac"></a>
 
@@ -20,7 +20,7 @@ If you need the app offline, tap **Show** for the Wi-Fi password, join from the 
 Use matching zRelay apps on the Mac and phone. This menu requires **All apps** and a phone that supports signed Mac approval. Update zRelay on both devices if prompted.
 
 1. Open `zRelay.app`. It starts looking for your phone. Select **Connect** if disconnected. If the Mac already joined the private Wi-Fi, go to step 3.
-2. Tap **Show Wi-Fi QR** on the phone. In the Mac menu, choose **Scan Wi-Fi QR code…**, allow Camera and scan the phone screen. Verify the Wi-Fi name and click **Join**. This can switch your current network. Allow Location Services when prompted. zRelay uses that permission to check the Wi-Fi name (SSID) and requests no coordinates. The QR includes the Wi-Fi password, so keep it private. You do not need to type it.
+2. Tap **Mac · Show Wi-Fi QR** on the phone. In the Mac menu, choose **Scan Wi-Fi QR code…**, allow Camera and scan the phone screen. Verify the Wi-Fi name and click **Join**. This can switch your current network. Allow Location Services when prompted. zRelay uses that permission to check the Wi-Fi name (SSID) and requests no coordinates. The QR includes the Wi-Fi password, so keep it private. You do not need to type it.
 3. Close the QR dialog. Under **Approve on your phone** in the Mac menu, read the Mac device code and its Wi-Fi IPv4 address. Compare both with **Mac pending** on the phone. Tap **Allow once** only when both match. If either differs, tap **Block**. A browser IP approval alone cannot authorize the Mac menu.
 4. Connect verifies the phone’s signed approval for this Mac key, IP and session. Only then approve the temporary routes and DNS in the macOS administrator prompt. Enter an administrator password only in that system prompt. Wait for **Connected · All apps** and open a new HTTPS site.
 5. Keep Connect running. Select **Disconnect** to restore network settings, then tap **Stop sharing** on the phone. For later sessions, [remember the Mac](#mac-wi-fi) only if you trust it.
@@ -46,9 +46,9 @@ Select **Show details…** for the error. After correcting the cause, choose **R
 
 ### Windows, Linux and terminal pairing
 
-Tap **Show** on the phone and use its Wi-Fi name and password to join. Open the [desktop app](#desktop-apps) and select **Connect**, or start [terminal Connect](#manual-connection). On first pairing, enter the 12 characters under **Manual code · Terminal, Windows and Linux** on the phone. This also applies to `zRelay.command` and [automatic setup on Mac](#mac-wi-fi). The optional six digits belong to the Mac menu only.
+Use **Show** on the phone to join its Wi-Fi with the displayed password. Choose **Connect** in the [desktop app](#desktop-apps) or run [terminal Connect](#manual-connection). On first pairing, enter the 12 characters under **Phone code · Terminal, Windows and Linux**. This identifies the phone. The six-digit option is for the Mac menu only.
 
-For an IP request, compare the laptop’s own Wi-Fi IPv4 address with the request on the phone and tap **Allow** only for a match. The desktop **Phone** field shows the phone’s address. If a Mac device code is shown, match both the code and IP before approving. Approve the laptop’s temporary network changes each time. Select **Disconnect** to finish.
+For All apps, compare the temporary Connect device code and the laptop’s Wi-Fi IPv4 address on both screens. Tap **Allow once** on the phone only if both match, then allow the laptop’s network changes. Connect creates a new key each time it starts. The phone cannot remember it. If an old approval remains on that IP, choose **Block → Unblock** for that IP before retrying. [Mac automatic setup](#mac-wi-fi) uses a separate Mac key.
 
 ## Desktop apps
 
@@ -103,7 +103,7 @@ Restore any proxy or PAC settings you changed for zRelay. This mode needs no pro
 **For login startup**, disconnect the menu bar app and get the Mac ZIP from the phone’s local setup page. Connect starts the macOS administrator prompt when you join the paired phone’s Wi-Fi. This works independently of captive portal detection and the Mac’s Auto proxy discovery switch.
 
 1. **Keep Connect in place.** Join the phone’s private Wi-Fi and extract the verified Mac ZIP to a permanent local folder such as `~/Applications`. Keep the files together. If you enabled [browser startup at login](#start-at-login), save your work and run `./zRelay-Connect -autostart disable` in the Connect folder first.
-2. **Pair the phone.** Open `zRelay.command` and choose **Set up automatically**. On first pairing, enter the 12-character **Manual code · Terminal, Windows and Linux** from the phone.
+2. **Pair the phone.** Open `zRelay.command` and choose **Set up automatically**. On first pairing, enter the 12-character **Phone code · Terminal, Windows and Linux** from the phone.
 3. **Register the Mac.** On the phone, tap **Remember this Mac** beside its IP. Compare the IP and the separate Mac device code (for example, `AAAA-BBBB-CCCC`) on the two screens. Tap **Remember and allow** only if both match. **Allow once** grants access for the current session only.
 4. **Authorize the connection.** When you expect a connection, approve the macOS system prompt with Touch ID if offered or an administrator password. Enter that password only in the system prompt. Connect never receives or stores it.
 
@@ -123,8 +123,8 @@ If automatic setup is active on the Mac, reopen `zRelay.command` and choose **Di
 | Windows | Run `.\zRelay-Connect.exe` in PowerShell | Windows 10 version 2004 or later. Keep the bundled Wintun files together and approve UAC. |
 | Linux | Run `./zRelay-Connect` | Enable IPv6. Have `pkexec`, `iproute2`, `resolvectl` and the local systemd-resolved DNS stub available. |
 
-1. Start Connect as shown above. On first pairing, enter the phone’s [12-character manual code](#manual-pairing). Connect checks the phone’s signed replies. When discovery is on, devices on this Wi-Fi can request the app’s public key before approval.
-2. Approve the matching laptop IP on the phone for each sharing session. Allow administrator access on the laptop for each connection. Wait for **All apps connected** and leave Connect running.
+1. Start Connect as shown above. On first pairing, enter the [12-character phone code](#manual-pairing). Connect verifies the phone’s signed replies.
+2. Check the temporary Connect code and laptop Wi-Fi IP against the request on the phone, then tap **Allow once**. Allow administrator access on the laptop each time. Wait for **All apps connected** and leave Connect running.
 3. Open a website or try your usual SSH client. If setup fails, check the prerequisites and conflicting VPN routes, then press `r` and Enter to retry.
 4. Press `q` and Enter to exit. Wait for Connect to remove its temporary routes and DNS settings, then tap **Stop sharing**. To revoke one laptop’s access, tap **Block** next to its IP.
 
@@ -150,7 +150,7 @@ The laptop’s ping payload stays local. Connect returns a reply only after the 
 
 ## Web proxy
 
-Record the original proxy settings. Copy the URL ending in `/proxy.pac` from the setup page and paste it into the field below. Alternatively, enter the displayed phone IP and port manually for HTTPS. Use one method at a time.
+Record the original proxy settings. Copy the URL ending in `/proxy.pac` from the setup page and paste it into the field below. Alternatively, enter the displayed phone IP and port manually for HTTP and HTTPS. Use one method at a time. Match the laptop IP on the phone and tap **Allow web**.
 
 | System | Where to paste the PAC URL |
 |---|---|
@@ -158,15 +158,15 @@ Record the original proxy settings. Copy the URL ending in `/proxy.pac` from the
 | Windows | Settings → Network & internet → Proxy → Use setup script |
 | Linux (GNOME) | Network → Network proxy → Automatic |
 
-Open a fresh HTTPS site to check the connection. By default, zRelay forwards HTTPS on port 443. The phone’s local setup page works over HTTP even when public HTTP forwarding is off. To restrict approved devices to web proxy access, turn off **TCP, UDP and ping** before sharing. If you need public HTTP on port 80, enable it under **Settings → Proxy**, save and restart sharing. Plain HTTP can expose request and response contents.
+Open a fresh HTTPS site to check the connection. On fresh setup, the web proxy forwards HTTPS on port 443 and HTTP on port 80. Saved choices are retained. Plain HTTP can expose request and response contents. To disable it for web guests, turn off HTTP under **Settings → Proxy**, save and restart sharing. The local setup page still works. Web-only approval never grants other ports, UDP or ping.
 
 **When you finish**, tap **Stop sharing** on the phone and restore the laptop’s original proxy settings. To disconnect one laptop, tap **Block** next to its IP. An IP can be reassigned, so block unused addresses.
 
 ## Port forwarding
 
-1. Select **Settings → Proxy → TCP, UDP and ping**, save and restart sharing. Read the notice and approve the laptop. This allows **all approved laptops** to reach public ports 1–65535, including 80 and 443 even if their web switches are off. Ordinary HTTP requests still use the HTTP switch.
-2. Download Connect from the phone and extract the ZIP. Use the IP and port on the phone in place of `192.168.49.1:8787`. These manual commands skip discovery and pairing. Check the address on a trusted network. Stop each command with **Ctrl+C** before switching networks.
-3. Run one command per terminal. Replace `ssh.example.org` with your own server. On Windows, use `.\zRelay-Connect.exe` for the executable.
+1. Turn off **Settings → Automatic setup → Auto proxy discovery** and turn on **Proxy → TCP, UDP and ping**. Save and restart sharing. Join the private Wi-Fi and open the laptop setup address.
+2. Before downloading, match the pending laptop IP on the phone and choose **Manual laptop access… → Allow all ports**. This authorizes all public TCP and UDP ports and ping for that IP. If you already tapped **Allow web**, block and unblock that IP, then reload the setup page. Download and verify the ZIP if needed. These commands skip pairing.
+3. Replace `192.168.49.1:8787` with the displayed address and port. Stop each command with **Ctrl+C** before switching networks. Run one command per terminal. Replace `ssh.example.org` with your own server. On Windows, use `.\zRelay-Connect.exe` for the executable.
 
 ```sh
 ./zRelay-Connect -relay 192.168.49.1:8787 -tcp 2222=ssh.example.org:22
@@ -185,9 +185,9 @@ Each forwarding command maps one IPv4 loopback port to one public destination. F
 **zRelay Connect** sets the proxy in a temporary Chrome or Edge window on macOS, Windows and Linux. Linux also supports Chromium. It leaves system proxy settings alone. If you used PAC or manual setup, restore your original settings first.
 
 1. **Enable discovery.** Turn off **Settings → Proxy → TCP, UDP and ping** for this browser-only mode. In **Settings → Automatic setup**, turn on **Auto proxy discovery** and **Open the setup page**, then save. Restart sharing if it’s already running. With discovery on, devices on this Wi-Fi can request the installation’s public key before approval.
-2. **Download from the phone.** Join the phone’s Wi-Fi, open its full local `http://` address and approve the matching laptop IP. Under **Download zRelay Connect**, confirm your OS and [choose the right processor](PROXY-SETUP.md#download-connect-from-the-phone). The phone serves the ZIP directly, even without internet. The local HTTP download is unencrypted. Check its SHA-256 using **Verify Connect download** on the phone or compare it with the [matching release](https://github.com/2lab-ai/zrelay/releases) through a trusted channel before running it.
+2. **Download from the phone.** Join the phone’s Wi-Fi, open its full local `http://` address and tap **Allow web** for the matching laptop IP. Under **Download zRelay Connect**, confirm your OS and [choose the right processor](PROXY-SETUP.md#download-connect-from-the-phone). The phone serves the ZIP directly, even without internet. The local HTTP download is unencrypted. Check its SHA-256 using **Verify Connect download** on the phone or compare it with the [matching release](https://github.com/2lab-ai/zrelay/releases) through a trusted channel before running it.
 3. **Run Connect.** Extract the ZIP to a permanent folder, open a terminal there and run the command below. Desktop builds lack Apple notarization and a Windows publisher signature. If blocked, leave security protections on and use PAC.
-4. **Pair in the terminal.** Enter the phone’s 12-character manual code on first pairing. Connect remembers the phone and checks its signed replies. Approve the matching laptop IP on the phone if prompted. The Mac menu requires All apps, so keep using the terminal for this separate browser.
+4. **Pair in the terminal.** Enter the phone’s 12-character code on first pairing. Connect verifies the phone’s signed replies. If prompted, match the laptop IP and tap **Allow web**. Keep using the terminal for this separate browser.
 
 | macOS or Linux terminal | Windows PowerShell |
 |---|---|
@@ -233,7 +233,7 @@ During startup zRelay waits up to 45 seconds for Wi-Fi Direct. If the framework 
 
 Android can return an empty Wi-Fi Direct report when the phone locks. zRelay keeps sharing as long as the same kernel interface, private address, subnet and listener are active and there is no contradictory ownership report. A brief lookup failure pauses new requests and approvals while existing transfers continue. An idle group with no clients is valid. A confirmed change of network identity stops sharing.
 
-If Android drops the group or its control channel, the running service can reopen **saved Wi-Fi** with the same name and password. Enable **Keep sharing when locked**. Automatic recovery requires unchanged settings, phone Wi-Fi on, no session data budget and no stop timer. There are up to three retries with 1, 3 and 8 second delays. Allow another set after a minute of stable sharing. If the group is rebuilt, reconnect the laptop if necessary and **approve its IP again** if requested. A remembered Mac can request approval automatically. Active downloads may need restarting. Stop cancels pending recovery.
+If Android drops the group or its control channel, the running service can reopen **saved Wi-Fi** with the same name and password. Enable **Keep sharing when locked**. Automatic recovery requires unchanged settings, phone Wi-Fi on, no session data budget and no stop timer. There are up to three retries with 1, 3 and 8 second delays. Allow another set after a minute of stable sharing. If the group is rebuilt, reconnect the laptop if necessary and check the matching code and IP for All apps or approve the IP for web access if requested. A remembered Mac can request approval automatically. Active downloads may need restarting. Stop cancels pending recovery.
 
 **Settings → Screen lock → Connection history** keeps the last ten events on this phone with the screen and power state. Copy or clear them there. No passwords, Wi-Fi names, laptop addresses or browsing history are recorded. A power setting by itself cannot establish the cause. [Android Low Power Standby](https://developer.android.com/reference/android/os/PowerManager#isLowPowerStandbyEnabled()) can restrict the network of a running foreground service.
 
@@ -288,7 +288,7 @@ Pair once, join the phone’s Wi-Fi and leave automatic setup on. Run **one** co
 
 [첫 연결](#첫-연결) · [Mac 승인](#approve-mac-ko) · [Mac 연결 문제](#mac-help-ko) · [Mac 메뉴 막대](#mac-status-ko) · [모든 앱](#모든-앱) · [Mac 자동 설정](#mac-wi-fi-ko) · [ping과 Tailscale](#ping과-tailscale) · [전용 브라우저 자동 설정](#전용-브라우저-자동-설정) · [로그인 시 브라우저 자동 실행](#로그인할-때-자동-실행하기) · [화면 잠금 진단](#화면-잠금-진단)
 
-Mac은 메뉴 막대에서 연결을 요청하고 공유하는 휴대폰에서 승인하세요. Windows·Linux와 터미널에서는 처음 등록할 때 휴대폰의 수동 코드를 입력합니다. [다른 휴대폰에서 앱 설치 없이](PROXY-SETUP.ko.md#another-phone-ko) 인터넷을 쓰려면 Android 모바일 핫스팟을, 웹만 쓰려면 전용 Wi-Fi 프록시를 선택하세요.
+Mac은 메뉴 막대에서 연결을 요청하고 공유하는 휴대폰에서 승인하세요. Windows·Linux와 터미널에서는 처음 등록할 때 휴대폰 코드를 입력합니다. 모든 앱 연결은 Connect 기기 코드와 노트북 IP를 대조하고 **한 번 승인**을 누르세요. [다른 휴대폰에서 앱 설치 없이](PROXY-SETUP.ko.md#another-phone-ko) 웹을 쓰려면 zRelay의 게스트 QR을 스캔하고 전용 Wi-Fi에 프록시를 설정하세요.
 
 ### 첫 연결
 
@@ -297,7 +297,7 @@ Mac은 메뉴 막대에서 연결을 요청하고 공유하는 휴대폰에서 �
 3. Android Wi-Fi 설정이 열리면 현재 네트워크 연결만 해제하세요. Wi-Fi는 켜 두고 다른 망에 연결하지 마세요. zRelay로 돌아오면 연결 상태를 확인한 뒤 공유를 이어서 시작합니다. 휴대폰이 다시 연결됐거나 요청 시간이 지났다면 해당 네트워크 연결을 해제하고 **Wi-Fi 열기**를 다시 누르세요.
 4. **전용 Wi-Fi 연결 가능**이 뜨면 [Mac 메뉴](#approve-mac-ko) 또는 [수동 등록](#manual-pairing-ko)을 따라 하세요. ‘인터넷 없음’이 떠도 노트북의 Wi-Fi 연결을 유지하세요. 모든 앱을 사용하기 전에 zRelay용으로 바꾼 프록시나 PAC 설정을 원래대로 돌리세요.
 
-인터넷에 접속하기 전에 앱을 받아야 한다면 휴대폰에서 **보기**를 눌러 암호를 확인하고 노트북을 연결하세요. [휴대폰에서 Connect를 받아 검증](PROXY-SETUP.ko.md#휴대폰에서-connect-받기)하려면 안내 페이지에서 IP 승인을 따로 받아야 합니다. 이미 설치했다면 페이지를 열 필요 없습니다.
+인터넷에 접속하기 전에 앱을 받아야 한다면 휴대폰에서 **보기**를 눌러 암호를 확인하고 노트북을 연결하세요. [휴대폰에서 Connect를 받아 검증](PROXY-SETUP.ko.md#휴대폰에서-connect-받기)하려면 IP를 대조한 뒤 휴대폰에서 **웹 승인**을 누르세요. 이미 설치했다면 페이지를 열 필요 없습니다.
 
 <a id="approve-mac-ko"></a>
 
@@ -306,7 +306,7 @@ Mac은 메뉴 막대에서 연결을 요청하고 공유하는 휴대폰에서 �
 Mac 메뉴로 연결하려면 **모든 앱**을 켜세요. 휴대폰 앱이 Mac 승인 결과에 전자 서명을 할 수 있어야 합니다. 업데이트 안내가 뜨면 Mac과 휴대폰의 zRelay를 함께 업데이트하세요.
 
 1. Mac에서 `zRelay.app`을 열면 휴대폰을 찾기 시작합니다. 연결이 끊긴 상태라면 **연결**을 누르세요. 이미 전용 Wi-Fi에 연결했다면 3단계로 가세요.
-2. 휴대폰에서 **Wi-Fi QR 보기**를 누르세요. Mac 메뉴에서 **Wi-Fi QR 코드 스캔…**을 고르고 카메라를 허용해 휴대폰 화면을 스캔하세요. Wi-Fi 이름을 확인하고 **연결**을 누르면 현재 네트워크가 바뀔 수 있습니다. 위치 서비스 요청을 허용하세요. zRelay는 이 권한으로 Wi-Fi 이름(SSID)만 확인하며 좌표를 요청하지 않습니다. QR에 암호가 들어 있어 직접 입력할 필요가 없습니다. 믿을 수 있는 기기에만 보여 주세요.
+2. 휴대폰에서 **Mac · Wi-Fi QR 보기**를 누르세요. Mac 메뉴에서 **Wi-Fi QR 코드 스캔…**을 고르고 카메라를 허용해 휴대폰 화면을 스캔하세요. Wi-Fi 이름을 확인하고 **연결**을 누르면 현재 네트워크가 바뀔 수 있습니다. 위치 서비스 요청을 허용하세요. zRelay는 이 권한으로 Wi-Fi 이름(SSID)만 확인하며 좌표를 요청하지 않습니다. QR에 암호가 들어 있어 직접 입력할 필요가 없습니다. 믿을 수 있는 기기에만 보여 주세요.
 3. 휴대폰에서 QR 창을 닫으세요. Mac 메뉴의 **휴대전화 승인 대기 중** 아래에 나온 Mac 기기 코드와 Wi-Fi IPv4 주소를 휴대폰의 **Mac 승인 대기** 요청과 대조하세요. 둘 다 일치할 때만 **한 번 승인**을 누르세요. 하나라도 다르면 **차단**을 누르세요. 브라우저에서 파일을 받을 때 한 IP 승인만으로는 Mac 메뉴로 연결할 수 없습니다.
 4. Connect가 이 Mac의 키와 IP, 현재 공유에 대한 휴대폰의 승인 서명을 확인합니다. 그다음 macOS 관리자 권한 창에서 임시 경로와 DNS 변경을 허용하세요. 관리자 암호는 시스템 권한 창에만 입력하세요. **연결됨 · 모든 앱**이 뜨면 새 HTTPS 사이트를 열어 보세요.
 5. 사용하는 동안 Connect를 켜 두세요. 마칠 때는 **연결 해제**로 네트워크 설정을 복원하고 휴대폰에서 **공유 종료**를 누르세요. 신뢰하는 기기에 한해 [다음 공유에도 Mac을 기억](#mac-wi-fi-ko)하도록 설정할 수 있습니다.
@@ -332,9 +332,9 @@ Mac 메뉴로 연결하려면 **모든 앱**을 켜세요. 휴대폰 앱이 Mac 
 
 #### Windows·Linux와 터미널에서 등록하기
 
-휴대폰에서 **보기**로 암호를 확인하고 표시된 Wi-Fi에 연결하세요. [데스크톱 앱](#desktop-apps-ko)에서 **연결**을 누르거나 [터미널에서 Connect](#수동-연결)를 실행하세요. 처음 등록할 때 휴대폰의 **수동 코드 · 터미널, Windows 및 Linux**에 나온 12자리를 입력하세요. `zRelay.command`와 [Mac 자동 설정](#mac-wi-fi-ko)도 같은 코드를 사용합니다. 6자리 코드는 Mac 메뉴 전용입니다.
+휴대폰에서 **보기**로 암호를 확인하고 표시된 Wi-Fi에 연결하세요. [데스크톱 앱](#desktop-apps-ko)에서 **연결**을 누르거나 [터미널에서 Connect](#수동-연결)를 실행하세요. 처음 등록할 때 **휴대전화 코드 · 터미널, Windows 및 Linux**의 12자리를 입력해 휴대폰을 확인하세요. 6자리 코드는 Mac 메뉴 전용입니다.
 
-IP 승인 요청이 뜨면 노트북 자체의 Wi-Fi IPv4 주소와 휴대폰에 뜬 요청 IP가 일치할 때만 **승인**을 누르세요. 앱의 **휴대전화** 항목에는 휴대폰 IP가 표시됩니다. Mac 기기 코드가 뜨면 코드와 IP를 모두 대조한 뒤 승인하세요. 연결할 때마다 노트북의 임시 네트워크 변경을 허용하고, 마칠 때는 **연결 해제**를 누르세요.
+모든 앱을 쓸 때는 양쪽 화면에서 임시 Connect 기기 코드와 노트북의 Wi-Fi IPv4 주소를 대조하세요. 둘 다 같으면 휴대폰에서 **한 번 승인**을 누르고 노트북에서 네트워크 변경을 허용하세요. Connect를 실행할 때마다 새 임시 키가 생성되며 휴대폰에 등록할 수 없습니다. 같은 IP에 이전 승인이 남아 있으면 휴대폰에서 해당 IP를 **차단 → 차단 해제**한 뒤 다시 시도하세요. [Mac 자동 설정](#mac-wi-fi-ko)은 별도의 Mac 키를 사용합니다.
 
 <a id="desktop-apps-ko"></a>
 
@@ -391,7 +391,7 @@ zRelay용으로 바꾼 프록시나 PAC 설정을 먼저 원래대로 돌리세�
 **로그인할 때 자동으로 연결하려면** 메뉴 막대 앱의 연결을 해제하고 휴대폰의 안내 페이지에서 ZIP을 받으세요. 등록한 휴대폰의 Wi-Fi에 접속하면 Connect가 macOS 관리자 권한 창을 띄웁니다. macOS의 캡티브 포털 감지나 자동 프록시 인식은 필요 없습니다.
 
 1. **Connect를 계속 쓸 폴더에 두세요.** 휴대폰의 전용 Wi-Fi에 연결한 뒤 검증한 Mac용 ZIP을 `~/Applications` 같은 로컬 폴더에 푸세요. 파일을 함께 두고 옮기지 마세요. [로그인 시 브라우저 자동 실행](#로그인할-때-자동-실행하기)을 켜 뒀다면 먼저 작업을 저장하고 Connect 폴더에서 `./zRelay-Connect -autostart disable`을 실행하세요.
-2. **휴대폰을 등록하세요.** `zRelay.command`를 열고 **자동 설정**을 선택하세요. 처음 등록할 때 휴대폰의 **수동 코드 · 터미널, Windows 및 Linux**에서 12자리를 확인하고 Connect에 입력하세요.
+2. **휴대폰을 등록하세요.** `zRelay.command`를 열고 **자동 설정**을 선택하세요. 처음 등록할 때 휴대폰의 **휴대전화 코드 · 터미널, Windows 및 Linux**에서 12자리를 확인하고 Connect에 입력하세요.
 3. **Mac을 등록하세요.** 휴대폰에서 해당 IP 옆의 **이 Mac 기억**을 누르세요. Mac의 IP와 기기 코드(예시 `AAAA-BBBB-CCCC`)가 두 화면에서 모두 일치할 때만 **기억하고 승인**을 누르세요. **한 번 승인**은 이번 공유에만 적용됩니다.
 4. **연결을 허용하세요.** 연결을 요청한 뒤 macOS 관리자 권한 창이 뜨면 Touch ID 또는 관리자 암호로 승인하세요. 관리자 암호는 macOS 권한 창에만 입력하세요. Connect는 이 암호를 받거나 저장하지 않습니다.
 
@@ -411,8 +411,8 @@ Mac에서 자동 설정을 사용 중이라면 먼저 `zRelay.command`를 다시
 | Windows | PowerShell에서 `.\zRelay-Connect.exe` 실행 | Windows 10 버전 2004 이상. 동봉한 Wintun 파일과 실행 파일을 같은 폴더에 두고 사용자 계정 컨트롤(UAC) 요청을 승인하세요. |
 | Linux | `./zRelay-Connect` 실행 | IPv6를 켜고 `pkexec`, `iproute2`, `resolvectl`, systemd-resolved의 로컬 DNS 스텁을 준비하세요. |
 
-1. 위 표에 따라 Connect를 실행하세요. 처음 등록할 때 휴대폰의 [12자리 수동 코드](#manual-pairing-ko)를 입력하세요. Connect가 휴대폰 응답의 서명을 확인합니다. 자동 검색을 켜면 전용 Wi-Fi의 기기가 승인 전에도 앱의 공개 키를 요청할 수 있습니다.
-2. 공유를 새로 시작할 때마다 폰에서 노트북 IP를 승인하세요. 연결할 때마다 노트북에서 관리자 권한을 허용하세요. **모든 앱 연결 완료**가 뜨면 Connect를 켜 두세요.
+1. 위 표에 따라 Connect를 실행하세요. 처음 등록할 때 [휴대폰의 12자리 코드](#manual-pairing-ko)를 입력하세요. Connect가 휴대폰 응답의 서명을 확인합니다.
+2. 임시 Connect 기기 코드와 노트북의 Wi-Fi IP를 휴대폰의 요청과 대조하고 **한 번 승인**을 누르세요. 연결할 때마다 노트북에서 관리자 권한을 허용하세요. **모든 앱 연결 완료**가 뜨면 Connect를 켜 두세요.
 3. 새 웹사이트를 열거나 평소 쓰던 SSH로 접속하세요. 설정이 실패하면 위 준비 사항과 VPN 경로 충돌을 확인하고 `r`과 Enter를 눌러 재시도하세요.
 4. 종료할 때는 `q`와 Enter를 누르세요. Connect가 임시 경로와 DNS 설정을 정리하면 폰에서 **공유 종료**를 누르세요. 노트북 한 대만 끊으려면 해당 IP 옆의 **차단**을 누르세요.
 
@@ -438,7 +438,7 @@ Connect는 가상 인터페이스(TUN)를 통해 공인 IPv4 및 IPv6(`2000::/3`
 
 ### 웹 프록시
 
-원래 프록시 설정을 기록한 뒤 안내 페이지에서 `/proxy.pac`로 끝나는 PAC 주소를 복사해 아래 경로에 입력하세요. 수동 설정을 선택했다면 HTTPS 프록시 서버에 휴대폰의 IP와 포트를 입력하세요. 한 번에 한 가지 방법만 쓰세요.
+원래 프록시 설정을 기록한 뒤 안내 페이지에서 `/proxy.pac`로 끝나는 PAC 주소를 복사해 아래 경로에 입력하세요. 수동 설정을 선택했다면 HTTP 및 HTTPS 프록시 서버에 휴대폰의 IP와 포트를 입력하세요. 한 번에 한 가지 방법만 쓰세요. 휴대폰에서 노트북 IP를 대조하고 **웹 승인**을 누르세요.
 
 | 운영체제 | PAC 주소를 입력할 위치 |
 |---|---|
@@ -446,15 +446,15 @@ Connect는 가상 인터페이스(TUN)를 통해 공인 IPv4 및 IPv6(`2000::/3`
 | Windows | 설정 → 네트워크 및 인터넷 → 프록시 → 설정 스크립트 사용 |
 | Linux(GNOME) | 네트워크 → 네트워크 프록시 → 자동 |
 
-새 HTTPS 사이트를 열어 연결을 확인하세요. 웹 프록시에서는 기본으로 HTTPS 443번 포트를 사용합니다. 승인한 기기에 웹 프록시만 허용하려면 공유 전에 **TCP·UDP와 ping**을 끄세요. 전용망의 안내 페이지는 HTTP로 열립니다. 외부 HTTP 80번 포트가 필요하면 **설정 → 프록시**에서 켜고 저장한 뒤 공유를 다시 시작하세요. 일반 HTTP는 요청과 응답 내용이 노출될 수 있습니다.
+새 HTTPS 사이트를 열어 연결을 확인하세요. 웹 프록시의 초기 설정은 HTTPS 443번과 HTTP 80번입니다. 저장된 설정은 유지됩니다. 일반 HTTP는 요청과 응답 내용이 노출될 수 있습니다. 웹 게스트의 일반 HTTP를 끄려면 **설정 → 프록시**에서 HTTP를 끄고 저장한 뒤 공유를 다시 시작하세요. 전용망의 안내 페이지는 계속 열립니다. 웹 승인으로 다른 포트나 UDP, ping은 허용되지 않습니다.
 
 **사용을 마치면** 휴대폰에서 **공유 종료**를 누르고 노트북의 프록시 설정을 원래대로 복원하세요. 한 기기만 끊으려면 해당 IP 옆의 **차단**을 누르세요. 같은 IP가 다른 기기에 배정될 수 있으니 사용하지 않는 주소는 차단하세요.
 
 ### 포트 전달
 
-1. **설정 → 프록시 → TCP·UDP와 ping**을 켜고 저장한 뒤 공유를 다시 시작하세요. 안내를 확인하고 노트북을 승인하세요. 승인한 모든 기기는 웹 설정에서 끈 80번과 443번을 포함해 공인 주소의 1~65535번 포트에 연결할 수 있습니다. 일반 HTTP 요청은 HTTP 설정을 따릅니다.
-2. 휴대폰에서 Connect를 받아 압축을 풀고 아래 주소를 휴대폰에 표시된 IP와 포트로 바꾸세요. 수동 명령은 자동 검색과 페어링을 거치지 않습니다. 신뢰하는 Wi-Fi에서 주소를 대조하고 네트워크를 옮기기 전에 **Ctrl+C**로 종료하세요.
-3. 터미널 창마다 명령을 하나씩 실행하세요. `ssh.example.org`는 본인 서버로 바꾸세요. Windows에서는 실행 파일 이름으로 `.\zRelay-Connect.exe`를 사용하세요.
+1. **설정 → 자동 연결 → 프록시 자동 검색**을 끄고 **프록시 → TCP·UDP와 ping**을 켜세요. 저장한 뒤 공유를 다시 시작하세요. 노트북에서 전용 Wi-Fi에 연결하고 노트북 접속 주소를 여세요.
+2. 다운로드 전에 휴대폰에서 대기 중인 노트북 IP를 대조하고 **노트북 수동 승인… → 모든 포트 허용**을 누르세요. 이 IP에 공인 주소의 모든 TCP·UDP 포트와 ping을 허용합니다. 이미 **웹 승인**을 눌렀다면 해당 IP를 차단했다가 해제하고 안내 페이지를 새로고침하세요. 필요하면 ZIP을 받아 검증하세요. 아래 명령은 페어링을 거치지 않습니다.
+3. `192.168.49.1:8787`을 휴대폰에 표시된 주소와 포트로 바꾸세요. 네트워크를 옮기기 전에 **Ctrl+C**로 종료하세요. 터미널 창마다 명령을 하나씩 실행하세요. `ssh.example.org`는 본인 서버로 바꾸세요. Windows에서는 실행 파일 이름으로 `.\zRelay-Connect.exe`를 사용하세요.
 
 ```sh
 ./zRelay-Connect -relay 192.168.49.1:8787 -tcp 2222=ssh.example.org:22
@@ -473,9 +473,9 @@ ping은 휴대폰에서 허용된 첫 주소로 ICMPv4 또는 ICMPv6 Echo를 한
 **zRelay Connect**는 macOS, Windows, Linux에서 Chrome 또는 Edge 전용 창에 프록시를 설정합니다. Linux에서는 Chromium도 지원합니다. 임시 브라우저 프로필을 사용하고 시스템 프록시 설정은 유지합니다. PAC나 수동 설정을 사용했다면 원래 설정으로 복원한 뒤 전환하세요.
 
 1. **자동 검색을 켜세요.** 브라우저 전용으로 쓸 때는 **설정 → 프록시 → TCP·UDP와 ping**을 끄세요. 휴대폰의 **설정 → 자동 연결**에서 **프록시 자동 검색**과 **연결 안내 자동 열기**를 켜고 저장하세요. 이미 공유 중이라면 다시 시작하세요. 자동 검색을 켜면 이 Wi-Fi에 연결된 기기가 승인 전에도 앱 설치별 공개 키를 요청할 수 있습니다.
-2. **휴대폰에서 파일을 받으세요.** 전용 Wi-Fi에 연결한 뒤 폰에 표시된 `http://` 주소를 열고 노트북 IP를 확인해 승인하세요. **zRelay Connect 다운로드**에서 운영체제를 확인하고 [프로세서를 선택](PROXY-SETUP.ko.md#휴대폰에서-connect-받기)하세요. 인터넷 없이도 휴대폰에서 ZIP을 바로 받을 수 있습니다. 로컬 HTTP 다운로드는 암호화되지 않으므로 압축을 풀기 전에 폰의 **Connect 다운로드 검증**에서 해시를 확인하거나 별도로 신뢰할 수 있는 경로에서 [해당 릴리스](https://github.com/2lab-ai/zrelay/releases)의 SHA-256을 확인해 대조하세요.
+2. **휴대폰에서 파일을 받으세요.** 전용 Wi-Fi에 연결한 뒤 폰에 표시된 `http://` 주소를 열고 노트북 IP를 대조해 **웹 승인**을 누르세요. **zRelay Connect 다운로드**에서 운영체제를 확인하고 [프로세서를 선택](PROXY-SETUP.ko.md#휴대폰에서-connect-받기)하세요. 인터넷 없이도 휴대폰에서 ZIP을 바로 받을 수 있습니다. 로컬 HTTP 다운로드는 암호화되지 않으므로 압축을 풀기 전에 폰의 **Connect 다운로드 검증**에서 해시를 확인하거나 별도로 신뢰할 수 있는 경로에서 [해당 릴리스](https://github.com/2lab-ai/zrelay/releases)의 SHA-256을 확인해 대조하세요.
 3. **Connect를 실행하세요.** 계속 사용할 폴더에 압축을 풀고 그 폴더에서 터미널을 열어 아래 명령을 실행하세요. 노트북용 파일에는 Apple 공증과 Windows 게시자 서명이 없습니다. 실행이 차단되면 보안 설정을 유지하고 PAC를 사용하세요.
-4. **터미널에서 등록하세요.** 처음 등록할 때 휴대폰의 12자리 수동 코드를 입력하세요. Connect가 휴대폰을 기억하고 응답의 서명을 확인합니다. 승인 요청이 뜨면 휴대폰에서 노트북 IP를 대조해 승인하세요. Mac 메뉴는 모든 앱 전용이므로 전용 브라우저에는 터미널을 사용하세요.
+4. **터미널에서 등록하세요.** 처음 등록할 때 휴대폰의 12자리 코드를 입력하세요. Connect가 응답의 서명을 확인합니다. 승인 요청이 뜨면 노트북 IP를 대조해 **웹 승인**을 누르세요. 전용 브라우저에는 터미널을 사용하세요.
 
 | macOS 또는 Linux 터미널 | Windows PowerShell |
 |---|---|
@@ -501,7 +501,7 @@ ping은 휴대폰에서 허용된 첫 주소로 ICMPv4 또는 ICMPv6 Echo를 한
 
 화면 잠금 중 Android가 그룹 정보를 숨기더라도 기존 인터페이스와 주소, 서브넷, 프록시가 정상이고 소유권 변경이 감지되지 않으면 공유와 승인을 유지합니다. 재확인 중에는 기존 전송을 유지하고 새 연결과 승인만 보류합니다. 연결된 기기가 0대여도 정상입니다. 다른 네트워크로 바뀐 것이 확인되면 공유를 중단합니다.
 
-Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 저장된 이름과 암호로 복구를 시도합니다. **고정 Wi-Fi**와 **잠금 상태에서 공유 유지**를 사용하고, 폰의 Wi-Fi가 켜져 있어야 합니다. 공유를 시작한 뒤 설정을 바꿨거나 앱의 데이터 한도 또는 종료 시간을 지정했다면 다시 열지 않습니다. 재시도 간격은 1초, 3초, 8초이며 1분 이상 유지되면 다시 최대 세 번 시도할 수 있습니다. 그룹을 다시 열면 필요한 경우 노트북에서 Wi-Fi에 다시 연결하고 승인 요청이 뜨면 **휴대폰에서 IP를 다시 승인**하세요. 등록한 Mac은 자동으로 승인을 요청할 수 있습니다. 끊긴 다운로드는 다시 시작해야 할 수 있습니다. 공유 종료를 누르면 복구도 취소됩니다.
+Wi-Fi Direct 그룹이나 제어 채널이 끊기면 실행 중인 서비스가 저장된 이름과 암호로 복구를 시도합니다. **고정 Wi-Fi**와 **잠금 상태에서 공유 유지**를 사용하고, 폰의 Wi-Fi가 켜져 있어야 합니다. 공유를 시작한 뒤 설정을 바꿨거나 앱의 데이터 한도 또는 종료 시간을 지정했다면 다시 열지 않습니다. 재시도 간격은 1초, 3초, 8초이며 1분 이상 유지되면 다시 최대 세 번 시도할 수 있습니다. 그룹을 다시 열면 필요한 경우 노트북에서 Wi-Fi에 다시 연결하고 승인 요청이 뜨면 모든 앱은 기기 코드와 IP를, 웹은 IP를 대조해 다시 승인하세요. 등록한 Mac은 자동으로 승인을 요청할 수 있습니다. 끊긴 다운로드는 다시 시작해야 할 수 있습니다. 공유 종료를 누르면 복구도 취소됩니다.
 
 **설정 → 화면 잠금 → 연결 기록**에서 최근 10건의 시각, 화면과 절전 상태를 확인하고 복사·삭제할 수 있습니다. 암호, 네트워크 이름, IP, 방문 기록은 저장하지 않습니다. [갤럭시 절전 예외 설정](https://www.samsungsvc.co.kr/solution/1307505)을 확인하세요. 절전 옵션이 켜져 있다는 사실만으로 원인을 단정할 수 없습니다.
 

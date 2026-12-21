@@ -94,6 +94,26 @@ Obtain the checksum for the exact ZIP from a trusted release. A checksum downloa
 
 Run `bash scripts/test-https.sh` on Linux with JDK 21, OpenSSL 3 and curl. This local test also runs during assembly. It verifies certificate trust with a disposable fixture CA, verifies all 131,073 response bytes, simulates a failed upstream dial and an early TLS reset, and checks recovery and the per-IP counters. All sockets are loopback. No test CA is installed.
 
+## Android duplex regression
+
+An idle upload on Android can block replies sent through the output stream of a channel-backed socket. Run the same [GuestScopeTest](../tests/GuestScopeTest.java) used in assembly on an Android 36 test emulator. Its loopback test checks 131,072 reply bytes, TCP half-close, accounting and a separate UDP reply. Set `ANDROID_SERIAL` to the test emulator and put the SDK build tools and platform tools on `PATH`.
+
+```bash
+set -eu
+work=$(mktemp -d)
+mkdir "$work/classes"
+javac --release 8 -encoding UTF-8 -sourcepath app/src/main/java -d "$work/classes" tests/GuestScopeTest.java
+jar --create --file "$work/input.jar" -C "$work/classes" .
+d8 --release --min-api 30 --force-enable-assertions --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output "$work/test.jar" "$work/input.jar"
+chmod 0444 "$work/test.jar"
+remote="/data/local/tmp/zr-duplex-$(basename "$work").jar"
+adb -s "${ANDROID_SERIAL:?}" shell "test ! -e $remote"
+adb -s "$ANDROID_SERIAL" push "$work/test.jar" "$remote"
+adb -s "$ANDROID_SERIAL" shell "CLASSPATH=$remote app_process /system/bin ai.twolab.relay.GuestScopeTest --duplex"
+```
+
+Expect both `WEB CONNECT PASS` and `ZUDP PASS`. The test uses the production listener and quota wrapper. It leaves a read-only test JAR on the emulator and does not install an APK or change network settings.
+
 ## Multiple clients
 
 On Linux the assembly runs [MultiDeviceTest](../tests/MultiDeviceTest.java) with three independent loopback source IPs. It maps those addresses to a test subnet only at the approval boundary. Three real tunnels exchange distinct payloads. Blocking the middle IP closes its sockets while the other two continue. A fresh session requires approval again. This checks proxy isolation independently of the radio.

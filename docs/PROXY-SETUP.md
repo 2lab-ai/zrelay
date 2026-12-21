@@ -2,33 +2,25 @@
 
 [한국어](PROXY-SETUP.ko.md) · [Download Connect](#download-connect-from-the-phone) · [Use a PAC URL](#use-a-pac-url) · [Connection checks](CONNECT.md#web-traffic)
 
-A second phone needs no app. Use Android’s hotspot for internet across apps, or configure a web proxy on zRelay’s private Wi-Fi. On a laptop, the local setup page and Connect download work before you configure a proxy or have internet access.
+Another phone can join zRelay Wi-Fi with its camera. No app, profile or certificate is required. The QR contains the Wi-Fi password, so show it only to someone you trust.
 
 ## Another phone
 
-### Internet across apps with Android’s hotspot
+1. On the sharing phone, tap **Start Wi-Fi → Other phone · Wi-Fi QR**. Keep **All apps** on if you also use Connect.
+2. Scan the QR with the other phone and accept the Wi-Fi prompt. Stay on this Wi-Fi if it says “No internet.”
+3. The QR sets up Wi-Fi only. On first use, edit this network on the receiving phone. Under **Proxy → Manual**, enter the displayed IP without a URL prefix and the port, then save. On iPhone, open **Settings → Wi-Fi → ⓘ → Configure Proxy → Manual**. If automatic configuration is available, you can paste the PAC URL instead. Keep your previous settings for later.
+4. Open a website. On the sharing phone, compare the request with the receiving phone’s Wi-Fi IP. Tap **Allow web** only for a match. Reload if needed. No setup page is required.
+5. To confirm the route, temporarily turn off mobile data on the receiving phone and open a new HTTPS site. Check that the reply count increases, then restore mobile data. When finished, block the device or stop sharing. Restore any proxy settings you changed.
 
-1. On the sharing phone, turn on mobile data. Tap **Stop sharing** if zRelay is running. Select **Other phone · Android Wi-Fi hotspot → Open settings**. If needed, search Android Settings for “hotspot.”
-2. Turn on a password-protected Wi-Fi hotspot. Join from the other phone using Android’s own hotspot QR or password. Anyone with the password can join without zRelay approval.
-3. To check the connection, temporarily turn off mobile data on the other phone and open a new site. Restore mobile data afterwards. When finished, turn off the hotspot in Android Settings.
+The optional local address ending in `/guest` shows the receiving IP and approval status, with buttons to copy the proxy host and PAC URL. It works before approval and does not test an external site on its own. If the request expires, reload this page. If blocked, tap **Unblock** on the sharing phone first and check the new request.
 
-Android controls this traffic. zRelay cannot meter, limit, block or stop it. Carrier charges and tethering limits may apply. **Use temporary Android hotspot** in zRelay creates a local-only network and cannot provide this system hotspot.
-
-### Web only on zRelay’s private Wi-Fi
-
-1. To restrict access to web traffic, turn off **Settings → Proxy → TCP, UDP and ping** on the sharing phone. Leave HTTPS on, save and [start private Wi-Fi](CONNECT.md#first-connection). If sharing is already running, restart it. With TCP, UDP and ping enabled, approval permits all public TCP and UDP ports and ping.
-2. Tap **Show Wi-Fi QR** and scroll to **Another phone · Web only**. Scan with the other phone’s camera and join. Keep the QR private because it includes the password. If scanning fails, use the Wi-Fi name and **Show** on the main screen. Stay connected despite “No internet.”
-3. On the other phone, open the full local `http://` address, including the port. Close the QR dialog on the sharing phone. Compare the IP on the page with the request and tap **Allow** only for a match.
-4. On the other phone, edit this Wi-Fi network and note the original proxy setting. Choose **Proxy → Manual**. Enter **Proxy host** as the phone’s IP alone, without `http://` or a path. Enter **Port** separately and save. Reopen **Show Wi-Fi QR** to find both values.
-5. Open a new HTTPS site in a browser that uses this proxy. The local page alone does not test internet access. Apps that ignore proxy settings cannot use this path. Restore the previous proxy setting when finished, then block the device or stop sharing.
-
-If the request expires, reload the local page. If blocked, tap **Unblock** on the sharing phone first. Recheck the new IP request. If the page opens but websites fail, [check the traffic counters](CONNECT.md#web-traffic).
+**Allow web** permits public HTTP on port 80 and HTTPS via CONNECT on 443 for apps using the proxy. Both are enabled after fresh setup. Saved choices are retained. Plain HTTP can expose content. Web approval cannot start a Connect tunnel or enable other ports, UDP or ping. If the same network and proxy settings are saved, check that the server and port still match the sharing phone on your next connection.
 
 ## Download Connect from the phone
 
 1. On the phone, follow [First connection](CONNECT.md#first-connection). For a dedicated browser only, turn **TCP, UDP and ping** off and enable **Settings → Automatic setup → Auto proxy discovery**. Restart sharing if you change modes.
 2. Tap **Show** and join the displayed network on the laptop with the Wi-Fi password. Stay connected if it says “No internet.” Enter the full `http://` address shown on the phone, including the port.
-3. Match the laptop IP on both screens and tap **Allow** on the phone. The download requires approval. Only approve devices you trust.
+3. Match the laptop IP on both screens and tap **Allow web** on the phone. The download requires approval. Only approve devices you trust.
 4. Under **Download zRelay Connect**, check the suggested operating system and select the processor. A browser on Apple silicon can report Intel. Use **About This Mac** to check.
 
 | Laptop | ZIP to choose | Launch from the extracted folder |
@@ -47,12 +39,14 @@ Restore any PAC or proxy settings you changed for zRelay. Extract the whole ZIP.
 
 **Mac menu.** Open `zRelay.app` and [match the Mac device code and IP](CONNECT.md#approve-mac). Tap **Allow once** on the phone. An approved download does not authorize this key. Connect verifies the signed approval before asking for administrator access. The Mac menu needs a matching, updated phone app.
 
-**Windows, Linux and the terminal.** Enter the [12-character manual code](CONNECT.md#manual-pairing) on first pairing. On Mac, `zRelay.command` offers **Just once** or [**Set up automatically**](CONNECT.md#mac-wi-fi). Both use the manual code on first pairing. For login startup, keep the verified folder in `~/Applications` and disable browser startup first. Compare the Mac code and IP before remembering it on the phone. Enter administrator passwords only in system prompts.
+**Windows, Linux and the terminal.** Enter the [12-character phone code](CONNECT.md#manual-pairing) on first pairing. For All apps, compare the temporary Connect device code and laptop Wi-Fi IP on both screens. Tap **Allow once** on the phone. The phone cannot remember this temporary key.
+
+**Mac login.** Choose [**Set up automatically**](CONNECT.md#mac-wi-fi) in `zRelay.command` to register the Mac key. Compare the Mac device code and IP before remembering the Mac. Enter administrator passwords only in system prompts.
 
 - **[All apps](CONNECT.md#all-apps).** Approve administrator access each time. Wait for **All apps connected** and open your usual apps. Connect temporarily sets routes and Cloudflare DNS (`1.1.1.1` and `1.0.0.1`). Windows 10 version 2004 or later needs the included `wintun.dll` next to the executable. Approve UAC. Linux needs IPv6, `pkexec`, `iproute2`, `resolvectl` and the systemd-resolved DNS stub.
 - **[Browser only](CONNECT.md#optional-browser-setup).** Use the separate Chrome or Edge window. Linux also supports Chromium. Save work before disconnecting because this window closes with the session. On Mac and Windows you can [open the browser at login](CONNECT.md#start-at-login). The browser login helper cannot start All apps.
 
-For manual connections, keep Connect running. In each new sharing session, check and approve the laptop IP again. Press `r` then Enter to retry or `q` then Enter to quit and let Connect clean up. If Connect cannot find the phone, run the executable with `-host` followed by the displayed private IPv4 address.
+Keep Connect running during use. If you restart it while the previous temporary key is still approved on that IP, choose **Block → Unblock** for that IP on the phone and retry. In the terminal, press `r` and Enter to retry or `q` and Enter to quit. If Connect cannot find the phone, add `-host` followed by its private IPv4 address.
 
 ## Use a PAC URL
 

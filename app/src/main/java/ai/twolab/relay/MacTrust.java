@@ -7,6 +7,7 @@ import java.util.*;
 
 /** One signed discovery session. The only persistent value is SHA-256 of a user-approved SPKI. */
 final class MacTrust implements LocalProxy.MacResponder {
+    private enum Login { LEGACY, MAC, CONNECT }
     interface Store {
         Set<String> keys();
         void update(String key,boolean remember);
@@ -60,7 +61,8 @@ final class MacTrust implements LocalProxy.MacResponder {
     @Override public String request(String ip,String path,String credential){
         if(credential==null||"/mac-login".equals(path))return respond(ip,credential);
         if(identity==null||!policy.local(ip)||meter.exhausted()||policy.status(ip,false)==LocalProxy.State.BLOCKED)return null;
-        if("/mac-approve".equals(path))return login(ip,credential,true);
+        if("/mac-approve".equals(path))return login(ip,credential,Login.MAC);
+        if("/connect-approve".equals(path))return login(ip,credential,Login.CONNECT);
         try{
             if("/pair-code".equals(path)){
                 if(!credential.matches("[0-9a-f]{32}"))return null;
@@ -89,9 +91,10 @@ final class MacTrust implements LocalProxy.MacResponder {
         }catch(GeneralSecurityException unavailable){return null;}
     }
     @Override public String respond(String ip,String credential){
-        return login(ip,credential,false);
+        return login(ip,credential,Login.LEGACY);
     }
-    private String login(String ip,String credential,boolean bound){
+    private String login(String ip,String credential,Login kind){
+        boolean bound=kind!=Login.LEGACY, temporary=kind==Login.CONNECT;
         if(!available(ip))return null;
         if(credential==null)return challenge(ip);
         Challenge c;
@@ -109,7 +112,8 @@ final class MacTrust implements LocalProxy.MacResponder {
             PublicKey key=KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(spki));
             Signature verifier=Signature.getInstance("SHA256withECDSA");
             verifier.initVerify(key);
-            String message=bound?"zRelay-Mac-2 "+c.nonce+" "+session+" "+ip+" "+parts[1]+" "+identity.fingerprint
+            String domain=temporary?"zRelay-Connect-2 ":"zRelay-Mac-2 ";
+            String message=bound?domain+c.nonce+" "+session+" "+ip+" "+parts[1]+" "+identity.fingerprint
                     :"zRelay-Mac-1 "+c.nonce+" "+session+" "+ip;
             verifier.update(message.getBytes(StandardCharsets.US_ASCII));
             if(!verifier.verify(Base64.getDecoder().decode(parts[offset+1])))return null;
@@ -117,17 +121,16 @@ final class MacTrust implements LocalProxy.MacResponder {
             String state;
             // Key lookup, grant and revocation are serialized. Never hold the gate during crypto.
             synchronized(policy){
-                boolean saved=store.keys().contains(digest);
+                boolean saved=!temporary&&store.keys().contains(digest);
                 if(!available(ip)||clock.now()-c.issued>=30_000
-                        ||!policy.identify(ip,digest,saved))return null;
-                // Downloading Connect may already have required an IP grant.
-                // Keep showing the Mac code until its own key is remembered.
-                boolean approved=bound?policy.approvedKey(ip,digest):policy.active(ip);
+                        ||!policy.identify(ip,digest,saved,temporary))return null;
+                // A web grant used to download Connect does not approve a Mac key.
+                boolean approved=policy.approvedKey(ip,digest,temporary);
                 state=approved?(saved?"approved":"once"):"pending";
             }
             if(!bound)return state;
             String result=identity.grant(state,c.nonce,parts[1],ip,digest);
-            if(!available(ip)||(!state.equals("pending")&&!policy.approvedKey(ip,digest)))return null;
+            if(!available(ip)||(!state.equals("pending")&&!policy.approvedKey(ip,digest,temporary)))return null;
             return result;
         }catch(GeneralSecurityException|IllegalArgumentException invalid){return null;}
     }
@@ -135,7 +138,7 @@ final class MacTrust implements LocalProxy.MacResponder {
         synchronized(policy){
             if(expected==null||!available(ip))return false;
             for(NetworkPolicy.Client c:policy.snapshot()){
-                if(ip.equals(c.ip)&&expected.equals(c.mac)&&policy.set(ip,true)){
+                if(ip.equals(c.ip)&&!c.temporary&&expected.equals(c.mac)&&policy.set(ip,true)){
                     store.update(expected,true);
                     return true;
                 }
@@ -148,7 +151,7 @@ final class MacTrust implements LocalProxy.MacResponder {
             store.update(key,false);
             List<String> blocked=new ArrayList<>();
             for(NetworkPolicy.Client c:policy.snapshot())
-                if(key.equals(c.mac)&&policy.set(c.ip,false))blocked.add(c.ip);
+                if(!c.temporary&&key.equals(c.mac)&&policy.set(c.ip,false))blocked.add(c.ip);
             return blocked;
         }
     }
@@ -156,7 +159,7 @@ final class MacTrust implements LocalProxy.MacResponder {
         synchronized(policy){
             for(NetworkPolicy.Client c:policy.snapshot()){
                 if(ip.equals(c.ip)){
-                    if(c.mac!=null)return forget(c.mac);
+                    if(c.mac!=null&&!c.temporary)return forget(c.mac);
                     if(policy.set(ip,false))return Collections.singletonList(ip);
                 }
             }

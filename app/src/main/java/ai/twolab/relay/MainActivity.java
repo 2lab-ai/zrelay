@@ -117,7 +117,7 @@ public final class MainActivity extends RelayScreen {
     RelaySettings savedSettings=RelaySettings.DEFAULT;
     TextView status,headline,subline,ssid,password,endpoint,amount,guideTitle,guide,capacity,error;
     Button start,reveal,settings,checksums;
-    private Button guestHotspot,joinQr,shortCode;
+    private Button guestQr,joinQr,shortCode;
     private AlertDialog codeDialog;
     Switch allApps;
     RadioGlyph icon;
@@ -160,12 +160,12 @@ public final class MainActivity extends RelayScreen {
         error=text(content,"",14,ink,true,13);
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         settings=button(content,tr("App permissions","앱 권한 설정"),soft,ink,v->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
-        guestHotspot=button(content,tr("Other phone · Android Wi-Fi hotspot","다른 휴대폰 · Android 모바일 핫스팟"),soft,ink,v->GuestAccess.showHotspot(this));
+        guestQr=button(content,tr("Other phone · Wi-Fi QR","다른 휴대폰 · Wi-Fi QR"),soft,ink,v->GuestAccess.showGuest(this,RelayService.running));
         // Requests come before the saved Wi-Fi details so Allow is visible on small phones.
         pending=row(content,true,0);
         pending.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         info=block(content,surface,12);
-        joinQr=button(info,tr("Show Wi-Fi QR","Wi-Fi QR 보기"),ink,surface,v->GuestAccess.showJoin(this,RelayService.running));
+        joinQr=button(info,tr("Mac · Show Wi-Fi QR","Mac · Wi-Fi QR 보기"),ink,surface,v->GuestAccess.showJoin(this,RelayService.running));
         shortCode=button(info,tr("Show six-digit code","6자리 코드 보기"),soft,ink,v->showShortCode());
         text(info,tr("Wi-Fi name","Wi-Fi 이름"),13,muted,false,0);ssid=text(info,"",17,ink,true,4);ssid.setTextIsSelectable(true);
         LinearLayout passrow=row(info,false,12);LinearLayout left=new LinearLayout(this);left.setOrientation(LinearLayout.VERTICAL);
@@ -179,7 +179,7 @@ public final class MainActivity extends RelayScreen {
         });
         wifiStatus=text(info,"",12,muted,false,6);
         fingerprintBox=row(info,true,10);
-        text(fingerprintBox,tr("Manual code · Terminal, Windows and Linux","수동 코드 · 터미널, Windows 및 Linux"),13,muted,false,0);
+        text(fingerprintBox,tr("Phone code · Terminal, Windows and Linux","휴대전화 코드 · 터미널, Windows 및 Linux"),13,muted,false,0);
         fingerprint=text(fingerprintBox,"",20,ink,true,4);
         fingerprint.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         fingerprint.setTextIsSelectable(true);
@@ -252,24 +252,24 @@ public final class MainActivity extends RelayScreen {
         String host=s==null||s.address.isEmpty()?tr("<phone IP>","<휴대전화 IP>"):s.address;
         String root="http://"+host+":"+o.port+"/";
         String tip=!korean?
-                "Join the private Wi-Fi. For Mac, tap Show Wi-Fi QR, scan it in zRelay, compare the Mac device code and IP, and approve the matching Mac key on your phone.\n\n"+
-                root+"\n\nConnect for macOS, Windows and Linux\nDownload the ZIP directly from this phone and check its SHA-256 before opening it. Mac uses the QR and signed Mac-key approval. Windows and Linux keep the manual path: enter the phone’s 12-character code on first pairing and approve the matching IP.\n\nAutomatic proxy configuration (PAC)\n"+root+"proxy.pac\n\n"+
+                "Join the private Wi-Fi. For Mac, tap Show Wi-Fi QR, scan it in zRelay, compare the Mac device code and IP, and approve the matching Mac key on your phone. For Windows, Linux and terminal Connect, compare the Connect code and IP and tap Allow once.\n\n"+
+                root+"\n\nConnect for macOS, Windows and Linux\nDownload the ZIP directly from this phone and check its SHA-256 before opening it. Mac uses the QR and signed Mac-key approval. On Windows or Linux, enter the 12-character phone code on first pairing. For All apps, match the Connect code and IP before choosing Allow once.\n\nAutomatic proxy configuration (PAC)\n"+root+"proxy.pac\n\n"+
                 "Mac\nSystem Settings → Network → Wi-Fi → Details → Proxies. Turn on Automatic proxy configuration and enter the PAC URL.\n\n"+
                 "Windows\nSettings → Network & internet → Proxy. Enable Use setup script and enter the PAC URL.\n\n"+
                 "Manual entry\nUse "+host+" and port "+o.port+" for "+protocols(o)+".\n\n"+
-                "For another phone, stop private sharing and use Other phone · Android Wi-Fi hotspot for all apps. Keep private Wi-Fi for web-only access with a manual proxy. Restore your previous settings when done. PAC applies only to proxy-aware apps.":
-                "먼저 노트북을 전용 Wi-Fi에 연결하세요. 다음 주소를 브라우저에서 열고 휴대전화에서 같은 IP를 승인하세요.\n\n"+
-                root+"\n\nmacOS · Windows · Linux용 Connect\n이 주소에서 ZIP을 받아 열기 전에 SHA-256을 확인하세요. Mac은 QR과 서명된 Mac 키 승인으로 연결합니다. Windows와 Linux는 기존 수동 경로를 유지합니다. 처음 페어링할 때 휴대전화의 12자리 코드를 입력하고 일치하는 IP를 승인하세요.\n\n자동 프록시 구성(PAC)\n"+root+"proxy.pac\n\n"+
+                "On the other phone, scan the guest Wi-Fi QR. Save the proxy host and port or PAC URL on that Wi-Fi, then open a website. Tap Allow web for the matching IP. Only apps using the proxy can browse. Restore the previous settings when finished.":
+                "먼저 노트북을 전용 Wi-Fi에 연결하세요. 다음 주소를 브라우저에서 열고 휴대전화에서 같은 IP를 승인하세요. Windows·Linux·터미널 Connect는 Connect 기기 코드와 IP를 대조한 뒤 한 번 승인하세요.\n\n"+
+                root+"\n\nmacOS · Windows · Linux용 Connect\n이 주소에서 ZIP을 받아 열기 전에 SHA-256을 확인하세요. Mac은 QR과 서명된 Mac 키 승인으로 연결합니다. Windows와 Linux에서는 처음 등록할 때 휴대전화의 12자리 코드를 입력하세요. 모든 앱 연결 시 Connect 기기 코드와 IP를 확인하고 ‘한 번 승인’을 누르세요.\n\n자동 프록시 구성(PAC)\n"+root+"proxy.pac\n\n"+
                 "Mac\n시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시에서 자동 프록시 구성에 위 PAC 주소를 입력하세요.\n\n"+
                 "Windows\n설정 → 네트워크 및 인터넷 → 프록시에서 설정 스크립트 사용을 켜고 PAC 주소를 입력하세요.\n\n"+
                 "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
-                "다른 휴대폰의 모든 앱 인터넷은 전용 공유를 종료하고 ‘다른 휴대폰 · Android 모바일 핫스팟’을 사용하세요. 전용 Wi-Fi는 수동 프록시를 설정한 웹 전용 경로로 유지하세요. 종료 후 원래 설정으로 복원하세요. PAC는 프록시 설정을 따르는 앱에만 적용됩니다.";
+                "다른 휴대폰에서는 ‘다른 휴대폰 · Wi-Fi QR’의 QR을 스캔하세요. 해당 Wi-Fi에 프록시 서버와 포트 또는 PAC 주소를 저장한 뒤 웹사이트를 여세요. 공유하는 쪽에서 IP가 일치하는 요청에 ‘웹 승인’을 누르세요. 프록시를 따르는 앱에서만 웹을 쓸 수 있습니다. 사용 후 원래 설정으로 복원하세요.";
         if(o.allApps())tip+=tr(
-                "\n\nAll apps\nAll apps is on by default. Run Connect without options, approve the Mac key on the phone and allow administrator access on each connection. Background login does not request this permission. Windows needs Wintun. Linux needs systemd-resolved.",
-                "\n\n모든 앱\n모든 앱은 기본으로 켜져 있습니다. Connect를 옵션 없이 실행하고 휴대전화에서 Mac 키를 승인한 뒤 연결할 때마다 관리자 권한을 허용하세요. 로그인 시 백그라운드 실행에서는 관리자 권한을 요청하지 않습니다. Windows에는 Wintun, Linux에는 systemd-resolved가 필요합니다.");
+                "\n\nAll apps\nAll apps is on by default. Run Connect without options, approve the matching device code and IP on the phone and allow administrator access on each connection. Background login does not request this permission. Windows needs Wintun. Linux needs systemd-resolved.",
+                "\n\n모든 앱\n모든 앱은 기본으로 켜져 있습니다. Connect를 옵션 없이 실행하고 휴대전화에서 기기 코드와 IP를 대조해 승인한 뒤 연결할 때마다 관리자 권한을 허용하세요. 로그인 시 백그라운드 실행에서는 관리자 권한을 요청하지 않습니다. Windows에는 Wintun, Linux에는 systemd-resolved가 필요합니다.");
         if(o.extended)tip+=tr(
-                "\n\nTCP, UDP and ping\nRun Connect with -relay "+host+":"+o.port+" and one of -tcp, -udp or -ping. This works without discovery. Use -h for syntax. TCP apps can also use HTTP CONNECT at "+host+":"+o.port+".",
-                "\n\nTCP·UDP와 ping\nConnect 실행 시 -relay "+host+":"+o.port+" 뒤에 -tcp, -udp, -ping 중 하나를 지정하세요. 자동 검색은 필요하지 않습니다. 사용법은 -h로 확인하세요. TCP 앱은 "+host+":"+o.port+"에서 HTTP CONNECT도 사용할 수 있습니다.");
+                "\n\nTCP, UDP and ping\nRun Connect with -relay "+host+":"+o.port+" and one of -tcp, -udp or -ping. For manual forwarding, turn off Auto proxy discovery, keep TCP, UDP and ping on, save and restart. Open the setup page on the laptop. For the matching IP, choose Manual laptop access → Allow all ports before granting web access.",
+                "\n\nTCP·UDP와 ping\nConnect 실행 시 -relay "+host+":"+o.port+" 뒤에 -tcp, -udp, -ping 중 하나를 지정하세요. 수동 전달은 프록시 자동 검색을 끄고 TCP·UDP와 ping을 켠 뒤 저장하고 공유를 다시 시작하세요. 노트북에서 안내 페이지를 열고 웹 승인 전에 IP를 대조해 노트북 수동 승인 → 모든 포트 허용을 누르세요.");
         if(o.discovery)tip+=tr(
                 "\n\nzRelay Connect options for macOS and Windows\nAfter pairing, run Connect with -autostart enable for startup at next login. Use -autostart disable to remove it.\n\nUse -system to configure the system proxy after confirmation. Use -restore after an unexpected shutdown. If discovery fails, try -host "+host+".",
                 "\n\nmacOS와 Windows용 zRelay Connect 실행 옵션\n최초 등록 후 Connect에 -autostart enable 옵션을 주면 다음 로그인부터 자동 실행됩니다. 해제는 -autostart disable입니다.\n\n-system은 확인 후 시스템 프록시를 설정하고 -restore는 비정상 종료 뒤 설정을 복원합니다. 자동 탐색에 실패하면 -host "+host+" 옵션을 사용하세요.");
@@ -293,7 +293,7 @@ public final class MainActivity extends RelayScreen {
     private void showNotice(RelaySettings options){
         String body=new SharingNotice(korean).message(Build.VERSION.SDK_INT>=33,options.discovery,options.http,options.extended);
         new AlertDialog.Builder(this).setTitle(options.allApps()
-                ?tr("Allow all laptop apps?","노트북의 모든 앱을 허용할까요?")
+                ?tr("Share your connection?","인터넷을 공유할까요?")
                 :options.extended?tr("Allow TCP, UDP and ping?","TCP·UDP와 ping을 허용할까요?")
                 :tr("Use your phone as a web proxy?","휴대전화를 웹 프록시로 사용하시겠어요?"))
                 .setMessage(body)
@@ -459,19 +459,21 @@ public final class MainActivity extends RelayScreen {
         allApps.setVisibility(on?View.GONE:View.VISIBLE);
         allApps.setEnabled(!on&&!handoff.pending()&&start.isEnabled());
         allApps.setChecked(savedSettings.allApps());
-        guestHotspot.setVisibility(!on&&!handoff.pending()&&start.isEnabled()?View.VISIBLE:View.GONE);
+        guestQr.setVisibility(ready&&!handoff.pending()?View.VISIBLE:View.GONE);
+        guestQr.setEnabled(ready&&!checking&&!paused);
+        set(joinQr,o.allApps()?tr("Mac · Show Wi-Fi QR","Mac · Wi-Fi QR 보기"):tr("Laptop · Show Wi-Fi QR","노트북 · Wi-Fi QR 보기"));
         joinQr.setEnabled(ready&&!checking&&!paused);
         shortCode.setVisibility(ready&&r.approvalCode()!=null?View.VISIBLE:View.GONE);
         shortCode.setEnabled(ready&&!checking&&!paused);
         set(headline,checking?tr("Checking private Wi-Fi","전용 Wi-Fi 재확인 중"):paused?tr("Session limit reached","공유 한도에 도달했어요"):on?(ready?tr("Private Wi-Fi is ready","전용 Wi-Fi 연결 가능"):r.message):
-                o.allApps()?tr("Laptop internet","노트북 인터넷 공유"):
+                o.allApps()?tr("Share internet","인터넷 공유"):
                 o.extended?tr("Laptop proxy","노트북 프록시"):tr("Laptop web proxy","노트북 웹 프록시"));
         set(wifiStatus,o.randomWifi?tr("Temporary credentials for this session","이번 공유에만 쓰는 임시 이름과 암호"):
                 tr("Saved name and password · reused next time","저장된 이름과 암호 · 다음 공유에도 유지"));
         boolean helper=ready?r.discoveryReady&&o.discovery:o.discovery;
         String connectionMode=helper?tr("Auto setup","자동 설정"):tr("Manual setup","수동 설정");
         set(subline,handoff.pending()?tr("Checking Wi-Fi before sharing…","공유 전 Wi-Fi 연결을 확인하고 있어요."):checking?tr("Waiting to verify the network before new connections.","Wi-Fi를 확인한 뒤 새 연결을 받을게요."):paused?tr("Add 1 GB below to resume sharing.","아래에서 1 GB를 추가하면 다시 연결할 수 있어요."):
-                !on&&o.allApps()?tr("Connect sets up TCP, UDP and ping.","Connect가 TCP·UDP와 ping을 자동 설정합니다."):
+                !on&&o.allApps()?tr("Use Connect on a laptop or a Wi-Fi QR and proxy on another phone.","노트북은 Connect로, 다른 휴대폰은 QR과 웹 프록시로 연결하세요."):
                 !on?connectionMode+"  ·  "+protocols(o):
                 !ready?tr("Waiting for the network address…","주소가 나타날 때까지 잠시 기다려 주세요."):
                 r.discoveryFailed?tr("Discovery failed. Restart sharing for Mac or use the web proxy.","자동 검색이 실패했어요. 공유를 다시 열거나 웹 프록시를 사용하세요."):
@@ -504,15 +506,15 @@ public final class MainActivity extends RelayScreen {
                     "1   ‘Wi-Fi QR 보기’를 누르고 Mac 메뉴 막대에서 ‘Wi-Fi QR 코드 스캔’을 선택하세요. 이미 연결된 Mac에서는 zRelay만 여세요.\n\n2   Mac 기기 코드와 IP를 대조한 뒤 이 휴대폰에서 ‘한 번 승인’을 누르세요.\n\n3   Mac에서 네트워크 권한을 허용하고 ‘연결됨 · 모든 앱’을 확인하세요.")
                     :tr("1   Turn on mobile data and tap Start Wi-Fi. If Android opens Wi-Fi settings, disconnect from the current network. Leave Wi-Fi on and return here.\n\n2   Scan the Wi-Fi QR in zRelay on your Mac, then check the Mac request on this phone and tap Allow once.",
                     "1   모바일 데이터를 켜고 ‘Wi-Fi 열기’를 누르세요. Wi-Fi 설정이 열리면 현재 네트워크 연결만 해제하고 돌아오세요. Wi-Fi는 켜 두세요.\n\n2   Mac의 zRelay에서 Wi-Fi QR 코드를 스캔하고 이 휴대폰에서 기기 정보를 확인한 뒤 ‘한 번 승인’을 누르세요.");
-            steps+=tr("\n\nOther phone · For internet across apps, stop sharing and choose Android Wi-Fi hotspot. Private Wi-Fi supports manual web proxy settings.",
-                      "\n\n다른 휴대폰 · 모든 앱에서 인터넷을 쓰려면 공유를 종료하고 Android 모바일 핫스팟을 선택하세요. 전용 Wi-Fi는 웹 프록시를 수동으로 설정해 사용할 수 있어요.");
+            steps+=tr("\n\nFor a second phone, choose Other phone · Wi-Fi QR. Scan, save the Wi-Fi proxy once and open a website. Match the IP and tap Allow web.",
+                      "\n\n다른 휴대폰은 ‘다른 휴대폰 · Wi-Fi QR’에서 QR로 연결하세요. 처음에 Wi-Fi 프록시를 저장하고 사이트를 여세요. IP를 대조한 뒤 ‘웹 승인’을 누르세요.");
         }else if(!korean){
             steps=ready?"1   Join the Wi-Fi shown above. Stay connected even if it says “No internet.”":
                     (o.randomWifi?"1   Turn on mobile data and turn off your regular hotspot. Other devices will disconnect.":
                     "1   Turn on Wi-Fi and mobile data. Turn off the regular hotspot first. Other devices will disconnect.");
             if(helper){
                 steps+="\n\n2   Open the setup address on your laptop. Approve its IP here and download Connect directly from this phone.";
-                steps+="\n\n3   Verify the ZIP and run Connect. Mac scans the Wi-Fi QR in zRelay and approves the signed Mac key. Windows and Linux keep the manual path and enter the phone’s 12-character code on first pairing.";
+                steps+="\n\n3   Verify the ZIP and run Connect. Enter the 12-character phone code on first pairing. Use Allow web for a dedicated browser.";
                 if(full){
                     steps+="\n\n4   Allow administrator access on the laptop each time. Connect routes public TCP, UDP and ping (ICMP Echo) automatically. It sets Cloudflare DNS (1.1.1.1 and 1.0.0.1).";
                     steps+="\n\nOn Mac, open zRelay.command and choose Set up automatically. Match the Mac device code and IP here, then tap Remember this Mac to skip phone approval on future connections.\n\nWindows needs Wintun. Linux needs systemd-resolved. On those systems, run Connect after login.";
@@ -530,7 +532,7 @@ public final class MainActivity extends RelayScreen {
                     "1   Wi-Fi와 모바일 데이터를 켜고 기본 핫스팟을 끄세요. 기존 연결이 끊깁니다.");
             if(helper){
                 steps+="\n\n2   노트북에서 접속 주소를 여세요. 여기서 노트북 IP를 승인하고 노트북에서 Connect를 받으세요.";
-                steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. Mac은 zRelay에서 Wi-Fi QR을 스캔하고 서명된 Mac 키를 승인합니다. Windows와 Linux는 기존 수동 경로로 처음 페어링할 때 휴대전화의 12자리 코드를 입력하세요.";
+                steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. 처음 등록할 때 휴대전화의 12자리 코드를 입력하세요. 전용 브라우저는 웹 승인을 사용하세요.";
                 if(full){
                     steps+="\n\n4   연결할 때마다 노트북에서 관리자 권한을 허용하세요. Connect가 공인 주소로 향하는 TCP·UDP와 ping(ICMP Echo)을 자동으로 중계하고 Cloudflare DNS(1.1.1.1 및 1.0.0.1)를 설정합니다.";
                     steps+="\n\nMac에서는 zRelay.command를 열고 ‘자동 설정’을 선택하세요. 여기서 Mac 기기 코드와 IP가 일치하는지 확인한 뒤 ‘이 Mac 기억’을 누르면 다음부터 휴대전화 승인을 생략할 수 있어요.\n\nWindows에는 Wintun, Linux에는 systemd-resolved가 필요합니다. 두 운영체제에서는 로그인 후 Connect를 직접 실행하세요.";
@@ -583,7 +585,11 @@ public final class MainActivity extends RelayScreen {
         List<NetworkPolicy.Client> list=r.clients();
         int generation=r.generation();
         StringBuilder key=new StringBuilder("live").append(generation).append(checking).append(paused).append(keys);int count=0;
-        for(NetworkPolicy.Client c:list){key.append(c.ip).append('/').append(c.state).append(c.mac).append(c.keyGrant);if(c.state==NetworkPolicy.ALLOWED&&!c.needsApproval())count++;}
+        for(NetworkPolicy.Client c:list){
+            key.append('/').append(c.ip).append('/').append(c.state).append(c.mac).append(c.keyGrant)
+                    .append(c.scope).append(c.temporary).append(c.requestId);
+            if(c.state==NetworkPolicy.ALLOWED&&!c.needsApproval())count++;
+        }
         set(capacity,tr("Approved  ·  ","승인됨  ·  ")+count);
         long total=r.totalBytes();
         set(amount,tr("Session usage   ","이번 공유에서 사용   ")+size(total));
@@ -597,39 +603,57 @@ public final class MainActivity extends RelayScreen {
             renderedSession=r;
             pending.removeAllViews();
             rendered=key.toString();devices.removeAllViews();counters.clear();
-            if(list.isEmpty())text(devices,tr("Connection requests will appear here.","노트북에서 연결을 요청하면 여기에 표시됩니다."),14,muted,false,9);
+            if(list.isEmpty())text(devices,tr("Connection requests will appear here.","기기에서 연결을 요청하면 여기에 표시됩니다."),14,muted,false,9);
             for(NetworkPolicy.Client c:list){
                 boolean waiting=c.needsApproval();
                 LinearLayout card=block(waiting?pending:devices,surface,10);
                 if(waiting)text(card,c.mac==null?tr("Match the IP on your device","접속한 기기의 IP와 비교하세요"):
+                        c.temporary?tr("Check the Connect code and IP","Connect 기기 코드와 IP를 확인하세요"):
                         tr("Check the Mac code and IP","Mac의 기기 코드와 IP를 확인하세요"),13,muted,false,0);
-                if(o.extended&&c.state!=NetworkPolicy.ALLOWED)
+                if(o.extended&&c.mac!=null&&waiting)
                     text(card,tr("Approval allows all TCP and UDP ports and ping.","승인하면 모든 TCP·UDP 포트와 ping을 허용합니다."),13,ink,true,4);
+                if(c.mac==null&&waiting)
+                    text(card,tr("Web only · ","웹 전용 · ")+protocols(o),14,ink,true,4);
                 text(card,c.ip,waiting?21:17,ink,true,waiting?5:0);
                 if(c.mac!=null){
-                    text(card,tr("Mac device code  ","Mac 기기 코드  ")+MacTrust.code(c.mac),15,ink,true,5);
-                    if(keys.contains(c.mac))text(card,tr("Blocking also forgets this Mac.",
+                    String codeLabel=c.temporary?tr("Connect code  ","Connect 기기 코드  "):tr("Mac device code  ","Mac 기기 코드  ");
+                    text(card,codeLabel+MacTrust.code(c.mac),15,ink,true,5);
+                    if(!c.temporary&&keys.contains(c.mac))text(card,tr("Blocking also forgets this Mac.",
                             "차단하면 이 Mac의 등록도 해제됩니다."),13,muted,false,4);
                 }
                 if(!waiting)counters.put(c.ip,text(card,"",13,muted,false,4));
                 LinearLayout actions=row(card,false,9);
                 boolean blocked=c.state==NetworkPolicy.DENIED;
-                text(actions,waiting?(c.mac!=null?tr("Mac pending","Mac 승인 대기"):tr("Pending","승인 대기")):
-                        blocked?tr("Blocked","차단됨"):tr("Allowed","승인됨"),14,blocked?muted:ink,true,0);
+                text(actions,waiting?(c.mac!=null&&!c.temporary?tr("Mac pending","Mac 승인 대기"):tr("Pending","승인 대기")):
+                        blocked?tr("Blocked","차단됨"):c.scope==NetworkPolicy.Scope.WEB?tr("Web only","웹 전용"):tr("Allowed","승인됨"),14,blocked?muted:ink,true,0);
                 if(blocked&&!checking)button(actions,tr("Unblock","차단 해제"),soft,ink,v->{
-                    if(r==RelayService.running&&r.unblock(generation,c.ip))
+                    if(r==RelayService.running&&r.unblock(generation,c))
                         Toast.makeText(this,tr("Retry on the device and check the new request.","기기에서 연결을 다시 시도한 뒤 새 요청을 확인하세요."),Toast.LENGTH_SHORT).show();
                     render();
                 });
-                if(!blocked)button(actions,tr("Block","차단"),soft,ink,v->change(r,generation,c.ip,c.mac,false));
+                if(!blocked)button(actions,tr("Block","차단"),soft,ink,v->change(r,generation,c,false));
                 if(waiting&&!checking&&!paused)
-                    button(actions,c.mac==null?tr("Allow","승인"):tr("Allow once","한 번 승인"),ink,surface,v->change(r,generation,c.ip,c.mac,true));
-                if(c.mac!=null&&!blocked&&!checking&&!paused&&!keys.contains(c.mac))
+                    button(actions,c.mac==null?tr("Allow web","웹 승인"):tr("Allow once","한 번 승인"),ink,surface,v->change(r,generation,c,true));
+                if(waiting&&!checking&&!paused&&o.extended&&!o.discovery&&c.mac==null)
+                    button(card,tr("Manual laptop access…","노트북 수동 승인…"),soft,ink,v->confirmManual(r,generation,c));
+                if(c.mac!=null&&!c.temporary&&!blocked&&!checking&&!paused&&!keys.contains(c.mac))
                     button(card,tr("Remember this Mac","이 Mac 기억"),soft,ink,v->confirmMac(r,generation,c));
             }
         }
         for(NetworkPolicy.Client c:list)if(!c.needsApproval())set(counters.get(c.ip),tr("Down ","받음 ")+size(c.rx)+tr("    Up ","    보냄 ")+size(c.tx)
                 +(c.state==NetworkPolicy.ALLOWED?"\n"+r.diagnostics(c.ip):""));
+    }
+    void confirmManual(RelayService source,int generation,NetworkPolicy.Client client){
+        new AlertDialog.Builder(this).setTitle(tr("Allow all ports for this laptop?","이 노트북에 모든 포트를 허용할까요?"))
+                .setMessage(client.ip+"\n\n"+tr(
+                        "Check the IP on your laptop. Without discovery, this grants that IP access to all public TCP and UDP ports and ping for this session. For another phone, cancel and choose Allow web.",
+                        "노트북의 IP와 일치하는지 확인하세요. 자동 검색이 꺼져 있어 이번 공유 중 이 IP에 공인 주소의 모든 TCP·UDP 포트와 ping을 허용합니다. 다른 휴대폰은 취소 후 ‘웹 승인’을 누르세요."))
+                .setNegativeButton(tr("Cancel","취소"),null)
+                .setPositiveButton(tr("Allow all ports","모든 포트 허용"),(dialog,which)->{
+                    if(source!=RelayService.running||!source.authorizeManual(generation,client))
+                        Toast.makeText(this,tr("Request changed. Check the IP again.","요청이 바뀌었습니다. IP를 다시 확인하세요."),Toast.LENGTH_SHORT).show();
+                    render();
+                }).show();
     }
     void confirmMac(RelayService source,int generation,NetworkPolicy.Client client){
         new AlertDialog.Builder(this).setTitle(tr("Match the Mac device code","Mac 기기 코드를 대조하세요"))
@@ -638,7 +662,7 @@ public final class MainActivity extends RelayScreen {
                         "Mac의 Connect에 표시된 IP와 기기 코드가 모두 일치할 때만 승인하세요. 이 휴대전화에 공개키 지문을 저장하면 다음부터 ‘모든 앱’에서 휴대전화 승인 없이 재연결할 수 있어요."))
                 .setNegativeButton(tr("Cancel","취소"),null)
                 .setPositiveButton(tr("Remember and allow","기억하고 승인"),(dialog,which)->{
-                    if(source!=RelayService.running||!source.remember(generation,client.ip,client.mac))
+                    if(source!=RelayService.running||!source.remember(generation,client))
                         Toast.makeText(this,tr("Check the device code and try again.","기기 코드를 확인하고 다시 시도하세요."),Toast.LENGTH_SHORT).show();
                     render();
                 }).show();
@@ -653,8 +677,8 @@ public final class MainActivity extends RelayScreen {
                     if(r==RelayService.running&&r.remainingBytes()>=0){r.addGB();render();}
                 }).show();
     }
-    void change(RelayService source,int generation,String ip,String displayedKey,boolean approve){
-        if(source!=RelayService.running||!source.authorize(generation,ip,displayedKey,approve))
+    void change(RelayService source,int generation,NetworkPolicy.Client client,boolean approve){
+        if(source!=RelayService.running||!source.authorize(generation,client,approve))
             Toast.makeText(this,tr("Check the pending requests and try again.","대기 목록을 확인하고 다시 시도하세요."),Toast.LENGTH_SHORT).show();
         render();
     }

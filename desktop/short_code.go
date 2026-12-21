@@ -99,7 +99,21 @@ func requestMacApproval(ctx context.Context, p phone, key *ecdsa.PrivateKey) (bo
 	return exchangeApproval(ctx, p, key, func() bool { return networks().contains(p) })
 }
 
+// A manual client’s process key can receive only a one-time grant. Its signed
+// statement is distinct so the phone cannot treat it as a remembered Mac.
+func requestConnectApproval(ctx context.Context, p phone, key *ecdsa.PrivateKey) (bool, error) {
+	return exchangeDeviceApproval(ctx, p, key, func() bool { return networks().contains(p) }, true)
+}
+
 func exchangeApproval(ctx context.Context, p phone, key *ecdsa.PrivateKey, onLink func() bool) (bool, error) {
+	return exchangeDeviceApproval(ctx, p, key, onLink, false)
+}
+
+func exchangeDeviceApproval(ctx context.Context, p phone, key *ecdsa.PrivateKey, onLink func() bool, temporary bool) (bool, error) {
+	path, prefix := "mac-approve", "zRelay-Mac-2"
+	if temporary {
+		path, prefix = "connect-approve", "zRelay-Connect-2"
+	}
 	if key == nil || key.Curve != elliptic.P256() {
 		return false, errMacKey
 	}
@@ -120,13 +134,13 @@ func exchangeApproval(ctx context.Context, p phone, key *ecdsa.PrivateKey, onLin
 	if err != nil {
 		return false, errMacKey
 	}
-	digest := sha256.Sum256([]byte(strings.Join([]string{"zRelay-Mac-2", nonce, p.session, p.link.address, request, p.pin}, " ")))
+	digest := sha256.Sum256([]byte(strings.Join([]string{prefix, nonce, p.session, p.link.address, request, p.pin}, " ")))
 	signature, err := ecdsa.SignASN1(rand.Reader, key, digest[:])
 	if err != nil {
 		return false, errMacKey
 	}
 	header := strings.Join([]string{nonce, request, base64.StdEncoding.EncodeToString(pub), base64.StdEncoding.EncodeToString(signature)}, ".")
-	raw, err := approvalRequest(ctx, p, onLink, "mac-approve", header)
+	raw, err := approvalRequest(ctx, p, onLink, path, header)
 	if err != nil {
 		return false, err
 	}
@@ -134,7 +148,7 @@ func exchangeApproval(ctx context.Context, p phone, key *ecdsa.PrivateKey, onLin
 	if len(fields) != 3 {
 		return false, errMacProof
 	}
-	// Both nonces and the Mac public key bind this decision to the
+	// Both nonces and the desktop public key bind this decision to the
 	// initiating app, even if this IP was granted browser access earlier.
 	state := fields[0]
 	statement := strings.Join([]string{"zRelay-Grant-2", state, nonce, request, p.session, p.link.address, fmt.Sprintf("%x", sha256.Sum256(pub))}, " ")
@@ -142,7 +156,12 @@ func exchangeApproval(ctx context.Context, p phone, key *ecdsa.PrivateKey, onLin
 		return false, errMacProof
 	}
 	switch state {
-	case "once", "approved":
+	case "approved":
+		if temporary {
+			return false, errMacProof
+		}
+		return true, nil
+	case "once":
 		return true, nil
 	case "pending":
 		return false, nil

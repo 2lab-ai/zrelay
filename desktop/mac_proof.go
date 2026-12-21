@@ -93,12 +93,25 @@ func macIdentity(dir string) (*ecdsa.PrivateKey, string, error) {
 	if err != nil || key.Curve != elliptic.P256() {
 		return nil, "", errMacKey
 	}
-	pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	code, err := macDeviceCode(key)
 	if err != nil {
 		return nil, "", errMacKey
 	}
+	return key, code, nil
+}
+
+// macDeviceCode is also used by the ephemeral key for a manual full-session
+// client. That key is kept in memory and disappears when Connect exits.
+func macDeviceCode(key *ecdsa.PrivateKey) (string, error) {
+	if key == nil || key.Curve != elliptic.P256() {
+		return "", errMacKey
+	}
+	pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return "", errMacKey
+	}
 	sum := sha256.Sum256(pub)
-	return key, fmt.Sprintf("%X-%X-%X", sum[:2], sum[2:4], sum[4:6]), nil
+	return fmt.Sprintf("%X-%X-%X", sum[:2], sum[2:4], sum[4:6]), nil
 }
 
 // The caller has pinned the signed phone identity and registered this IP.

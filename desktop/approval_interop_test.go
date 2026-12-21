@@ -116,6 +116,9 @@ func TestJavaApproval(t *testing.T) {
 	}
 	checkIP := func(approved bool) {
 		t.Helper()
+		if laptopApproved(ctx, p) != approved {
+			t.Fatal("Connect status did not match full authorization")
+		}
 		raw, nonce, status := discover(true)
 		if !approved {
 			if status != 403 {
@@ -174,14 +177,16 @@ func TestJavaApproval(t *testing.T) {
 	approve(mac, false, errMacProof)
 	p.session = currentSession
 	tap("ip")
-	checkIP(true)
+	checkIP(false)
 	approve(mac, false, nil)
+	checkIP(false)
 	if control("ip") != 0 {
 		t.Fatal("stale IP-only row granted the Mac")
 	}
 	approve(mac, false, nil)
 	tap("remember " + display)
 	approve(mac, true, nil)
+	checkIP(true)
 	if control("saved") != 1 {
 		t.Fatal("missing remembered Mac")
 	}
@@ -195,6 +200,47 @@ func TestJavaApproval(t *testing.T) {
 	checkIP(false)
 	if control("saved") != 0 {
 		t.Fatal("blocking did not forget the Mac")
+	}
+
+	// Manual Connect signs with a process-local key. Even if the IP already
+	// has browser access, only a one-time approval may authorize the helper.
+	session()
+	tap("ip")
+	checkIP(false)
+	var launched bool
+	manual := interactiveTunnel{
+		register: register,
+		approve: func(ctx context.Context, p phone, key *ecdsa.PrivateKey) (bool, error) {
+			return exchangeDeviceApproval(ctx, p, key, onLink, true)
+		},
+		launch: func(context.Context, phone, helperEvents) (func() error, error) {
+			checkIP(true)
+			launched = true
+			return func() error { return nil }, nil
+		},
+	}
+	if stop, err := manual.connect(ctx, p, helperEvents{}); stop != nil || err != (approvalPending{manual.code + " · " + peer}) || launched {
+		t.Fatal("expected pending signed Connect approval")
+	}
+	checkIP(false)
+	if control("remember "+manual.code) != 0 || control("allow "+manual.code) != 0 || control("saved") != 0 {
+		t.Fatal("temporary Connect key exposed a persistent Mac action")
+	}
+	checkIP(false)
+	tap("connect-allow " + manual.code)
+	stop, err := manual.connect(ctx, p, helperEvents{})
+	if err != nil || stop == nil || !launched || control("saved") != 0 {
+		t.Fatal("missing one-time signed Connect launch")
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	tap("deny")
+	checkIP(false)
+	session()
+	checkIP(false)
+	if stop, err := manual.connect(ctx, p, helperEvents{}); stop != nil || err != (approvalPending{manual.code + " · " + peer}) {
+		t.Fatal("Connect approval crossed Wi-Fi reservations")
 	}
 
 	session()
