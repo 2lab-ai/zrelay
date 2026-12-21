@@ -98,6 +98,10 @@ struct StatusReadout {
     }
 
     var advice: String {
+        if network.tailscaleRecovery {
+            return text("Tailscale disconnected. Reconnecting with the saved account…",
+                        "Tailscale 연결이 끊겼습니다. 저장된 계정으로 다시 연결하는 중입니다…")
+        }
         if peer.pendingSlow {
             return text("Waiting for the current ping. This attempt is still in progress.",
                         "현재 ping 응답을 기다리고 있습니다. 아직 측정 중입니다.")
@@ -215,6 +219,9 @@ final class NetworkPanel {
     private let clock = DateFormatter()
     private var key = ""
     private var barImage: NSImage?
+    private let hero = NSView()
+    private let internetSurface = NSView()
+    private let tailscaleSurface = NSView()
     private let phase = NSTextField(labelWithString: "")
     private let subtitle = NSTextField(wrappingLabelWithString: "")
     private let peerDivider = NSBox()
@@ -251,7 +258,7 @@ final class NetworkPanel {
     init(detail: Bool = false) {
         self.detail = detail
         let width: CGFloat = detail ? 530 : 368
-        view = StatusView(frame: NSRect(x: 0, y: 0, width: width, height: detail ? 690 : 318))
+        view = StatusView(frame: NSRect(x: 0, y: 0, width: width, height: detail ? 710 : 360))
         clock.dateFormat = "HH:mm:ss"
         view.setAccessibilityRole(.group)
         view.setAccessibilityLabel(text("zRelay network status", "zRelay 네트워크 상태"))
@@ -259,6 +266,23 @@ final class NetworkPanel {
         let right = width - left
         let full = right - left
         let half = (full - 12) / 2
+
+        func surface(_ surface: NSView, _ frame: NSRect, _ radius: CGFloat = 10) {
+            surface.frame = frame
+            surface.wantsLayer = true
+            surface.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.72).cgColor
+            surface.layer?.cornerRadius = radius
+            surface.layer?.borderWidth = 1
+            surface.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
+            view.addSubview(surface, positioned: .below, relativeTo: nil)
+        }
+
+        let heroHeight: CGFloat = detail ? 116 : 96
+        hero.frame = NSRect(x: left, y: detail ? 16 : 12, width: full, height: heroHeight)
+        hero.wantsLayer = true
+        hero.layer?.backgroundColor = NSColor(calibratedWhite: 0.11, alpha: 1).cgColor
+        hero.layer?.cornerRadius = 12
+        view.addSubview(hero)
 
         func place(_ field: NSTextField, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat,
                    _ point: CGFloat = 12, _ weight: NSFont.Weight = .regular,
@@ -283,60 +307,70 @@ final class NetworkPanel {
             view.addSubview(line)
         }
 
-        place(phase, left, 9, full - 76, 15, .semibold)
-        place(elapsed, right - 76, 11, 76, 12, right: true, digits: true, subtle: true)
-        place(subtitle, left, 31, full, 12, subtle: true)
+        let heroY = hero.frame.minY
+        place(phase, left + 16, heroY + 16, full - 108, 16, .semibold)
+        phase.textColor = .white
+        place(elapsed, right - 86, heroY + 18, 70, 12, right: true, digits: true)
+        elapsed.textColor = NSColor.white.withAlphaComponent(0.72)
+        place(subtitle, left + 16, heroY + 45, full - 32, 12)
+        subtitle.textColor = NSColor.white.withAlphaComponent(0.78)
         subtitle.lineBreakMode = .byWordWrapping
         subtitle.maximumNumberOfLines = 0
-        rule(56, peerDivider)
+        rule(hero.frame.maxY + 12, peerDivider)
 
-        place(device, left, 67, full - 108, 14, .semibold)
-        place(ping, right - 108, 62, 108, 19, .semibold, right: true, digits: true)
-        place(path, left, 89, full, 12, .medium)
-        place(stats, left, 110, full, 12, digits: true)
-        place(loss, left, 129, full - 95, 12, digits: true)
-        place(count, right - 95, 129, 95, 12, right: true, digits: true, subtle: true)
-        rule(156)
+        let metricY = hero.frame.maxY + 27
+        place(device, left, metricY, full - 126, 14, .semibold)
+        place(ping, right - 126, metricY - 5, 126, 22, .bold, right: true, digits: true)
+        place(path, left, metricY + 24, full, 12, .medium, subtle: true)
+        place(stats, left, metricY + 44, full - 108, 12, digits: true)
+        place(count, right - 100, metricY + 44, 100, 12, right: true, digits: true, subtle: true)
+        place(loss, left, metricY + 64, full, 12, digits: true, subtle: true)
+        let statusY = metricY + 92
+        let cardWidth = (full - 12) / 2
+        surface(internetSurface, NSRect(x: left, y: statusY, width: cardWidth, height: 48))
+        surface(tailscaleSurface, NSRect(x: left + cardWidth + 12, y: statusY, width: cardWidth, height: 48))
 
         for (title, icon, state, time, y) in [
-            (text("Internet", "인터넷"), internetIcon, internet, internetTime, CGFloat(166)),
-            ("Tailscale", tailscaleIcon, tailscale, tailscaleTime, CGFloat(189))
+            (text("Internet", "인터넷"), internetIcon, internet, internetTime, statusY + 8),
+            ("Tailscale", tailscaleIcon, tailscale, tailscaleTime, statusY + 8)
         ] {
-            icon.frame = NSRect(x: left, y: y + 1, width: 16, height: 16)
+            let cardX = state === internet ? left : left + cardWidth + 12
+            icon.frame = NSRect(x: cardX + 10, y: y + 1, width: 16, height: 16)
             icon.setAccessibilityElement(false)
-            icon.contentTintColor = .labelColor
+            icon.contentTintColor = .secondaryLabelColor
             view.addSubview(icon)
-            caption(title, left + 23, y, 82)
-            place(state, left + 109, y, full - 186, 12, .medium)
-            place(time, right - 76, y, 76, 12, right: true, digits: true, subtle: true)
+            place(state, cardX + 32, y, cardWidth - 44, 12, .medium)
+            state.toolTip = title
+            place(time, cardX + 10, y + 20, cardWidth - 20, 10, right: true, digits: true, subtle: true)
         }
-        place(policy, left, 211, full, 11, subtle: true)
-        rule(234)
-        place(phone, left, 244, 146, 12, digits: true)
-        place(flows, left + 146, 244, full - 146, 12, right: true, digits: true)
-        place(rateSource, left, 264, full, 12, .medium, subtle: true)
-        place(down, left, 283, half, 15, .semibold, digits: true)
-        place(up, right - half, 283, half, 15, .semibold, digits: true)
+        place(policy, left, statusY + 57, full, 11, subtle: true)
+        rule(statusY + 80)
+        place(phone, left, statusY + 91, 166, 12, digits: true)
+        place(flows, left + 166, statusY + 91, full - 166, 12, right: true, digits: true)
+        place(rateSource, left, statusY + 112, full, 12, .medium, subtle: true)
+        place(down, left, statusY + 134, half, 15, .semibold, digits: true)
+        place(up, right - half, statusY + 134, half, 15, .semibold, digits: true)
 
         guard detail else { return }
-        rule(318)
-        place(route, left, 332, full, 13, .medium)
-        place(queues, left, 355, full, 12, digits: true)
-        place(protocolCounts, left, 375, full, 12, digits: true)
-        place(totals, left, 395, full, 12, digits: true)
-        place(interfaces, left, 415, full, 12, digits: true)
-        rule(444)
-        place(advice, left, 454, full, 12, .semibold)
-        place(historyTitle, left, 479, full, 12, .medium)
-        history.frame = NSRect(x: left, y: 500, width: full, height: 55)
+        let detailY = statusY + 174
+        rule(detailY)
+        place(route, left, detailY + 14, full, 13, .medium)
+        place(queues, left, detailY + 37, full, 12, digits: true)
+        place(protocolCounts, left, detailY + 57, full, 12, digits: true)
+        place(totals, left, detailY + 77, full, 12, digits: true)
+        place(interfaces, left, detailY + 97, full, 12, digits: true)
+        rule(detailY + 130)
+        place(advice, left, detailY + 140, full, 12, .semibold)
+        place(historyTitle, left, detailY + 165, full, 12, .medium)
+        history.frame = NSRect(x: left, y: detailY + 186, width: full, height: 55)
         view.addSubview(history)
-        rule(563)
-        place(tests, left, 573, full, 12, .medium, digits: true)
+        rule(detailY + 249)
+        place(tests, left, detailY + 259, full, 12, .medium, digits: true)
         let explanation = NSTextField(wrappingLabelWithString: text(
             "Both HTTPS sites must return 204. Redirects may indicate Wi-Fi sign-in. Internet results expire after 45 s and local Tailscale status after 25 s.\nPeer ping uses ICMP. A separate check identifies the route. Peer data expires after 35 s and signed phone responses after 9 s. A dash means no fresh result.\nRates use tunnel bytes or all Mac Wi-Fi and Ethernet traffic, as labeled.",
             "두 곳 모두 HTTPS 204가 와야 정상입니다. 리디렉션은 Wi-Fi 로그인이 필요하다는 신호일 수 있습니다. 인터넷은 45초, 이 Mac의 Tailscale 상태는 25초 뒤 만료됩니다.\n기기 ping은 ICMP로, 경로는 별도로 확인합니다. 기기 응답은 35초, 서명된 휴대전화 응답은 9초 뒤 만료됩니다. 대시는 새 결과가 없다는 뜻입니다.\n표시된 속도는 터널 또는 Mac의 Wi-Fi와 이더넷 전체 통신량 기준입니다."))
         explanation.font = .systemFont(ofSize: 12)
-        explanation.frame = NSRect(x: left, y: 597, width: full, height: 89)
+        explanation.frame = NSRect(x: left, y: detailY + 283, width: full, height: 89)
         view.addSubview(explanation)
     }
 
@@ -351,21 +385,14 @@ final class NetworkPanel {
     // Keep the menu height stable while allowing the full key, IP and
     // recovery instructions to wrap. Only hide lower rows that no longer fit.
     private func layoutStatus() {
-        let available = NSRect(x: 0, y: 0, width: subtitle.frame.width, height: 119)
+        let available = NSRect(x: 0, y: 0, width: subtitle.frame.width, height: 52)
         let height = ceil(subtitle.cell?.cellSize(forBounds: available).height ?? 19)
         let expanded = height > 19
-        subtitle.frame.size.height = min(119, max(19, height))
-        subtitle.textColor = expanded ? .labelColor : .secondaryLabelColor
+        subtitle.frame.size.height = min(34, max(19, height))
+        subtitle.textColor = NSColor.white.withAlphaComponent(expanded ? 0.96 : 0.78)
         let divider = subtitle.frame.maxY + 6
         peerDivider.frame.origin.y = divider
-        peerDivider.isHidden = divider >= 149
-        let compact: CGFloat = expanded ? 1 : 0
-        for (field, offset) in [(device, 11 - 5 * compact), (ping, 6 - 5 * compact),
-                                (path, 33 - 8 * compact), (stats, 54 - 11 * compact),
-                                (loss, 73 - 12 * compact), (count, 73 - 12 * compact)] {
-            field.frame.origin.y = divider + offset
-            field.isHidden = field.frame.maxY > 155
-        }
+        peerDivider.isHidden = true
     }
 
     func update(_ value: StatusReadout) {
@@ -399,7 +426,8 @@ final class NetworkPanel {
             (internet, internetTime, internetIcon, net.internet, net.lastInternet),
             (tailscale, tailscaleTime, tailscaleIcon, net.tailscale, net.lastTailscale)
         ] {
-            field.stringValue = state.label
+            field.stringValue = state == net.tailscale && net.tailscaleRecovery ?
+                text("Reconnecting…", "다시 연결 중…") : state.label
             time.stringValue = date.map(clock.string(from:)) ?? "—"
             time.setAccessibilityLabel(text("Last check ", "마지막 확인 ") + time.stringValue)
             let name = state.mark + ".circle.fill"
@@ -469,23 +497,15 @@ final class NetworkPanel {
         let reading = value.warning.isEmpty ? value.bar : value.warning + " " + value.bar
         let cacheKey = (symbols + [reading]).joined(separator: "|")
         if cacheKey == key, let image = barImage { return image }
-        let image = NSImage(size: NSSize(width: 147, height: 20))
+        // The menu-bar item is deliberately icon-only. The popover and the
+        // notch-safe fallback carry the readable metric and full status text.
+        let image = NSImage(size: NSSize(width: 18, height: 18))
         image.lockFocus()
-        for (index, x, size) in [(0, 0, 16), (1, 20, 15), (2, 36, 10), (3, 50, 15), (4, 66, 10)] {
-            guard let glyph = NSImage(systemSymbolName: symbols[index], accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: CGFloat(size), weight: index == 2 || index == 4 ? .heavy : .medium)) else { continue }
-            let scale = CGFloat(size) / max(glyph.size.width, glyph.size.height)
-            let width = glyph.size.width * scale, height = glyph.size.height * scale
-            glyph.draw(in: NSRect(x: CGFloat(x) + (CGFloat(size) - width) / 2,
-                                  y: (20 - height) / 2, width: width, height: height))
+        let symbol = value.warning.isEmpty ? value.phase.symbol : "exclamationmark.circle.fill"
+        if let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: value.phase.title)?
+            .withSymbolConfiguration(.init(pointSize: 17, weight: .semibold)) {
+            glyph.draw(in: NSRect(x: 1, y: 1, width: 16, height: 16))
         }
-        let title = reading as NSString
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.black
-        ]
-        let size = title.size(withAttributes: attributes)
-        title.draw(at: NSPoint(x: 112 - size.width / 2, y: (20 - size.height) / 2), withAttributes: attributes)
         image.unlockFocus()
         image.isTemplate = true
         key = cacheKey
