@@ -6,6 +6,7 @@ import AppKit
 @MainActor
 func renderFixtures() {
     let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+    checkOfflineScan()
     let dark = CommandLine.arguments.contains("--dark")
     let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
     let background: NSColor = dark ? .black : .white
@@ -38,7 +39,89 @@ func renderFixtures() {
         window.close()
     }
 
+    // Use the real menu's panel, visible actions, icons and enabled states.
+    // AppKit's native popup is not opened in an offline fixture.
+    func renderMenu(_ menu: NSMenu, _ name: String) {
+        let items = menu.items.filter { !$0.isHidden }
+        func height(_ item: NSMenuItem) -> CGFloat {
+            item.view?.frame.height ?? (item.isSeparatorItem ? 9 : 24)
+        }
+        let total = items.reduce(CGFloat(6)) { $0 + height($1) }
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 368, height: total))
+        var y = total
+        for item in items {
+            y -= height(item)
+            if let panel = item.view {
+                let host = NSView(frame: NSRect(x: 0, y: y, width: panel.frame.width, height: panel.frame.height))
+                item.view = nil
+                host.addSubview(panel)
+                panel.setFrameOrigin(.zero)
+                view.addSubview(host)
+            } else if item.isSeparatorItem {
+                let rule = NSBox(frame: NSRect(x: 16, y: y + 4, width: 336, height: 1))
+                rule.boxType = .separator
+                view.addSubview(rule)
+            } else {
+                let icon = NSImageView(frame: NSRect(x: 16, y: y + 4, width: 16, height: 16))
+                icon.image = item.image
+                icon.contentTintColor = item.isEnabled ? .labelColor : .disabledControlTextColor
+                view.addSubview(icon)
+                let title = NSTextField(labelWithString: item.title)
+                title.textColor = icon.contentTintColor
+                title.font = NSFont.menuFont(ofSize: 13)
+                title.frame = NSRect(x: 38, y: y + 2, width: 314, height: 19)
+                view.addSubview(title)
+            }
+        }
+        renderView(view, name)
+    }
+
     appearance.performAsCurrentDrawingAppearance {
+        let approval = text("Mac 12CD-3456-78EF · 192.168.49.212 · Check both on the phone and allow.",
+                            "Mac 12CD-3456-78EF · 192.168.49.212 · 휴대전화에서 두 값을 확인하고 승인하세요.")
+        let search = text(
+            "Join the Wi-Fi shown on your phone. Check Local Network access if the phone is missing.",
+            "휴대전화에 표시된 Wi-Fi에 연결하세요. 찾지 못하면 로컬 네트워크 권한을 확인하세요.")
+        renderMenu(RelayApp().connectionMenu(search: search, failure: nil), "actions-first-connection")
+        renderMenu(RelayApp().connectionMenu(search: search, failure: .joinFailed), "actions-join-failed")
+        let pairing: [(String, Phase, String)] = [
+            ("searching", .searching, search),
+            ("join-failed", .error, JoinError.joinFailed.message),
+            ("joining", .joining, ""),
+            ("approval", .approval, approval),
+            ("recovery", .approval, text("Phone identity changed. ", "휴대전화 식별자가 바뀌었습니다. ") + approval),
+            ("denied", .error, text("Could not verify this phone's approval. Check the Mac code and IP on the phone, then retry.",
+                                    "휴대전화 승인을 확인할 수 없습니다. 휴대전화에서 Mac 코드와 IP를 확인하고 다시 시도하세요.")),
+            ("connecting", .connecting, "192.168.49.1")
+        ]
+        for (name, state, detail) in pairing {
+            let readout = StatusReadout(phase: state, subtitle: state.subtitle(detail, primary: false),
+                                        duration: nil, network: NetworkSnapshot(), history: LinkHistory(),
+                                        peer: PeerReadout(), automatic: false)
+            let card = NetworkPanel()
+            card.update(readout)
+            renderView(card.view, "menu-" + name)
+            let info = NetworkPanel(detail: true)
+            info.update(readout)
+            renderView(info.view, "details-" + name)
+        }
+        renderView(QRScanner.previewView().view, "scan")
+        for (file, prompt) in [("confirm-network", QRScanner.confirmation("DIRECT-xy-zRelay-demo")),
+                               ("code", RelayApp.codePrompt(invalid: false).0),
+                               ("invalid-code", RelayApp.codePrompt(invalid: true).0)] {
+            prompt.window.appearance = appearance
+            prompt.layout()
+            let view = prompt.window.contentView!
+            view.layoutSubtreeIfNeeded()
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            background.setFill()
+            view.bounds.fill(using: .destinationOver)
+            NSGraphicsContext.restoreGraphicsState()
+            save(bitmap, file)
+        }
         for scenario in ["connected", "slow", "unknown", "timeout", "waiting", "phone", "busy", "unmeasured"] {
             let unknown = scenario == "unknown"
             let slow = scenario == "slow"

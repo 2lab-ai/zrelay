@@ -1,6 +1,11 @@
 package main
 
-import "os/exec"
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+)
 
 func deviceName() (string, error) { return "utun", nil }
 
@@ -10,9 +15,44 @@ const adminScript = `on run argv
  do shell script cmd with prompt (item 4 of argv) with administrator privileges
 end run`
 
-func runElevated(exe, port, hash string) error {
-	if macPrimaryRequested {
-		return exec.Command("/usr/bin/osascript", "-e", adminScript, "--", exe, port, hash, msg("zRelay · Temporarily make the paired phone tunnel the IPv4 default and use Cloudflare DNS.", "zRelay · 연결 중 등록한 휴대전화 터널을 IPv4 기본 경로로 지정하고 Cloudflare DNS를 사용합니다.")).Run()
+func launchMenuTunnel(ctx context.Context, p phone, events helperEvents) (func() error, error) {
+	if !p.full || !laptopApproved(ctx, p) {
+		return nil, errMenuProof
 	}
-	return exec.Command("/usr/bin/osascript", "-e", adminScript, "--", exe, port, hash, msg("zRelay · Connect all apps via your paired phone. Temporarily change network routes and DNS (Cloudflare).", "zRelay · 등록한 휴대전화로 모든 앱을 연결합니다. 네트워크 경로와 DNS(Cloudflare)를 일시적으로 변경합니다.")).Run()
+	return startMenuHelper(ctx, p, func(prompt context.Context, exe, port, hash string) error {
+		return requestAdmin(prompt, exe, port, hash, events.changed)
+	}, events)
+}
+
+func runElevated(exe, port, hash string) error {
+	return requestAdmin(context.Background(), exe, port, hash, false)
+}
+
+func requestAdmin(ctx context.Context, exe, port, hash string, changed bool) error {
+	prompt := msg("Connect all apps via your paired phone. Temporarily change network routes and DNS (Cloudflare).", "등록한 휴대전화로 모든 앱을 연결합니다. 네트워크 경로와 DNS(Cloudflare)를 일시적으로 변경합니다.")
+	if macPrimaryRequested {
+		prompt = msg("Temporarily make the phone tunnel the IPv4 default and use Cloudflare DNS.", "연결 중 휴대전화 터널을 IPv4 기본 경로로 지정하고 Cloudflare DNS를 사용합니다.")
+	}
+	if changed {
+		prompt = msg("Phone identity changed. Allow only to replace the saved phone. ", "휴대전화 식별자가 바뀌었습니다. 저장한 휴대전화를 교체하려는 경우에만 허용하세요. ") + prompt
+	}
+	return exec.CommandContext(ctx, "/usr/bin/osascript", "-e", adminScript, "--", exe, port, hash, "zRelay · "+prompt).Run()
+}
+
+func menuFailureCode(err error, primary bool) string {
+	var rollback rollbackError
+	switch {
+	case errors.As(err, &rollback), errors.Is(err, macRestoreError):
+		return "failure rollback"
+	case errors.Is(err, adminNeeded), errors.Is(err, os.ErrPermission):
+		return "failure admin"
+	case errors.Is(err, fullUnavailable):
+		return "failure approval"
+	case errors.Is(err, macPrimaryError), primary && errors.Is(err, macConflict):
+		return "failure primary"
+	case errors.Is(err, macDNSError):
+		return "failure dns"
+	default:
+		return "failure routes"
+	}
 }

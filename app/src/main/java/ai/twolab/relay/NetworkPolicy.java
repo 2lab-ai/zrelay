@@ -12,11 +12,13 @@ final class NetworkPolicy implements LocalProxy.Gate {
         final String ip;
         int state;
         String mac; // Verified key digest, never an identifier supplied by the peer.
+        boolean keyGrant;
         long tx, rx, touched;
         Client(String ip,long when){this.ip=ip;touched=when;}
+        boolean needsApproval(){return state==PENDING||state==ALLOWED&&mac!=null&&!keyGrant;}
         Client copy(){
             Client c=new Client(ip,touched);
-            c.mac=mac;c.state=state;c.tx=tx;c.rx=rx;
+            c.mac=mac;c.keyGrant=keyGrant;c.state=state;c.tx=tx;c.rx=rx;
             return c;
         }
     }
@@ -115,7 +117,27 @@ final class NetworkPolicy implements LocalProxy.Gate {
     synchronized boolean set(String ip,boolean allow){
         Client c=clients.get(ip);
         if(closed||c==null||(allow&&checking))return false;
+        c.keyGrant=allow&&c.mac!=null;
         c.state=allow?ALLOWED:DENIED;c.touched=clock.now();return true;
+    }
+    // A pending row may have been replaced since it was drawn.
+    synchronized boolean approve(String ip,String displayedKey){
+        Client c=clients.get(ip);
+        return c!=null&&c.state!=DENIED&&displayedKey!=null&&Objects.equals(c.mac,displayedKey)&&set(ip,true);
+    }
+    synchronized boolean approvedKey(String ip,String digest){
+        Client c=clients.get(ip);
+        return active(ip)&&c.keyGrant&&digest.equals(c.mac);
+    }
+    synchronized boolean unblock(String ip){
+        Client c=clients.get(ip);
+        if(closed||checking||c==null||c.state!=DENIED)return false;
+        expiredIps.add(ip);
+        c.state=PENDING;
+        c.mac=null;
+        c.keyGrant=false;
+        c.touched=clock.now();
+        return true;
     }
     synchronized boolean identify(String ip,String key,boolean trusted){
         LocalProxy.State state=status(ip,false);
@@ -123,6 +145,10 @@ final class NetworkPolicy implements LocalProxy.Gate {
         Client c=clients.get(ip);
         if(c.state==ALLOWED&&c.mac!=null&&!key.equals(c.mac))return false;
         c.mac=key;
+        if(state==LocalProxy.State.APPROVED&&trusted&&!expiredIps.contains(ip)&&!expiredKeys.contains(key)){
+            for(Client peer:clients.values())if(peer!=c&&key.equals(peer.mac)&&peer.state==ALLOWED)return true;
+            c.keyGrant=true;
+        }
         if(!trusted||c.state!=PENDING||expiredIps.contains(ip)||expiredKeys.contains(key))return true;
         // Never fan one remembered key out to multiple active addresses in this reservation.
         for(Client peer:clients.values())if(peer!=c&&key.equals(peer.mac)&&peer.state==ALLOWED)return true;
@@ -139,7 +165,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
                 expiredIps.add(c.ip);
                 if(c.mac!=null)expiredKeys.add(c.mac);
                 if(revoked.isEmpty())revoked=new ArrayList<>();
-                c.state=PENDING;c.touched=now;revoked.add(c.ip);
+                c.state=PENDING;c.keyGrant=false;c.touched=now;revoked.add(c.ip);
             }else if(c.state==PENDING&&now-c.touched>=180_000&&c.rx+c.tx==0)it.remove();
         }
         return revoked;

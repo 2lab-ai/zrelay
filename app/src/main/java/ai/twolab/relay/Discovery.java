@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class Discovery implements Closeable {
     private static final String ALIAS="zrelay.discovery.v1";
     private static final int PORT=48787;
-    private final DiscoveryProof identity;
+    final DiscoveryProof identity;
     private final NetworkPolicy policy;
     private final DatagramSocket unicast;
     private DatagramSocket broadcast;
@@ -44,8 +44,11 @@ final class Discovery implements Closeable {
         unicast=new DatagramSocket(PORT,ap);
         try{
             broadcast=new DatagramSocket(PORT,InetAddress.getByAddress(b));
-            listen(broadcast);
         }catch(IOException | SecurityException ignored){ /* Gateway discovery and -host still work. */ }
+    }
+    // Do not advertise until the per-session approval and proof handlers are ready.
+    void start(){
+        if(broadcast!=null)listen(broadcast);
         listen(unicast);
     }
     private synchronized boolean permit(){

@@ -33,6 +33,23 @@ const noticeScript = `on run argv
  display notification (item 1 of argv) with title "zRelay Connect"
 end run`
 
+func newMacMenu(dir string) (*macMenu, error) {
+	key, fingerprint, err := macIdentity(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &macMenu{
+		fingerprint: fingerprint,
+		register:    register,
+		verifyCode:  verifyShortCode,
+		approve: func(ctx context.Context, p phone) (bool, error) {
+			return requestMacApproval(ctx, p, key)
+		},
+		prove:  requestProof,
+		launch: launchMenuTunnel,
+	}, nil
+}
+
 func launchWifi(ctx context.Context, p phone) (func() error, error) {
 	if !p.full || !laptopApproved(ctx, p) {
 		return nil, registrationError{fullUnavailable}

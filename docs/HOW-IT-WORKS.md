@@ -2,11 +2,17 @@
 
 [한국어](HOW-IT-WORKS.ko.md) · [Set up a laptop](CONNECT.md#first-connection) · [Troubleshooting](CONNECT.md#web-traffic)
 
-**The Android app opens the internet connection for an approved laptop.** A private Wi-Fi link carries requests between the laptop and phone. The default web proxy handles HTTPS. [All apps](CONNECT.md#all-apps) also carries public TCP, UDP and ICMP Echo from apps with no proxy setting. Only the carrier can confirm which allowance it charged.
+The Android app opens internet connections for approved devices on its private Wi-Fi. **All apps** is on after installation or reset. It carries public TCP, UDP and ICMP Echo through Connect. A web proxy serves apps that use it. Only your carrier can confirm which allowance it charged.
 
 ## All apps
 
-Turn on **All apps** before starting Wi-Fi. The phone enables discovery and extended access together. Connect checks the signature on the phone’s session, address, port and mode against the paired key. It checks the laptop’s approval before asking for administrator access and verifies the session and approval again after the prompt.
+All apps enables discovery and extended access together. A saved opt-out survives updates. For private Wi-Fi, Android may ask you to leave the current network. Keep Wi-Fi enabled and return to zRelay so it can check the link and resume sharing.
+
+**Mac menu.** The phone’s QR contains protected Wi-Fi credentials and, when discovery is ready, the phone’s public key fingerprint. After a camera scan, you confirm the network name. The Mac uses Location permission to verify that name without requesting coordinates. Connect checks the discovered phone against the QR identity. If already connected, you can [start at the approval request](CONNECT.md#approve-mac).
+
+Connect signs a challenge with the Mac key. Compare the Mac device code and IP on both screens before choosing **Allow once**. The phone signs its decision for this request, Mac key, session and IP. The menu requires a matching phone app. A prior browser IP approval, the QR or an optional six-digit phone check cannot grant this access alone. Connect verifies approval before the administrator prompt and checks the connection again when starting the tunnel. The menu saves the phone identity only once the tunnel is ready.
+
+**Manual pairing.** Windows, Linux, command-line Connect and `zRelay.command` use the phone’s 12-character manual code for first pairing. Connect verifies the phone’s signed session, address, port and mode against the paired key. Check the laptop IP on the phone before allowing it.
 
 [Automatic setup on Mac](CONNECT.md#mac-wi-fi) also lets the phone recognize a Mac between sessions. Pairing tells Connect which phone to trust. Choosing **Remember and allow** on the phone saves a fingerprint of the Mac’s public key. The private key stays on the Mac. To request access again, Connect signs a fresh challenge with the session and local IP. The phone checks that signature before automatically approving the IP. The relay still checks each connection by IP, so block unused addresses. Use **Remembered Macs → Forget** to revoke access.
 
@@ -26,13 +32,15 @@ The phone enforces device approval, public destination checks and session limits
 
 ## Who opens a web proxy connection?
 
-| | Ordinary Android hotspot | zRelay in its default mode |
+| | Ordinary Android hotspot | zRelay web proxy |
 |---|---|---|
 | Laptop | Opens a TCP connection to the website | Opens a TCP connection to the phone’s proxy |
 | Phone | Forwards the laptop’s IP packets, using address translation for IPv4 | Accepts the local connection and opens a separate TCP connection to the website |
 | Reach | Applications using the hotspot as their network | Proxy-aware apps reaching public HTTPS sites on port 443 |
 
-Android documents [tethering and IPv4 address translation](https://source.android.com/docs/core/ota/modular-system/tethering). zRelay uses a [Wi-Fi Direct group](../app/src/main/java/ai/twolab/relay/DirectGroup.java) for the local link. Use the PAC URL or enter the proxy address manually. An approved laptop can [get Connect from the phone](PROXY-SETUP.md) over local Wi-Fi before it has internet access. With **Auto proxy discovery** enabled and **TCP, UDP and ping** off, Connect checks signed replies from the paired phone and [configures a separate browser window](../desktop/os_browser.go) on macOS, Windows or Linux. The local setup page uses HTTP. The web proxy needs explicit permission to forward plain HTTP requests on port 80. With **TCP, UDP and ping** enabled, an approved client can also use CONNECT for SSH and other TCP services. PAC alone cannot route arbitrary app traffic.
+For [another phone](PROXY-SETUP.md#another-phone), Android’s password-protected hotspot supplies internet across apps under Android’s control. It uses Android’s own QR or password. zRelay cannot approve devices, meter usage or apply limits to that traffic. Carrier tethering rules apply. On zRelay’s private Wi-Fi, the other phone still needs IP approval and manual proxy settings for web access.
+
+Android documents [tethering and IPv4 address translation](https://source.android.com/docs/core/ota/modular-system/tethering). zRelay uses a [Wi-Fi Direct group](../app/src/main/java/ai/twolab/relay/DirectGroup.java) for the local link. Use the PAC URL or enter the proxy address manually. An approved laptop can [get Connect from the phone](PROXY-SETUP.md) over local Wi-Fi before it has internet access. With **Auto proxy discovery** enabled and **TCP, UDP and ping** off, command-line Connect checks signed replies from the paired phone and [configures a separate browser window](../desktop/os_browser.go) on macOS, Windows or Linux. The local setup page uses HTTP. The web proxy needs explicit permission to forward plain HTTP requests on port 80. With **TCP, UDP and ping** enabled, an approved client can also use CONNECT for SSH and other TCP services. PAC alone cannot route arbitrary app traffic.
 
 ## One HTTPS page through the web proxy
 

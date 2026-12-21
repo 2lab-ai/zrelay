@@ -9,19 +9,37 @@ import java.util.Locale;
 final class DiscoveryProof {
     private final PrivateKey key;
     private final String descriptor, encodedKey;
-    final String code, session;
+    final String code, session, fingerprint;
 
     DiscoveryProof(KeyPair pair, String ip, int port, boolean launch, boolean full) throws GeneralSecurityException {
         key=pair.getPrivate();
         byte[] der=pair.getPublic().getEncoded();
         encodedKey=Base64.getEncoder().encodeToString(der);
-        code=hex(MessageDigest.getInstance("SHA-256").digest(der),6).toUpperCase(Locale.ROOT);
+        fingerprint=hex(MessageDigest.getInstance("SHA-256").digest(der),32).toUpperCase(Locale.ROOT);
+        code=fingerprint.substring(0,12);
         byte[] random=new byte[16];
         new SecureRandom().nextBytes(random);
         session=hex(random,16);
         // Signed flags. Bit 0 opens the setup page, bit 1 requests all-app routing.
         int flags=(launch?1:0)|(full?2:0);
         descriptor=" "+ip+" "+port+" "+session+" "+flags;
+    }
+    String grant(String state, String nonce, String request, String ip, String digest) throws GeneralSecurityException {
+        return state+"."+encodedKey+"."+sign("zRelay-Grant-2 "+state+" "+nonce+" "+request+" "+session+" "+ip+" "+digest);
+    }
+    String comparison(String nonce, String ip, String[] choices) throws GeneralSecurityException {
+        StringBuilder result=new StringBuilder("code.").append(encodedKey);
+        for(String code:choices)result.append('.').append(sign("zRelay-Code-1 "+nonce+" "+session+" "+ip+" "+code));
+        return result.toString();
+    }
+    String used(String nonce, String ip, String code) throws GeneralSecurityException {
+        return "used."+encodedKey+"."+sign("zRelay-Used-1 "+nonce+" "+session+" "+ip+" "+code);
+    }
+    private String sign(String statement) throws GeneralSecurityException {
+        Signature signature=Signature.getInstance("SHA256withECDSA");
+        signature.initSign(key);
+        signature.update(statement.getBytes(StandardCharsets.US_ASCII));
+        return Base64.getEncoder().encodeToString(signature.sign());
     }
     static String hex(byte[] a, int len){
         final String chars="0123456789abcdef";

@@ -18,7 +18,8 @@ final class RelaySettings {
     static final int DISCOVERY_PORT = 48787;
     static final boolean DEFAULT_SPLICE = true;
     static final RelaySettings DEFAULT = new RelaySettings(8787, 0, 0, 0,
-            false, true, false, true, false, true, false, "", "");
+            true, true, false, true, false, true, false, "", "",
+            LocalProxy.DEFAULT_SESSIONS, DEFAULT_SPLICE, true);
 
     final int port, idleMinutes, stopMinutes, budgetMB, maxSessions;
     final boolean discovery, openPage, http, https, korean, keepAwake, randomWifi, splice, extended;
@@ -81,6 +82,8 @@ final class RelaySettings {
         SharedPreferences p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
         // Do not open the keystore or expose the saved password on the UI thread.
         RelaySettings d = DEFAULT;
+        // A saved mode may contain only one switch. Do not expand its scope on upgrade.
+        boolean defaultMode = !p.contains("discovery") && !p.contains("extended");
         int sessions = p.getInt("maxSessions", d.maxSessions);
         // Unversioned profiles saved 128 even when the field was never edited.
         // They cannot distinguish that default from an explicit choice of 128.
@@ -88,11 +91,11 @@ final class RelaySettings {
             sessions = LocalProxy.DEFAULT_SESSIONS;
         return new RelaySettings(p.getInt("port", d.port),
                 p.getInt("idle", d.idleMinutes), p.getInt("stop", d.stopMinutes),
-                p.getInt("budget", d.budgetMB), p.getBoolean("discovery", d.discovery), p.getBoolean("page", d.openPage),
+                p.getInt("budget", d.budgetMB), p.getBoolean("discovery", defaultMode && d.discovery), p.getBoolean("page", d.openPage),
                 p.getBoolean("http", d.http), p.getBoolean("https", d.https), p.getBoolean("korean", false),
                 p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "",
                 sessions, p.getBoolean("splice", d.splice),
-                p.getBoolean("extended", d.extended));
+                p.getBoolean("extended", defaultMode && d.extended));
     }
 
     // Store only a versioned consent choice, never the session or its traffic.

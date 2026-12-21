@@ -14,19 +14,17 @@ Status: in-progress
 
 | ID | Status | Scope | Evidence |
 |---|---|---|---|
-| I1 | 🟡 | Mac app automatic helper startup | `.prd/12-no-install-internet.md` |
-| I2 | 🟡 | All apps requirement and clear error | `.prd/12-no-install-internet.md` |
+| I6 | 🚪 | Real radio and off-device Internet verification | Android + Mac + second phone |
 | I3 | 🟡 | Bilingual docs, tests and release | `.prd/12-no-install-internet.md` |
 
 ## Open gaps
 
 | ID | Status | Gap | Source |
 |---|---|---|---|
-| G1 | 🟡 | Current Mac app requires a manual Connect click | current-ui |
-| G2 | 🟡 | Approval can be mistaken for Internet readiness when All apps is off | current-flow |
 
 ## Build facts
 
 - 0.3.5 source branch passed local Go tests/vet and macOS menu self-test before release.
 - The existing Darwin native C host probe is Linux-only and remains a separate portability failure.
 - 0.3.6 local Go tests/vet, product text, policy, Play profiles and macOS menu self-test pass.
+- 2026-12-21: Android36 dual-emulator sender hotspot → zRelay-free receiver verified DNS, ping and Chrome `example.org`; sender mobile data was emulated and recipient mobile data was 0. After hotspot stop, recipient route became unreachable. This is an emulator receipt, not physical/carrier acceptance.

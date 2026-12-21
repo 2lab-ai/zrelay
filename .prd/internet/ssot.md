@@ -6,6 +6,11 @@
 
 ## Fixed intent
 
+> 1. 모든앱 켜기 안눌러도 디폴트 모든앱 켜기해 시팔 병신아 이걸 왜 누르게 만듬? 디폴트로 해
+> 2. 와이파이 연결 누르면 기존에 와이파이 연결된거 종료하고 열도록 처리
+
+The receiver includes another phone with no app installed. Its system Internet access, guest web proxy, and Mac app are three different acceptance paths.
+
 - Wi-Fi connection plus phone approval should start Internet access automatically.
 - The user should not install a separate Connect helper.
 - The bundled Mac app should start the helper, apply routes after approval and show clear failures.

@@ -32,6 +32,63 @@ func openPage(url string) error         { return exec.Command("/usr/bin/open", u
 const networksetup = "/usr/sbin/networksetup"
 
 func gatewayCandidates(parent context.Context) gatewayTable {
+	return wifiGateways(parent, false)
+}
+
+func menuRouters(parent context.Context) gatewayTable {
+	return wifiGateways(parent, true)
+}
+
+// getoption returns just the first value of a multi-address option.
+// Read one accepted lease so ambiguity cannot turn into a first-responder
+// choice. Use its DHCP server only for hotspots without a router option.
+func menuDHCPPeers(index int, packet string) gatewayTable {
+	var router, server string
+	var seenRouter, seenServer, badServer bool
+	for _, line := range strings.Split(packet, "\n") {
+		name, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		fields := strings.Fields(name)
+		if len(fields) == 0 {
+			continue
+		}
+		switch fields[0] {
+		case "router":
+			if seenRouter || !ok || name != "router (ip_mult)" {
+				return nil
+			}
+			seenRouter = true
+			value = strings.TrimSpace(value)
+			if value != "" {
+				if !strings.HasPrefix(value, "{") || !strings.HasSuffix(value, "}") {
+					return nil
+				}
+				router = strings.TrimSpace(value[1 : len(value)-1])
+			}
+		case "server_identifier":
+			if seenServer || !ok || name != "server_identifier (ip)" {
+				badServer = true
+			}
+			seenServer = true
+			server = strings.TrimSpace(value)
+		}
+	}
+	peer := router
+	if peer == "" {
+		if badServer {
+			return nil
+		}
+		peer = server
+	}
+	ip := net.ParseIP(peer)
+	if !private4(ip) || ip.String() != peer {
+		return nil
+	}
+	// gatewayTable.targets checks the address against this adapter's
+	// actual subnet at discovery and again before accepting readiness.
+	return gatewayTable{index: {ip}}
+}
+
+func wifiGateways(parent context.Context, menu bool) gatewayTable {
 	ctx, cancel := context.WithTimeout(parent, 1200*time.Millisecond)
 	defer cancel()
 	data, err := exec.CommandContext(ctx, networksetup, "-listallhardwareports").Output()
@@ -53,6 +110,13 @@ func gatewayCandidates(parent context.Context) gatewayTable {
 		adapter, err := net.InterfaceByName(fields[1])
 		if err != nil {
 			return nil
+		}
+		if menu {
+			packet, err := exec.CommandContext(ctx, "/usr/sbin/ipconfig", "getpacket", fields[1]).Output()
+			if err != nil {
+				return nil
+			}
+			return menuDHCPPeers(adapter.Index, string(packet))
 		}
 		var list []net.IP
 		for _, key := range []string{"server_identifier", "router"} {
