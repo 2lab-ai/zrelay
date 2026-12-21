@@ -15,7 +15,6 @@ Status: in-progress
 | ID | Status | Scope | Evidence |
 |---|---|---|---|
 | I6 | 🚪 | Real radio and off-device Internet verification | Android + Mac + second phone |
-| I3 | 🟡 | Bilingual docs, tests and release | `.prd/12-no-install-internet.md` |
 
 ## Open gaps
 

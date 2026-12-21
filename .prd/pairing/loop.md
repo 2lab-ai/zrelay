@@ -14,10 +14,7 @@ Status: in-progress
 
 | ID | Status | Scope | Evidence |
 |---|---|---|---|
-| P1 | 🟡 | Mac primary flow and phone approval integration | `.prd/11-pairing-and-wifi.md` |
 | P2 | 🚪 | Six-digit rotating fallback if Mac-key approval is unavailable | `.prd/11-pairing-and-wifi.md` |
-| P3 | 🟡 | Android UI and signed discovery data | `.prd/11-pairing-and-wifi.md` |
-| P4 | 🟡 | English/Korean docs and release checks | `.prd/11-pairing-and-wifi.md` |
 
 ## Open gaps
 
