@@ -37,10 +37,14 @@ const (
 	muxMaxOpening   = 512
 	muxCarriers     = 4
 	muxFlowsPerLane = 32
+	muxHeader       = 7
 	muxTCPFrame     = 16384
 	muxCredit       = 65536
 	muxQueueBytes   = 16 << 20 // per carrier, allocated only as data arrives
 	muxQueueFrames  = 2048
+	muxDataFrames   = muxQueueFrames - muxMaxOpening // the rest is for opens
+	muxShareFrames  = 256                            // UDP and TCP leave each other this much
+	muxShareBytes   = 1 << 20
 	muxDatagrams    = 512 // waiting per UDP flow
 	muxDatagramAge  = 200 * time.Millisecond
 )
@@ -399,6 +403,7 @@ func (m *muxClient) openStream(ctx context.Context, dest string, udp bool, sourc
 	}
 	c.mu.Lock()
 	if c.err != nil {
+		c.unclaimLocked(from)
 		c.mu.Unlock()
 		return nil, c.err
 	}
@@ -467,6 +472,7 @@ type muxCarrier struct {
 	space            chan struct{}
 	queued, buffered int // bytes
 	frames           int
+	tcp, udp         muxLoad // the data among them
 	done             chan struct{}
 	err              error
 }
@@ -491,15 +497,36 @@ func (c *muxCarrier) stop(err error) {
 	c.mu.Unlock()
 }
 
-func (c *muxCarrier) fullLocked() bool {
-	return c.frames >= muxQueueFrames-muxMaxOpening || c.queued >= muxQueueBytes
+// muxLoad is the data of all TCP or all UDP streams that waits on a carrier.
+type muxLoad struct{ frames, bytes int }
+
+// noRoomLocked applies to one more data frame of n bytes. The limits hold for
+// all streams together, and each protocol leaves the other a share.
+func (c *muxCarrier) noRoomLocked(own muxLoad, n int) bool {
+	return c.tcp.frames+c.udp.frames >= muxDataFrames || c.tcp.bytes+c.udp.bytes+n > muxQueueBytes ||
+		own.frames >= muxDataFrames-muxShareFrames || own.bytes+n > muxQueueBytes-muxShareBytes
 }
 
-// TCP data stops at fullLocked, and UDP well before it. From then on each live
-// stream can contribute only its OPEN, one datagram, one pending WINDOW, one
-// FIN and one RESET. This bounds the excess, even with thousands of
-// simultaneous closes, without allocating that much storage for a small
-// session.
+// fullLocked tells a TCP stream to wait before it queues another frame.
+func (c *muxCarrier) fullLocked() bool { return c.noRoomLocked(c.tcp, muxHeader+muxTCPFrame) }
+
+// longestLocked finds the UDP flow with the most bytes waiting, among equals
+// the one that has waited for its turn the longest.
+func (c *muxCarrier) longestLocked() (most *muxStream) {
+	for _, list := range [...][]*muxStream{c.fresh, c.waiting} {
+		for _, s := range list {
+			if s.udp && len(s.out) > 0 && (most == nil || s.waiting > most.waiting) {
+				most = s
+			}
+		}
+	}
+	return most
+}
+
+// Data stops at the limits above. Next to it each live stream can contribute
+// only its OPEN, one pending WINDOW, one FIN and one RESET. This bounds the
+// excess, even with thousands of simultaneous closes, without allocating that
+// much storage for a small session.
 func (c *muxCarrier) queueLocked(typ byte, id uint32, p []byte) {
 	if typ == muxWindow {
 		if pending := c.windows[id]; pending != nil {
@@ -507,16 +534,16 @@ func (c *muxCarrier) queueLocked(typ byte, id uint32, p []byte) {
 			return
 		}
 	}
-	frame := make([]byte, 7+len(p))
+	frame := make([]byte, muxHeader+len(p))
 	frame[0] = typ
 	binary.BigEndian.PutUint32(frame[1:], id)
 	binary.BigEndian.PutUint16(frame[5:], uint16(len(p)))
-	copy(frame[7:], p)
+	copy(frame[muxHeader:], p)
 	if typ == muxWindow {
 		if c.windows == nil {
 			c.windows = make(map[uint32][]byte)
 		}
-		c.windows[id] = frame[7:]
+		c.windows[id] = frame[muxHeader:]
 	}
 	c.queued += len(frame)
 	c.frames++
@@ -525,6 +552,9 @@ func (c *muxCarrier) queueLocked(typ byte, id uint32, p []byte) {
 	if s := c.streams[id]; s != nil && (typ == muxData || typ == muxFin && len(s.out) > 0) {
 		s.out = append(s.out, muxFrame{frame, c.client.now()})
 		s.waiting += len(frame)
+		load := s.loadLocked()
+		load.frames++
+		load.bytes += len(frame)
 		if !s.listed {
 			s.listed, s.share = true, muxTCPFrame
 			c.fresh = append(c.fresh, s)
@@ -598,60 +628,95 @@ func (c *muxCarrier) takeLocked() []byte {
 // the next frame is chosen as late as possible. A kernel that needs longer is
 // slow, not dead: only a write that makes no progress ends the carrier.
 func (c *muxCarrier) prepare(limit int) error {
-	if c.room != nil {
-		if err := c.conn.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
-			return err
-		}
-		if err := c.room(limit); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
-			return err
-		}
+	if c.room == nil {
+		return nil
 	}
-	return c.conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	if err := c.conn.SetWriteDeadline(c.client.now().Add(time.Second)); err != nil {
+		return err
+	}
+	if err := c.room(limit); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+		return err
+	}
+	return nil
+}
+
+// Write gives each write to the connection its full time, no matter how long
+// ago the writer started to collect the data.
+func (w *muxWriter) Write(p []byte) (int, error) {
+	if err := w.c.conn.SetWriteDeadline(w.c.client.now().Add(15 * time.Second)); err != nil {
+		return 0, err
+	}
+	return w.c.conn.Write(p)
+}
+
+// muxWriter sends the queue of one carrier.
+type muxWriter struct {
+	c     *muxCarrier
+	out   *bufio.Writer
+	pace  sendPace
+	batch int // bytes taken from the queue since the last flush
+}
+
+func (c *muxCarrier) writer() *muxWriter {
+	w := &muxWriter{c: c, pace: sendPace{limit: paceStart}}
+	w.out = bufio.NewWriterSize(w, 32<<10)
+	return w
 }
 
 func (c *muxCarrier) writeLoop() {
-	out := bufio.NewWriterSize(c.conn, 32<<10)
-	pace, batch := sendPace{limit: paceStart}, 0
+	w := c.writer()
 	for {
-		c.mu.Lock()
-		if c.err != nil {
-			c.mu.Unlock()
+		more, err := w.step()
+		if err != nil {
+			c.stop(err)
 			return
 		}
-		if c.frames == 0 {
-			c.mu.Unlock()
+		if !more {
 			select {
 			case <-c.done:
 				return
 			case <-c.wake:
-				continue
 			}
-		}
-		c.mu.Unlock()
-		if batch == 0 {
-			if err := c.prepare(pace.limit); err != nil {
-				c.stop(err)
-				return
-			}
-		}
-		c.mu.Lock()
-		b := c.takeLocked()
-		batch += len(b)
-		idle := c.frames == 0
-		c.mu.Unlock()
-		if _, err := out.Write(b); err != nil {
-			c.stop(err)
-			return
-		}
-		if idle || batch >= muxTCPFrame {
-			if err := out.Flush(); err != nil {
-				c.stop(err)
-				return
-			}
-			pace.sent(c.client.now(), batch, idle)
-			batch = 0
 		}
 	}
+}
+
+// step takes one frame and sends the batch once it is large enough or nothing
+// is left. It reports false when there is nothing to do. A stream can lose its
+// frames between two steps, so an empty queue does not mean that all is sent.
+func (w *muxWriter) step() (more bool, err error) {
+	c := w.c
+	c.mu.Lock()
+	if c.err != nil {
+		c.mu.Unlock()
+		return false, c.err
+	}
+	if c.frames == 0 && w.batch == 0 {
+		c.mu.Unlock()
+		return false, nil
+	}
+	c.mu.Unlock()
+	if w.batch == 0 {
+		if err := c.prepare(w.pace.limit); err != nil {
+			return false, err
+		}
+	}
+	c.mu.Lock()
+	b := c.takeLocked()
+	w.batch += len(b)
+	idle := c.frames == 0
+	c.mu.Unlock()
+	if _, err := w.out.Write(b); err != nil {
+		return false, err
+	}
+	if idle || w.batch >= muxTCPFrame {
+		if err := w.out.Flush(); err != nil {
+			return false, err
+		}
+		w.pace.sent(c.client.now(), w.batch, idle)
+		w.batch = 0
+	}
+	return true, nil
 }
 
 func (c *muxCarrier) readLoop(in *bufio.Reader) {

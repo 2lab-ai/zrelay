@@ -17,9 +17,13 @@ import (
 )
 
 // testClock lets a test decide how long frames have waited.
-type testClock struct{ passed atomic.Int64 }
+type testClock struct {
+	start  time.Time
+	passed atomic.Int64
+}
 
-func (c *testClock) now() time.Time          { return time.Unix(1_700_000_000, c.passed.Load()) }
+func newTestClock() *testClock               { return &testClock{start: time.Now()} }
+func (c *testClock) now() time.Time          { return c.start.Add(time.Duration(c.passed.Load())) }
 func (c *testClock) advance(d time.Duration) { c.passed.Add(int64(d)) }
 
 type muxLab struct {
@@ -35,7 +39,7 @@ type muxLab struct {
 func newMuxLab(t *testing.T) *muxLab {
 	t.Helper()
 	conn, peer := net.Pipe()
-	l := &muxLab{t: t, client: newMuxClient(context.Background(), relay{udpSource: true}, 32768), clock: new(testClock), peer: peer}
+	l := &muxLab{t: t, client: newMuxClient(context.Background(), relay{udpSource: true}, 32768), clock: newTestClock(), peer: peer}
 	l.client.now = l.clock.now
 	l.c = &muxCarrier{client: l.client, udpSource: true, conn: conn, stopHook: func() bool { return true },
 		streams: make(map[uint32]*muxStream), wake: make(chan struct{}, 1), done: make(chan struct{})}
@@ -65,11 +69,17 @@ func (l *muxLab) write(s *muxStream, p []byte) {
 	}
 }
 
-// fill leaves the carrier without room for more data.
+func (l *muxLab) full() bool {
+	l.c.mu.Lock()
+	defer l.c.mu.Unlock()
+	return l.c.fullLocked()
+}
+
+// fill leaves the carrier without room for more TCP data.
 func (l *muxLab) fill() *muxStream {
 	l.t.Helper()
 	s := l.stream(false)
-	for range muxQueueFrames - muxMaxOpening {
+	for !l.full() {
 		l.write(s, []byte{0})
 	}
 	return s
@@ -531,7 +541,7 @@ func TestMuxUDPReturnsToItsCarrier(t *testing.T) {
 	defer cancel()
 	client := newMuxClient(ctx, relay{addr: phone.Addr().String(), udpSource: true}, 32768)
 	defer client.Close()
-	clock := new(testClock)
+	clock := newTestClock()
 	client.now = clock.now
 	type result struct {
 		s   *muxStream

@@ -39,11 +39,21 @@ type muxFrame struct {
 	at time.Time
 }
 
+func (s *muxStream) loadLocked() *muxLoad {
+	if s.udp {
+		return &s.c.udp
+	}
+	return &s.c.tcp
+}
+
 func (s *muxStream) popLocked() []byte {
 	b := s.out[0].b
 	s.out[0] = muxFrame{}
 	s.out = s.out[1:]
 	s.waiting -= len(b)
+	load := s.loadLocked()
+	load.frames--
+	load.bytes -= len(b)
 	s.c.forgetLocked(b)
 	return b
 }
@@ -61,15 +71,30 @@ func (s *muxStream) expireLocked() {
 	}
 }
 
-// roomLocked makes a datagram flow replace its own oldest datagram once it has
-// too many waiting, or once UDP holds half of the carrier's queue. The other
-// half is left for TCP, which has to wait instead.
-func (s *muxStream) roomLocked() {
+// admitLocked makes room for a datagram frame of n bytes and reports whether it
+// may be queued.
+//
+//   - A flow with muxDatagrams waiting gives up its oldest one.
+//   - Once the carrier's queue is half full, so does a flow with more than one
+//     packet's worth waiting. A pair of queries therefore stays whole.
+//   - Once the carrier has no room, the longest UDP queue gives up its oldest
+//     datagram, provided that the queue is longer than one packet or that the
+//     datagram is old. Otherwise the new datagram is lost.
+func (s *muxStream) admitLocked(n int) bool {
 	s.expireLocked()
 	c := s.c
-	if len(s.out) >= muxDatagrams || len(s.out) > 0 && (c.frames >= muxQueueFrames/2 || c.queued >= muxQueueBytes/2) {
+	half := c.tcp.frames+c.udp.frames >= muxQueueFrames/2 || c.tcp.bytes+c.udp.bytes >= muxQueueBytes/2
+	if len(s.out) >= muxDatagrams || half && s.waiting > tunnelMTU {
 		s.popLocked()
 	}
+	for c.noRoomLocked(c.udp, n) {
+		longest := c.longestLocked()
+		if longest == nil || longest.waiting <= tunnelMTU && c.client.now().Sub(longest.out[0].at) <= muxDatagramAge {
+			return false
+		}
+		longest.popLocked()
+	}
+	return true
 }
 
 func (s *muxStream) signalLocked() {
@@ -278,8 +303,13 @@ func (s *muxStream) Write(p []byte) (int, error) {
 		if !s.writeBy.IsZero() && !time.Now().Before(s.writeBy) {
 			return written, os.ErrDeadlineExceeded
 		}
+		if s.dns && s.asked.IsZero() {
+			s.asked = c.client.now()
+		}
 		if s.udp {
-			s.roomLocked()
+			if !s.admitLocked(muxHeader + len(p)) {
+				return len(p), nil // Lost, as on any crowded link.
+			}
 		} else if full := c.fullLocked(); full || s.send == 0 {
 			if err := s.waitLocked(c.client.ctx, full, s.writeBy); err != nil {
 				return written, err
@@ -290,9 +320,6 @@ func (s *muxStream) Write(p []byte) (int, error) {
 		if !s.udp {
 			n = min(len(p), s.send, muxTCPFrame)
 			s.send -= n
-		}
-		if s.dns && s.asked.IsZero() {
-			s.asked = c.client.now()
 		}
 		c.queueLocked(muxData, s.id, p[:n])
 		written += n
