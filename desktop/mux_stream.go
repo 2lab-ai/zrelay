@@ -25,6 +25,8 @@ type muxStream struct {
 	bytes                    int
 	changed                  chan struct{}
 	readBy, writeBy          time.Time
+	asked                    time.Time // TCP open or first DNS query
+	dns                      bool      // waiting for the first DNS reply
 	err                      error
 }
 
@@ -99,6 +101,9 @@ func (s *muxStream) frameLocked(typ byte, b []byte) bool {
 			return false
 		}
 		s.ready = true
+		if !s.udp {
+			s.answeredLocked()
+		}
 	case muxFin:
 		if !s.ready || s.udp || s.readFIN {
 			return false
@@ -122,6 +127,9 @@ func (s *muxStream) frameLocked(typ byte, b []byte) bool {
 				return false
 			}
 			s.recv -= len(b)
+		} else if s.dns && !s.asked.IsZero() {
+			s.dns = false
+			s.answeredLocked()
 		}
 		if s.c.buffered+len(b) > muxQueueBytes || s.udp && len(s.queue) >= 16 {
 			// Never stop reading an entire carrier for a stalled consumer.
@@ -142,6 +150,11 @@ func (s *muxStream) frameLocked(typ byte, b []byte) bool {
 	}
 	s.signalLocked()
 	return true
+}
+
+func (s *muxStream) answeredLocked() {
+	now := time.Now()
+	s.c.client.paths.add(now, now.Sub(s.asked))
 }
 
 func (s *muxStream) readPacket(limit int) ([]byte, error) {
@@ -225,6 +238,9 @@ func (s *muxStream) Write(p []byte) (int, error) {
 		if !s.udp {
 			n = min(len(p), s.send, muxTCPFrame)
 			s.send -= n
+		}
+		if s.dns && s.asked.IsZero() {
+			s.asked = time.Now()
 		}
 		c.queueLocked(muxData, s.id, p[:n])
 		written += n

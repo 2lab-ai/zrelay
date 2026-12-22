@@ -215,8 +215,8 @@ final class RelayPage {
                 + "</p><div id=\"platforms\">"
                 + platform(downloads, "macos", "macOS") + platform(downloads, "windows", "Windows")
                 + platform(downloads, "linux", "Linux") + "</div><p>"
-                + t("All apps is enabled by default. On Mac, scan the Wi-Fi QR in zRelay, compare the Mac device code and IP, approve the Mac key on the phone, and allow administrator access on each connection. For Windows, Linux or terminal Connect, enter the 12-character phone code on first pairing. For All apps, compare the temporary Connect code and laptop IP, then tap <b>Allow once</b>. Windows needs Wintun. Linux needs GTK 3.24 and systemd-resolved.",
-                    "<b>모든 앱</b>은 기본으로 켜져 있습니다. Mac에서는 zRelay에서 Wi-Fi QR을 스캔하고 Mac 기기 코드와 IP를 대조한 뒤 휴대전화에서 Mac 키를 승인하세요. 연결할 때마다 관리자 권한을 허용합니다. Windows·Linux와 터미널에서는 처음 등록할 때 휴대전화의 12자리 코드를 입력하세요. 모든 앱 연결 시 임시 Connect 기기 코드와 노트북 IP를 대조한 뒤 <b>한 번 승인</b>을 누르세요. Windows에는 Wintun, Linux에는 GTK 3.24와 systemd-resolved가 필요합니다.")
+                + t("All apps is enabled by default. On Mac, scan the Wi-Fi QR in zRelay, compare the Mac device code and IP, approve the Mac key on the phone, and allow administrator access on the Mac. It covers reconnecting until you disconnect. For Windows, Linux or terminal Connect, enter the 12-character phone code on first pairing. For All apps, compare the temporary Connect code and laptop IP, then tap <b>Allow once</b>. Windows needs Wintun. Linux needs GTK 3.24 and systemd-resolved.",
+                    "<b>모든 앱</b>은 기본으로 켜져 있습니다. Mac에서는 zRelay에서 Wi-Fi QR을 스캔하고 Mac 기기 코드와 IP를 대조한 뒤 휴대전화에서 Mac 키를 승인하고 Mac에서 관리자 권한을 허용하세요. 연결을 해제할 때까지 다시 묻지 않습니다. Windows·Linux와 터미널에서는 처음 등록할 때 휴대전화의 12자리 코드를 입력하세요. 모든 앱 연결 시 임시 Connect 기기 코드와 노트북 IP를 대조한 뒤 <b>한 번 승인</b>을 누르세요. Windows에는 Wintun, Linux에는 GTK 3.24와 systemd-resolved가 필요합니다.")
                 + "</p><p>"
                 + t("For a separate browser only, turn on <b>Auto proxy discovery</b> and keep TCP, UDP and ping off.",
                     "전용 브라우저만 사용하려면 <b>프록시 자동 검색</b>을 켜고 ‘TCP·UDP와 ping’을 끄세요.")

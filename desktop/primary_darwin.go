@@ -14,8 +14,8 @@ import (
 const macPeer = "198.18.0.2"
 
 var macPrimaryError = osError{
-	"Could not confirm the temporary default route and Wi-Fi link. Quit and run without -mac-primary for standard All apps.",
-	"임시 기본 경로와 Wi-Fi 연결을 확인하지 못했습니다. 종료 후 -mac-primary 없이 실행하면 일반 모든 앱 모드로 연결됩니다.",
+	"Could not confirm the temporary default route. Check that the phone’s Wi-Fi is this Mac’s default network.",
+	"임시 기본 경로를 확인하지 못했습니다. 휴대전화 Wi-Fi가 이 Mac의 기본 네트워크인지 확인하세요.",
 }
 var macRestoreError = osError{
 	"Could not confirm removal of the temporary default route. Check the active network in macOS.",
@@ -34,7 +34,7 @@ func init() {
 			return nil, nil, err
 		}
 		if !macWaitDNS(ctx) || !primaryIsActive(macRunTool, name, wifi.Name, p.host) {
-			return nil, nil, errors.Join(macDNSError, closeRoute())
+			return nil, nil, errors.Join(macDNSError, rollbackResult(closeRoute()))
 		}
 		return closeRoute, func() bool {
 			return primaryIsActive(macRunTool, name, wifi.Name, p.host)
@@ -128,7 +128,9 @@ func macInstallPrimary(ctx context.Context, name, wifi, host string, run macRun,
 		for {
 			now, readErr := macGatewayTable(run)
 			if readErr == nil && now.name != name && (now.name != "" || !macLinked(run, host, wifi)) {
-				return e
+				// The value ends with the process that owns it, even if that
+				// process failed. The route table confirms that it is gone.
+				return nil
 			}
 			if time.Now().After(end) {
 				return errors.Join(e, macRestoreError)
@@ -142,11 +144,11 @@ func macInstallPrimary(ctx context.Context, name, wifi, host string, run macRun,
 			return stop, nil
 		}
 		if time.Now().After(end) {
-			return nil, errors.Join(macPrimaryError, ctx.Err(), stop())
+			return nil, errors.Join(macPrimaryError, ctx.Err(), rollbackResult(stop()))
 		}
 		select {
 		case <-ctx.Done():
-			return nil, errors.Join(ctx.Err(), stop())
+			return nil, errors.Join(ctx.Err(), rollbackResult(stop()))
 		case <-time.After(100 * time.Millisecond):
 		}
 	}

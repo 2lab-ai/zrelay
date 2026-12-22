@@ -105,9 +105,14 @@ const (
 	invalidProof proofResult = iota
 	identityProof
 	approvalProof
+	refusedProof // the address answered, and it does not allow this laptop
 )
 
 func verifyHTTPReply(p phone, local *net.IPNet, nonce string, res *http.Response, checkApproval bool) proofResult {
+	if checkApproval && res.StatusCode == http.StatusForbidden {
+		// This refusal is not signed. It can only end a tunnel.
+		return refusedProof
+	}
 	if res.StatusCode != http.StatusOK || res.ContentLength > 512 {
 		return invalidProof
 	}

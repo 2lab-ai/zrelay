@@ -18,7 +18,7 @@ struct NetworkSnapshot {
     var lastInternet: Date?
     var lastTailscale: Date?
     var checking = false
-    var tailscaleRecovery = false
+    var checkingInternet = false
 
     mutating func expire(at now: Date) {
         if let date = lastInternet, !(0..<45).contains(now.timeIntervalSince(date)) {
@@ -170,20 +170,30 @@ struct LocalStatus: Decodable {
     }
 
     static func read(_ cancellation: CheckCancellation?) -> NetworkState {
-        guard let path = executable else { return .missing }
-        guard let data = run(path, ["status", "--json", "--peers=false"], cancellation: cancellation) else {
-            return .unknown
-        }
+        guard executable != nil else { return .missing }
+        guard let data = ask(.status(peers: false), cancellation: cancellation) else { return .unknown }
         return classify(data)
     }
 
-    /// Reattach a running, already-authenticated local daemon. This does not
-    /// switch accounts or open a browser. A login-required response is left for
-    /// the user so the app never loops through a credential flow.
-    static func reconnect(_ cancellation: CheckCancellation?) -> Bool {
-        guard let path = executable else { return false }
-        let result = capture(path, ["up", "--accept-dns=false"], timeout: 12, cancellation: cancellation)
-        return result?.success == true
+    // The daemon belongs to the user. Every call the app makes to it is listed
+    // here and only reads: sign-in, routes and on/off state stay untouched.
+    enum Question {
+        case status(peers: Bool)
+        case ping(ip: String, icmp: Bool, seconds: Int)
+
+        var arguments: [String] {
+            switch self {
+            case let .status(peers): return ["status", "--json", "--peers=\(peers)"]
+            case let .ping(ip, icmp, seconds):
+                return ["ping", icmp ? "--icmp" : "--until-direct=false", "--c=1", "--timeout=\(seconds)s", ip]
+            }
+        }
+    }
+
+    static func ask(_ question: Question, timeout: Int = 3, allowFailure: Bool = false,
+                    cancellation: CheckCancellation? = nil) -> Data? {
+        guard let path = executable else { return nil }
+        return run(path, question.arguments, timeout: timeout, allowFailure: allowFailure, cancellation: cancellation)
     }
 
     private static func terminate(_ command: Process, _ finished: DispatchSemaphore) {
@@ -196,8 +206,8 @@ struct LocalStatus: Decodable {
         }
     }
 
-    static func run(_ path: String, _ arguments: [String], timeout: Int = 3,
-                    allowFailure: Bool = false, cancellation: CheckCancellation? = nil) -> Data? {
+    fileprivate static func run(_ path: String, _ arguments: [String], timeout: Int = 3,
+                                allowFailure: Bool = false, cancellation: CheckCancellation? = nil) -> Data? {
         guard let result = capture(path, arguments, timeout: timeout, cancellation: cancellation),
               allowFailure || result.success else { return nil }
         return result.data
@@ -342,9 +352,6 @@ final class NetworkMonitor: NSObject {
     private var web: URLSession?
     private var webID = 0
     private var automatic = false
-    private var recoveryToken: CheckCancellation?
-    private var recoveryAttempts = 0
-    private var nextRecovery: TimeInterval = 0
 
     func start(automatic: Bool = false) {
         guard timer == nil else { return }
@@ -376,8 +383,6 @@ final class NetworkMonitor: NSObject {
         path = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         clear()
-        recoveryToken?.cancel()
-        recoveryToken = nil
     }
 
     func refresh() { check(manual: true) }
@@ -417,10 +422,6 @@ final class NetworkMonitor: NSObject {
         statusToken?.cancel()
         statusToken = nil
         cancelWeb()
-        recoveryToken?.cancel()
-        recoveryToken = nil
-        recoveryAttempts = 0
-        snapshot.tailscaleRecovery = false
     }
 
     private func cancelWeb() {
@@ -432,6 +433,7 @@ final class NetworkMonitor: NSObject {
     private func publish() {
         guard timer != nil else { return }
         snapshot.expire(at: Date())
+        snapshot.checkingInternet = !sleeping && web != nil
         snapshot.checking = !sleeping && (web != nil || statusToken != nil)
         onUpdate?(snapshot)
     }
@@ -471,12 +473,6 @@ final class NetworkMonitor: NSObject {
                     guard self.generation == epoch, !token.isCancelled else { return }
                     self.snapshot.tailscale = result
                     self.snapshot.lastTailscale = Date()
-                    if result == .offline || result == .stopped {
-                        self.reconnectTailscaleIfNeeded()
-                    } else if result == .online || result == .degraded || result == .needsLogin {
-                        self.recoveryAttempts = 0
-                        self.snapshot.tailscaleRecovery = false
-                    }
                     self.publish()
                 }
             }
@@ -499,33 +495,6 @@ final class NetworkMonitor: NSObject {
         if manual || snapshot.checking != (web != nil || statusToken != nil) { publish() }
     }
 
-    private func reconnectTailscaleIfNeeded() {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard recoveryToken == nil, now >= nextRecovery, recoveryAttempts < 3,
-              LocalStatus.executable != nil else { return }
-        recoveryAttempts += 1
-        nextRecovery = now + 30
-        let token = CheckCancellation()
-        recoveryToken = token
-        snapshot.tailscaleRecovery = true
-        publish()
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let restored = LocalStatus.reconnect(token)
-            DispatchQueue.main.async {
-                guard let self = self, self.recoveryToken === token else { return }
-                self.recoveryToken = nil
-                self.snapshot.tailscaleRecovery = false
-                if restored {
-                    self.recoveryAttempts = 0
-                    self.nextStatus = 0
-                    self.check(manual: true)
-                } else {
-                    self.publish()
-                }
-            }
-        }
-    }
-
     static func selfTest() {
         precondition(WebCheck.classify([204, 204]) == .online)
         precondition(WebCheck.classify([204, 0]) == .degraded)
@@ -542,6 +511,9 @@ final class NetworkMonitor: NSObject {
         precondition(local(#"{"BackendState":"Running","Self":{"Online":true},"TailscaleIPs":["100.64.0.1"]}"#) == .online)
         precondition(local(#"{"BackendState":"Running","Self":{"Online":true},"TailscaleIPs":["100.64.0.1"],"Health":["warning"]}"#) == .degraded)
         precondition(local("{") == .unknown)
+        precondition(LocalStatus.Question.status(peers: true).arguments == ["status", "--json", "--peers=true"])
+        precondition(LocalStatus.Question.ping(ip: "100.64.1.2", icmp: true, seconds: 12).arguments ==
+                     ["ping", "--icmp", "--c=1", "--timeout=12s", "100.64.1.2"])
 
         let stalled = Pipe()
         precondition(LocalStatus.output(stalled.fileHandleForReading, until: .now() + .milliseconds(10)) == nil)
@@ -620,8 +592,36 @@ struct LinkHistory {
     private(set) var upload: Double?
     private(set) var time: TimeInterval = 0
     private(set) var date: Date?
+    // Recent phone checks. A missed one counts as a timeout. A stretch without
+    // any report stays visible as an attempt without a result.
+    private(set) var replies: [PeerSample] = []
+    private(set) var misses = 0
+    private let started: TimeInterval
+
+    // Three checks fit into this time, so nothing fresh is left after it.
+    static let patience: TimeInterval = 9
+
+    init(startedAt: TimeInterval = 0) { started = startedAt }
+
+    // Time without a report, counted from the start for a new connection.
+    func silence(at now: TimeInterval) -> TimeInterval { max(0, now - max(time, started)) }
+
+    var lastReply: Date? {
+        replies.last { if case .reply = $0.result { return true } else { return false } }?.at
+    }
+
+    private mutating func remember(_ result: PeerPingResult, at date: Date) {
+        replies = replies.suffix(9) + [PeerSample(result: result, path: nil, at: date)]
+    }
 
     mutating func record(_ row: LinkStats, at now: TimeInterval, date: Date = Date()) {
+        if row.phoneUs > 0 {
+            misses = 0
+            remember(.reply(latencyMs: max(1, Int((Double(row.phoneUs) / 1000).rounded())), path: "phone"), at: date)
+        } else {
+            misses += 1
+            remember(.loss, at: date)
+        }
         defer {
             latest = row
             time = now
@@ -630,14 +630,20 @@ struct LinkHistory {
         let elapsed = now - time
         download = nil
         upload = nil
-        guard let old = latest, elapsed > 0, elapsed <= 9,
+        guard let old = latest, elapsed > 0, elapsed <= Self.patience,
               row.iface == old.iface, row.link == old.link,
               row.down >= old.down, row.up >= old.up else { return }
         download = Double(row.down - old.down) / elapsed
         upload = Double(row.up - old.up) / elapsed
     }
 
+    // Old counters disappear. The replies and the time of the last report stay.
     mutating func expire(at now: TimeInterval) {
-        if now < time || now - time > 9 { self = LinkHistory() }
+        guard latest != nil, now < time || now - time > Self.patience else { return }
+        if let last = date { remember(.unknown, at: last.addingTimeInterval(Self.patience)) }
+        latest = nil
+        download = nil
+        upload = nil
+        date = nil
     }
 }

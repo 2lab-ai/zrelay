@@ -91,21 +91,19 @@ func TestMenuDHCPServerOnlyWhilePrimary(t *testing.T) {
 func TestMenuHelperClassifiesSafeReasons(t *testing.T) {
 	untrusted := errors.New("private output\n@zrelay\ttunnel\tbogus")
 	for _, tc := range []struct {
-		cause   error
-		primary bool
-		want    string
+		cause error
+		want  string
 	}{
-		{os.ErrPermission, false, "failure admin"},
-		{errors.Join(untrusted, fullUnavailable), false, "failure approval"},
-		{errors.Join(fullUnavailable, rollbackResult(untrusted)), true, "failure rollback"},
-		{macRestoreError, true, "failure rollback"},
-		{macPrimaryError, true, "failure primary"},
-		{macConflict, true, "failure primary"},
-		{macConflict, false, "failure routes"},
-		{macDNSError, false, "failure dns"},
-		{untrusted, false, "failure routes"},
+		{os.ErrPermission, "failure admin"},
+		{errors.Join(untrusted, fullUnavailable), "failure approval"},
+		{errors.Join(fullUnavailable, rollbackResult(untrusted)), "failure rollback"},
+		{macRestoreError, "failure rollback"},
+		{macPrimaryError, "failure routes"},
+		{macConflict, "failure routes"},
+		{macDNSError, "failure dns"},
+		{untrusted, "failure routes"},
 	} {
-		code := menuFailureCode(tc.cause, tc.primary)
+		code := menuFailureCode(tc.cause)
 		if code != tc.want {
 			t.Fatal("wrong reason for", tc.want)
 		}
@@ -119,5 +117,32 @@ func TestMenuHelperClassifiesSafeReasons(t *testing.T) {
 	}
 	if rollbackResult(untrusted).Error() != untrusted.Error() || !errors.Is(rollbackResult(untrusted), untrusted) {
 		t.Fatal("changed CLI diagnostics")
+	}
+}
+
+// The menu always asks for the default route and has no switch for it, so no
+// message may send anyone to an option.
+func TestMenuReasonsNameNoOption(t *testing.T) {
+	previous := language
+	defer func() { language = previous }()
+	reasons := []error{macPrimaryError, errHelperStopped, errHelperSilent, errPhoneSilent}
+	for _, code := range []string{"admin", "approval", "link", "rollback", "dns", "routes"} {
+		detail := menuFailureDetail("failure "+code, nil)
+		if detail == nil {
+			t.Fatal("no text for", code)
+		}
+		reasons = append(reasons, detail)
+	}
+	for _, language = range []string{"en", "ko"} {
+		for _, reason := range reasons {
+			for _, word := range []string{"-mac-primary", "option", "옵션"} {
+				if strings.Contains(reason.Error(), word) {
+					t.Errorf("%q mentions %q", reason, word)
+				}
+			}
+		}
+	}
+	if menuFailureDetail("failure primary", nil) != nil {
+		t.Fatal("text for a reason that the helper never sends")
 	}
 }

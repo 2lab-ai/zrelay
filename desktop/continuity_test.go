@@ -186,3 +186,23 @@ func TestWatchTemporaryLossAndNetworkChange(t *testing.T) {
 		}
 	}
 }
+
+// A phone that withdrew its approval answers the check with 403. Silence and
+// server errors look different, so a short outage is not taken for a refusal.
+func TestApprovalRefusalIsNotSilence(t *testing.T) {
+	p := verifiedTestPeer()
+	p.full = true
+	reply := func(status int, approval bool) proofResult {
+		res := &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: io.NopCloser(strings.NewReader("blocked")), ContentLength: 7}
+		return verifyHTTPReply(p, sampleNetwork(), challenge, res, approval)
+	}
+	if reply(http.StatusForbidden, true) != refusedProof {
+		t.Fatal("refusal looks like a missed reply")
+	}
+	if reply(http.StatusForbidden, false) != invalidProof || reply(http.StatusServiceUnavailable, true) != invalidProof || reply(http.StatusOK, true) != invalidProof {
+		t.Fatal("invalid reply was taken for a decision")
+	}
+	if tunnelApproved(context.Background(), p, refusedProof) {
+		t.Fatal("refusal started a tunnel")
+	}
+}
