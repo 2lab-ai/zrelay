@@ -57,7 +57,7 @@ Extract the entire ZIP. Run one copy of Connect at a time. Quit a terminal sessi
 | Platform | Open | Controls |
 |---|---|---|
 | macOS 12+ | `zRelay.app` | Use [Mac menu approval](#approve-mac). Homebrew Tailscale needs no extra setting. |
-| Windows | `zRelay.exe` | Select **Connect**. Minimize to the notification area. Click the icon to reopen the window. Keep the Wintun DLL in the same folder. |
+| Windows | `zRelay.exe` | Select **Connect**. See [Windows app](#windows-app). Keep the Wintun DLL in the same folder. |
 | Linux | `zrelay` | Use a graphical session with GTK 3.24+ and select **Connect**. Keep the helper, desktop file and icon together. |
 
 Run these Homebrew commands before switching Wi-Fi. Homebrew downloads the ZIP for your system from GitHub Releases and verifies its SHA-256 checksum. No GitHub sign-in is required. On Windows, run the commands in WSL 2 with Windows executable interoperability enabled or download the Windows ZIP directly.
@@ -69,6 +69,31 @@ zrelay
 ```
 
 If Homebrew reports `No available formula` or suggests `zwallet`, run `brew update` and retry the install. If the error persists, check the registered tap with `brew tap-info 2lab-ai/tap`.
+
+<a id="windows-app"></a>
+
+### Windows app
+
+The window shows the state, the next step and the path from **This laptop** to **Phone** and **Internet**. While All apps is connected it shows the current speed, the phone’s response time and the number of open connections. A dash means that there is no recent value. **Internet** changes to **In use** when open connections carry data. The app does not contact a test site.
+
+Tap **Allow once** on the phone, then allow `zRelay-Connect` in the Windows prompt. The permission also covers reconnecting to this phone until you choose **Disconnect** or quit. If the prompt does not appear, look for a flashing shield on the taskbar.
+
+**A lost connection comes back by itself,** without another prompt. The window says **Reconnecting…** with the reason and the time since the loss. If it takes longer, **Retry now** shortens the wait. If the phone started a new sharing session, approve this laptop there again. Windows asks again only after you pair another phone, or when you choose **Retry** after a refused prompt or a problem on this laptop.
+
+Closing or minimizing the window keeps the connection. The icon in the notification area shows the state. Click it to open the window, or right-click it to connect, disconnect or quit. **Quit zRelay** ends the connection and restores the network settings.
+
+| Window | What to do |
+|---|---|
+| **Approve on your phone** | Tap **Allow once** only if the Connect code and the laptop IP match on both screens. |
+| **Phone not found** | Turn on sharing and join the phone’s Wi-Fi on the laptop. If you changed phones, choose **Pair another phone**. |
+| **Reconnecting…** or **Trying again…** | Nothing at first. If it lasts, check that the phone is near and still sharing. |
+| **Network routes not set** or **DNS not set** | Turn off other VPNs. The laptop keeps trying. **Retry now** shortens the wait. |
+| **Network adapter did not start** | Keep all files of the ZIP in one folder and turn off other VPNs. |
+| **Phone data limit reached** or **Phone cannot approve now** | Raise the data limit, or start sharing again with **All apps** on. The laptop notices the change by itself. |
+| **Approval not confirmed** | An earlier approval can remain on this IP. Choose **Block → Unblock** for this laptop on the phone and allow the new request. |
+| **Blocked on the phone** | Tap **Unblock** for this laptop in zRelay on the phone, then **Retry**. |
+| **Windows permission needed** or **Laptop setup did not finish** | Choose **Retry** and allow `zRelay-Connect` when Windows asks. |
+| **Network settings not confirmed** | Choose **Retry**. If the laptop is offline without zRelay, restart Windows. |
 
 The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the ZIP.
 
@@ -365,7 +390,7 @@ ZIP을 받았다면 폴더 전체의 압축을 푸세요. Connect는 한 번에 
 | 플랫폼 | 실행 파일 | 사용 방법 |
 |---|---|---|
 | macOS 12 이상 | `zRelay.app` | [Mac 메뉴 막대에서 연결하고 휴대폰에서 승인](#approve-mac-ko)하세요. Homebrew Tailscale을 위해 따로 켤 설정은 없습니다. |
-| Windows | `zRelay.exe` | 최소화하면 알림 영역에 표시됩니다. 아이콘을 클릭해 다시 여세요. Wintun DLL을 같은 폴더에 두세요. |
+| Windows | `zRelay.exe` | **연결**을 누르세요. [Windows 앱](#windows-app-ko)을 참고하세요. Wintun DLL을 같은 폴더에 두세요. |
 | Linux | `zrelay` | GTK 3.24 이상이 있는 데스크톱에서 실행하세요. 연결 프로그램과 아이콘, 데스크톱 파일을 함께 두세요. |
 
 Wi-Fi를 바꾸기 전에 아래 명령을 실행하세요. Homebrew가 GitHub Releases에서 시스템에 맞는 ZIP을 받아 SHA-256 체크섬을 확인합니다. GitHub 로그인은 필요 없습니다. Windows에서는 Windows 실행 파일 연동을 켠 WSL 2에서 실행하거나 Windows ZIP을 직접 받으세요.
@@ -377,6 +402,31 @@ zrelay
 ```
 
 Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하면 `brew update`로 탭을 갱신한 다음 설치를 다시 시도하세요. 계속 실패하면 `brew tap-info 2lab-ai/tap`으로 등록된 탭을 확인하세요.
+
+<a id="windows-app-ko"></a>
+
+#### Windows 앱
+
+창에는 상태와 다음에 할 일, **이 노트북**에서 **휴대폰**과 **인터넷**까지의 경로가 보입니다. 모든 앱으로 연결된 동안에는 현재 속도와 휴대폰 응답 시간, 열린 연결 수도 표시합니다. 줄표는 최근 값이 없다는 뜻입니다. **인터넷**은 열린 연결로 데이터가 오가면 **사용 중**으로 바뀝니다. 시험용 사이트에는 접속하지 않습니다.
+
+휴대폰에서 **한 번 승인**을 누른 다음 Windows 권한 창에서 `zRelay-Connect`를 허용하세요. 이 권한은 **연결 해제**를 누르거나 앱을 종료할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다. 권한 창이 안 보이면 작업 표시줄에서 깜박이는 방패를 찾으세요.
+
+**끊긴 연결은 자동으로 돌아옵니다.** 권한은 다시 묻지 않습니다. 창에는 **다시 연결 중…**과 이유, 끊긴 뒤 지난 시간이 보입니다. 오래 걸리면 **지금 다시 시도**로 기다리는 시간을 줄일 수 있습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 노트북을 다시 승인하세요. Windows가 권한을 다시 묻는 때는 다른 휴대폰을 등록한 뒤, 그리고 권한을 거절했거나 노트북에 문제가 생긴 뒤 **다시 시도**를 누를 때뿐입니다.
+
+창을 닫거나 최소화해도 연결은 유지됩니다. 상태는 알림 영역의 아이콘에 표시됩니다. 아이콘을 누르면 창이 열리고, 오른쪽 클릭하면 연결, 연결 해제, 종료를 고를 수 있습니다. **zRelay 종료**를 누르면 연결을 끊고 네트워크 설정을 되돌립니다.
+
+| 창에 보이는 상태 | 할 일 |
+|---|---|
+| **휴대폰 승인 대기 중** | 양쪽 화면의 Connect 기기 코드와 노트북 IP가 같을 때만 휴대폰에서 **한 번 승인**을 누르세요. |
+| **휴대폰을 찾지 못함** | 휴대폰에서 공유를 켜고 노트북을 그 Wi-Fi에 연결하세요. 휴대폰을 바꿨다면 **다른 휴대폰 등록**을 누르세요. |
+| **다시 연결 중…** 또는 **다시 시도 중…** | 처음에는 기다리면 됩니다. 계속되면 휴대폰이 가까이 있고 공유 중인지 확인하세요. |
+| **네트워크 경로를 설정하지 못함** 또는 **DNS를 설정하지 못함** | 다른 VPN을 끄세요. 노트북은 계속 시도합니다. **지금 다시 시도**를 누르면 기다리는 시간이 줄어듭니다. |
+| **네트워크 어댑터가 시작되지 않음** | ZIP의 파일을 모두 한 폴더에 두고 다른 VPN을 끄세요. |
+| **휴대폰 데이터 한도 도달** 또는 **휴대폰에서 승인할 수 없음** | 데이터 한도를 늘리거나 **모든 앱**을 켜고 공유를 다시 시작하세요. 노트북이 바뀐 설정을 자동으로 알아차립니다. |
+| **승인을 확인하지 못함** | 이 IP에 이전 승인이 남아 있을 수 있습니다. 휴대폰에서 이 노트북을 **차단**했다가 **차단 해제**한 뒤 새 요청을 승인하세요. |
+| **휴대폰에서 차단됨** | 휴대폰의 zRelay에서 이 노트북의 **차단 해제**를 누른 뒤 **다시 시도**하세요. |
+| **Windows 권한 필요** 또는 **노트북 설정이 끝나지 않음** | **다시 시도**를 누르고 Windows가 물으면 `zRelay-Connect`를 허용하세요. |
+| **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. zRelay 없이도 인터넷이 안 되면 Windows를 다시 시작하세요. |
 
 CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 스크립트는 ZIP에 있습니다.
 
