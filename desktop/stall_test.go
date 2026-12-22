@@ -42,6 +42,8 @@ func TestStallGuard(t *testing.T) {
 		"busy in between": {{0, 4, slow, quick, 2, false, 0}, {0, 4, slow, quick, 1, false, pathBusy}, {0, 4, slow, quick, 2, false, 0}},
 		"busy earns no reset": {stalled(0, true), stalled(5*time.Minute, true), {time.Second, 4, slow, quick, 1, false, pathBusy},
 			{stallHealthy, 4, slow, quick, 1, false, pathBusy}, stalled(time.Second, true), stalled(19*time.Minute, false), due(time.Minute)},
+		"busy ends a healthy period": {stalled(0, true), stalled(5*time.Minute, true), {time.Second, 4, quick, quick, 1, false, 0},
+			{stallHealthy, 4, slow, quick, 1, false, pathBusy}, stalled(time.Second, true), stalled(19*time.Minute, false), due(time.Minute)},
 		"nine healthy minutes": {stalled(0, true), stalled(5*time.Minute, true), {time.Second, 4, quick, quick, 1, false, 0},
 			{9 * time.Minute, 4, quick, quick, 1, false, 0}, stalled(time.Second, false)},
 	} {

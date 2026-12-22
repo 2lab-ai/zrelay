@@ -109,9 +109,11 @@ func (g *stallGuard) check(now time.Time, samples int, fastest time.Duration, mo
 	switch {
 	case proof <= 0 || proof >= proofQuick:
 		g.checks, g.healthy = 0, time.Time{}
-	case samples == 0, moved >= pathBusy && fastest > stallSlow:
-		// Idle or busy. Neither says how the path treats a quiet laptop.
+	case samples == 0: // Idle. This neither proves nor disproves anything.
 		g.checks = 0
+	case moved >= pathBusy && fastest > stallSlow:
+		// Busy. Not stalled, and not a healthy period either.
+		g.checks, g.healthy = 0, time.Time{}
 	case fastest <= stallSlow:
 		g.checks = 0
 		if g.healthy.IsZero() {
