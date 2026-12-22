@@ -24,8 +24,8 @@ func launchMenuTunnel(ctx context.Context, p phone, events helperEvents) (func()
 	}, events)
 }
 
-func runElevated(exe, port, hash string) error {
-	return requestAdmin(context.Background(), exe, port, hash, false, false)
+func runElevated(exe, port, hash string, keep bool) error {
+	return requestAdmin(context.Background(), exe, port, hash, false, keep)
 }
 
 func requestAdmin(ctx context.Context, exe, port, hash string, changed, keep bool) error {

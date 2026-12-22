@@ -20,6 +20,8 @@ var linuxDNSRequired = osError{
 	"Linux 전체 연결에는 systemd-resolved, resolvectl과 로컬 DNS 스텁이 필요합니다.",
 }
 
+var routeDNSError error = linuxDNSRequired
+
 func linuxRouteCommand(path string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
@@ -163,11 +165,11 @@ func linuxRoutes(ip, name, host, wifi string, run func(string, ...string) ([]byt
 	}
 	// Publish DNS only after checking that both resolvers use this TUN.
 	if _, err := run(linuxResolve, "dns", name, "1.1.1.1", "1.0.0.1"); err != nil {
-		return nil, errors.Join(err, restore())
+		return nil, errors.Join(linuxDNSRequired, err, restore())
 	}
 	undo = append(undo, []string{linuxResolve, "revert", name})
 	if _, err := run(linuxResolve, "domain", name, "~."); err != nil {
-		return nil, errors.Join(err, restore())
+		return nil, errors.Join(linuxDNSRequired, err, restore())
 	}
 	return restore, nil
 }
