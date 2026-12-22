@@ -9,8 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -118,141 +116,6 @@ type menuEvent struct {
 	link          *helperLink // of a tunnel that is up
 }
 
-type menuAttempt struct {
-	ctx    context.Context
-	phone  phone
-	status chan error // nil when the tunnel is ready, else why it is gone
-}
-
-// menuHelper is one administrator authorization, bound to one phone key. It
-// outlives the attempts that use it. The running attempt owns it, and the
-// watcher does between attempts.
-type menuHelper struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	pin    string
-	asked  phone                      // named in the last request to the helper
-	stop   func() error               // ends the process and confirms cleanup
-	link   atomic.Pointer[helperLink] // set once the administrator agreed
-	user   atomic.Pointer[menuAttempt]
-	ended  chan struct{} // the process ended without a request
-	reason error         // why, valid once ended is closed
-}
-
-// Helper callbacks must never wait for the UI, including during cancellation.
-func (h *menuHelper) report(err error) {
-	if a := h.user.Load(); a != nil {
-		select {
-		case a.status <- err:
-		default:
-		}
-	}
-}
-
-func (h *menuHelper) over() bool {
-	select {
-	case <-h.ended:
-		return true
-	default:
-		return h.ctx.Err() != nil
-	}
-}
-
-// use hands the helper to an attempt. If the administrator prompt is still
-// open, the helper first reports on the request that opened it.
-func (h *menuHelper) use(a *menuAttempt) error {
-	h.user.Store(a)
-	if h.link.Load() == nil {
-		return nil
-	}
-	return h.request(a)
-}
-
-func (h *menuHelper) request(a *menuAttempt) error {
-	link := h.link.Load()
-	h.user.Store(nil)
-	if err := link.pause(); err != nil {
-		return err
-	}
-	for len(a.status) > 0 {
-		<-a.status
-	}
-	h.asked = a.phone
-	h.user.Store(a)
-	// If this fails, the helper is gone and ended reports it.
-	_ = link.resume(a.phone)
-	return nil
-}
-
-// rest takes the tunnel down and keeps the authorization.
-func (h *menuHelper) rest() error {
-	h.user.Store(nil)
-	if link := h.link.Load(); link != nil {
-		return link.pause()
-	}
-	return nil
-}
-
-type helperSlot struct{ helper *menuHelper }
-
-func (s *helperSlot) close() error {
-	h := s.helper
-	if h == nil {
-		return nil
-	}
-	s.helper = nil
-	h.user.Store(nil)
-	h.cancel()
-	return h.stop()
-}
-
-func (s *helperSlot) ended() <-chan struct{} {
-	if s.helper == nil {
-		return nil
-	}
-	return s.helper.ended
-}
-
-func (s *helperSlot) authorized() bool {
-	return s.helper != nil && s.helper.link.Load() != nil
-}
-
-// open asks for an administrator. The helper belongs to the session, not to
-// the attempt, so losing the link does not take an open prompt away.
-func (g macMenu) open(session context.Context, m *monitor, a *menuAttempt, changed bool) (*menuHelper, error) {
-	ctx, cancel := context.WithCancel(session)
-	h := &menuHelper{ctx: ctx, cancel: cancel, pin: a.phone.pin, asked: a.phone, ended: make(chan struct{})}
-	h.user.Store(a)
-	var once sync.Once
-	stop, err := g.launch(ctx, a.phone, helperEvents{
-		changed: changed,
-		keep: func(link *helperLink) {
-			h.link.Store(link)
-			if h.user.Load() == nil {
-				_ = link.write("pause") // Authorized between two attempts.
-			}
-		},
-		ui: func(state, detail string) {
-			if a := h.user.Load(); a != nil && a.ctx.Err() == nil && m.matches(a.phone) {
-				m.ui.emit(state, detail)
-			}
-		},
-		state: func(ready bool) {
-			if ready {
-				h.report(nil)
-			}
-		},
-		lost:   h.report,
-		failed: func(err error) { once.Do(func() { h.reason = err; close(h.ended) }) },
-	})
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	h.stop = stop
-	return h, nil
-}
-
 // One goroutine owns cancellable network I/O and helper teardown. Only the
 // watcher can commit a pin, and it stops listening before cancelling a worker.
 // The helper in slot stays authorized when the worker returns.
@@ -344,10 +207,14 @@ func (g macMenu) connect(ctx, session context.Context, m *monitor, p phone, chan
 	if ctx.Err() != nil || !send(menuEvent{state: "connecting", detail: p.host}) {
 		return nil
 	}
-	a := &menuAttempt{ctx, p, make(chan error, 8)}
+	a := &helperAttempt{ctx, p, make(chan error, 8)}
 	reuse := slot.helper != nil
 	if !reuse {
-		h, err := g.open(session, m, a, changed)
+		h, err := openHelper(session, g.launch, a, changed, func(a *helperAttempt, state, detail string) {
+			if m.matches(a.phone) {
+				m.ui.emit(state, detail)
+			}
+		})
 		if err != nil {
 			if _, ok := err.(registrationError); ok {
 				err = errMenuProof

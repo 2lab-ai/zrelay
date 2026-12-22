@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// The Mac menu keeps its authorized helper between tunnels. Control lines:
+// Connect keeps its authorized helper between tunnels. Control lines:
 //
 //	app to helper    launch request, then "resume {…}" or "pause"
 //	helper to app    "ready", link statistics, "failure <reason>", "lost", "refused", "stopped"
@@ -308,4 +308,144 @@ func (l *helperLink) answered() {
 	if l.open--; l.open == 0 {
 		close(l.idle)
 	}
+}
+
+type launchFunc = func(context.Context, phone, helperEvents) (func() error, error)
+
+type helperAttempt struct {
+	ctx    context.Context
+	phone  phone
+	status chan error // nil when the tunnel is ready, else why it is gone
+}
+
+// keptHelper is one administrator authorization, bound to one phone key. It
+// outlives the attempts that use it. The running attempt owns it, and the
+// watcher does between attempts.
+type keptHelper struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	pin    string
+	asked  phone                      // named in the last request to the helper
+	stop   func() error               // ends the process and confirms cleanup
+	link   atomic.Pointer[helperLink] // set once the administrator agreed
+	user   atomic.Pointer[helperAttempt]
+	ended  chan struct{} // the process ended without a request
+	reason error         // why, valid once ended is closed
+}
+
+// Helper callbacks must never wait for the UI, including during cancellation.
+func (h *keptHelper) report(err error) {
+	if a := h.user.Load(); a != nil {
+		select {
+		case a.status <- err:
+		default:
+		}
+	}
+}
+
+func (h *keptHelper) over() bool {
+	select {
+	case <-h.ended:
+		return true
+	default:
+		return h.ctx.Err() != nil
+	}
+}
+
+// use hands the helper to an attempt. If the administrator prompt is still
+// open, the helper first reports on the request that opened it.
+func (h *keptHelper) use(a *helperAttempt) error {
+	h.user.Store(a)
+	if h.link.Load() == nil {
+		return nil
+	}
+	return h.request(a)
+}
+
+func (h *keptHelper) request(a *helperAttempt) error {
+	link := h.link.Load()
+	h.user.Store(nil)
+	if err := link.pause(); err != nil {
+		return err
+	}
+	for len(a.status) > 0 {
+		<-a.status
+	}
+	h.asked = a.phone
+	h.user.Store(a)
+	// If this fails, the helper is gone and ended reports it.
+	_ = link.resume(a.phone)
+	return nil
+}
+
+// rest takes the tunnel down and keeps the authorization.
+func (h *keptHelper) rest() error {
+	h.user.Store(nil)
+	if link := h.link.Load(); link != nil {
+		return link.pause()
+	}
+	return nil
+}
+
+type helperSlot struct{ helper *keptHelper }
+
+func (s *helperSlot) close() error {
+	h := s.helper
+	if h == nil {
+		return nil
+	}
+	s.helper = nil
+	h.user.Store(nil)
+	h.cancel()
+	return h.stop()
+}
+
+func (s *helperSlot) ended() <-chan struct{} {
+	if s.helper == nil {
+		return nil
+	}
+	return s.helper.ended
+}
+
+func (s *helperSlot) authorized() bool {
+	return s.helper != nil && s.helper.link.Load() != nil
+}
+
+// openHelper asks for an administrator. The helper belongs to the session,
+// not to the attempt, so losing the link does not take an open prompt away.
+func openHelper(session context.Context, launch launchFunc, a *helperAttempt, changed bool, show func(a *helperAttempt, state, detail string)) (*keptHelper, error) {
+	ctx, cancel := context.WithCancel(session)
+	h := &keptHelper{ctx: ctx, cancel: cancel, pin: a.phone.pin, asked: a.phone, ended: make(chan struct{})}
+	h.user.Store(a)
+	var once sync.Once
+	events := helperEvents{
+		changed: changed,
+		keep: func(link *helperLink) {
+			h.link.Store(link)
+			if h.user.Load() == nil {
+				_ = link.write("pause") // Authorized between two attempts.
+			}
+		},
+		state: func(ready bool) {
+			if ready {
+				h.report(nil)
+			}
+		},
+		lost:   h.report,
+		failed: func(err error) { once.Do(func() { h.reason = err; close(h.ended) }) },
+	}
+	if show != nil {
+		events.ui = func(state, detail string) {
+			if a := h.user.Load(); a != nil && a.ctx.Err() == nil {
+				show(a, state, detail)
+			}
+		}
+	}
+	stop, err := launch(ctx, a.phone, events)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	h.stop = stop
+	return h, nil
 }
