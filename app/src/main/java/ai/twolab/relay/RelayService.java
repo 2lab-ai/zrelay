@@ -23,10 +23,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class RelayService extends Service {
     static final String START="ai.twolab.relay.START", STOP="ai.twolab.relay.STOP";
-    private static final String CHANNEL="private_link";
+    static final String REQUEST="ai.twolab.relay.REQUEST";
+    private static final String CHANNEL="private_link", REQUESTS="approval_requests";
+    private static final int STATUS_ID=11, REQUEST_ID=12;
     // Only the main thread accesses the service and presentation state.
     static RelayService running;
-    static String lastError="";
+    // Why the last session ended or could not start. Null after an ordinary stop.
+    static Trouble trouble;
+    // A resumed screen that shows the request itself needs no notification.
+    private static boolean deciding;
+    static void decide(boolean here){
+        deciding=here;
+        // The next screen may show the request too, so leaving one does not alert at once.
+        if(running!=null)running.ui.postDelayed(running.changed,here?0:1200);
+    }
     String ssid="",pass="",address="",message="";
     RelaySettings options=RelaySettings.DEFAULT;
     String fingerprint="",fullFingerprint="";
@@ -39,7 +49,7 @@ public final class RelayService extends Service {
     private SessionMeter meter;
     private final Runnable deadline=()->{
         event("Stop timer elapsed.","공유 자동 종료 시간이 지났어요.");
-        finish(tr("Session timer ended.","설정한 공유 시간이 끝났어요."));
+        finish(Trouble.TIMER);
     };
     private String tr(String en,String ko){return options.korean?ko:en;}
     long totalBytes(){return carriedBytes+(meter==null?0:meter.total());}
@@ -79,8 +89,7 @@ public final class RelayService extends Service {
                 cpu.acquire(LEASE_MILLIS);
                 ui.postDelayed(this,LEASE_MILLIS*2/3);
             }catch(RuntimeException ex){
-                finish(tr("Android denied background sharing. Check battery settings or disable Keep sharing when locked.",
-                        "백그라운드 공유를 시작할 수 없어요. 배터리 설정을 확인하거나 잠금 중 공유를 꺼 주세요."));
+                finish(Trouble.BACKGROUND);
             }
         }
     };
@@ -90,6 +99,84 @@ public final class RelayService extends Service {
             try{if(cpu.isHeld())cpu.release();}catch(RuntimeException ignored){}
             cpu=null;
         }
+    }
+
+    // The lock ends with the approval, the session or a failure. Android decides what it does with it.
+    private final SteadyLink steady=new SteadyLink(new SteadyLink.Lock(){
+        private WifiManager.WifiLock lock;
+        @SuppressWarnings("deprecation")
+        @Override public void acquire(){
+            try{
+                lock=wifi.createWifiLock(SteadyLink.lowLatency(Build.VERSION.SDK_INT)
+                        ?WifiManager.WIFI_MODE_FULL_LOW_LATENCY:WifiManager.WIFI_MODE_FULL_HIGH_PERF,"zRelay:laptop");
+                lock.setReferenceCounted(false);
+                lock.acquire();
+            }catch(RuntimeException refused){lock=null;} // Sharing works without it.
+        }
+        @Override public void release(){
+            if(lock!=null)try{if(lock.isHeld())lock.release();}catch(RuntimeException ignored){}
+            lock=null;
+        }
+    });
+    private boolean fast=true, dim;
+    boolean dims(){return dim;}
+    boolean steadyHeld(){return steady.held();}
+    /** The two power choices apply to the running session at once. */
+    void power(boolean fast,boolean dim){this.fast=fast;this.dim=dim;devicesChanged();}
+
+    // One path for every request, approval and revocation. The policy calls it from any thread.
+    private final Runnable changed=this::devicesChanged;
+    private final Runnable recheckLock=this::updateLock;
+    private void policyChanged(){if(!ui.hasCallbacks(changed))ui.postDelayed(changed,300);}
+    private void updateLock(){
+        ui.removeCallbacks(recheckLock);
+        if(stopped.get())return;
+        if(steady.update(fast&&options.allApps(),clients(),SystemClock.elapsedRealtime()))
+            ui.postDelayed(recheckLock,SteadyLink.RECHECK);
+    }
+    private long announced;
+    void devicesChanged(){
+        if(stopped.get())return;
+        updateLock();
+        if(gate!=null){
+            int count=HomeState.connected(clients());
+            String text=count==0?tr("Sharing. No device connected yet.","공유 중이에요. 아직 연결된 기기가 없어요."):
+                    count==1?tr("Sharing with 1 device.","기기 1대에 공유 중이에요."):
+                    tr("Sharing with "+count+" devices.","기기 "+count+"대에 공유 중이에요.");
+            if(!text.equals(message)){message=text;notifyStatus();}
+        }
+        NetworkPolicy.Client next=HomeState.request(clients());
+        NotificationManager notes=getSystemService(NotificationManager.class);
+        try{
+            if(next==null||deciding){
+                if(announced!=0)notes.cancel(REQUEST_ID);
+                announced=0;
+            }else if(announced!=next.requestId){
+                announced=next.requestId;
+                notes.notify(REQUEST_ID,requestNotification(next,HomeState.waiting(clients())));
+            }
+        }catch(RuntimeException ignored){ /* The request stays on the home screen. */ }
+    }
+    // The answer needs a comparison, so the notification opens the request and never grants access.
+    private Notification requestNotification(NetworkPolicy.Client next,int waiting){
+        String body=(next.mac==null?"IP "+next.ip:MacTrust.code(next.mac)+"  ·  IP "+next.ip)
+                +(waiting>1?tr("\n"+(waiting-1)+" more waiting","\n"+(waiting-1)+"대가 더 기다려요"):"");
+        return new Notification.Builder(this,REQUESTS).setSmallIcon(R.drawable.status)
+                .setContentTitle(RequestPanel.title(next,options.korean))
+                .setContentText(tr("Tap to compare and answer.","눌러서 비교하고 답하세요."))
+                .setStyle(new Notification.BigTextStyle().bigText(body+"\n"+tr("Tap to compare and answer.","눌러서 비교하고 답하세요.")))
+                .setContentIntent(open(3,REQUEST)).setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_STATUS).build();
+    }
+    private PendingIntent open(int code,String action){
+        // Bring the home screen forward without closing Settings, where unsaved changes may wait.
+        return PendingIntent.getActivity(this,code,new Intent(this,MainActivity.class).setAction(action)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+    /** Devices on the private Wi-Fi. A negative count means that Android does not report it. */
+    void joined(java.util.function.IntConsumer result){
+        if(direct==null||gate==null)result.accept(-1);else direct.joined(result);
     }
 
     private final LinkGuard health = new LinkGuard();
@@ -125,13 +212,13 @@ public final class RelayService extends Service {
     boolean checking(){return health.checking();}
     private void event(String en,String ko){SharingHistory.record(this,en,ko);}
     private void notifyStatus(){
-        try{getSystemService(NotificationManager.class).notify(11,notification());}
+        try{getSystemService(NotificationManager.class).notify(STATUS_ID,notification());}
         catch(RuntimeException ignored){}
     }
 
     private final Runnable timeout=()->{
         if(repairing)retry();
-        else finish(tr("Wi-Fi timed out. Turn off the system hotspot and try again.","Wi-Fi가 열리지 않았어요. 모바일 핫스팟을 끄고 다시 시도하세요."));
+        else finish(Trouble.WIFI_SLOW);
     };
     private final Runnable monitor=new Runnable(){
         public void run(){
@@ -227,10 +314,10 @@ public final class RelayService extends Service {
             case STOP:
                 logFault(state);
                 if(state==LinkGuard.State.WIFI_OFF)
-                    finish(tr("Wi-Fi is off. Turn it on to share again.","Wi-Fi가 꺼져 있어요. 다시 공유하려면 Wi-Fi를 켜세요."));
+                    finish(Trouble.WIFI_OFF);
                 else if(state==LinkGuard.State.PERMISSION_LOST)
-                    finish(tr("Check Wi-Fi permissions and start again.","Wi-Fi 권한을 확인하고 다시 시작하세요."));
-                else finish(tr("The private network changed. Start sharing again.","전용 네트워크가 바뀌었어요. 공유를 다시 시작하세요."));
+                    finish(permission());
+                else finish(Trouble.WIFI_CHANGED);
         }
     }
     private void logFault(LinkGuard.State state){
@@ -256,8 +343,7 @@ public final class RelayService extends Service {
         long wait=health.beginRetry(SystemClock.elapsedRealtime(),mayRestore());
         if(wait<0){
             event("Automatic recovery unavailable or retries exhausted.","자동 복구 조건이 맞지 않거나 재시도 횟수를 초과했어요.");
-            finish(tr("Wi-Fi interrupted. See Settings → Screen lock → Connection history.",
-                    "Wi-Fi가 중단됐어요. 설정 → 화면 잠금 → 연결 기록을 확인하세요."));
+            finish(Trouble.WIFI_LOST);
             return;
         }
         repairing=recovered=true;
@@ -268,17 +354,18 @@ public final class RelayService extends Service {
         if(meter!=null)carriedBytes+=meter.total();
         if(proxy!=null){carriedKernel+=proxy.kernelBytes();carriedFallback+=proxy.fallbacks();}
         closeEndpoints();
+        devicesChanged();
         address=ssid=pass=fingerprint=fullFingerprint="";
         discoveryReady=discoveryFailed=inFlight=groupUnavailable=false;
         local=null;
         attempts=0;
-        message=tr("Restoring saved Wi-Fi","고정 Wi-Fi 복구 중")+"  ·  "+health.attempts()+"/3";
+        message=tr("Restoring the private Wi-Fi","전용 Wi-Fi를 복구하고 있어요")+"  ·  "+health.attempts()+"/3";
         event("Retrying saved Wi-Fi ("+health.attempts()+"/3).","고정 Wi-Fi를 복구하고 있어요 ("+health.attempts()+"/3).");
         notifyStatus();
         ui.postDelayed(()->{
             if(!health.current(token))return;
             if(!mayRestore()){
-                finish(tr("Wi-Fi is off or settings changed. Start sharing again.","Wi-Fi가 꺼졌거나 설정이 변경됐어요. 다시 시작하세요."));return;
+                finish(Trouble.EDITED);return;
             }
             // Retain our handle until this point so Stop during backoff can clean up.
             // Detach without a global remove: the group may have changed ownership.
@@ -342,7 +429,7 @@ public final class RelayService extends Service {
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
         if(stopped.get())return START_NOT_STICKY;
-        if(i!=null&&!START.equals(i.getAction())){finish("");return START_NOT_STICKY;}
+        if(i!=null&&!START.equals(i.getAction())){finish(null);return START_NOT_STICKY;}
         if(running==this)return restartMode();
         revision=RelaySettings.revision(this);
         options=RelaySettings.load(this);
@@ -358,22 +445,26 @@ public final class RelayService extends Service {
         recovered=i==null;
         if(recovered){
             if(!options.consumeSession(this,boot,SystemClock.elapsedRealtime())){
-                finish("");return START_NOT_STICKY;
+                finish(null);return START_NOT_STICKY;
             }
         }else RelaySettings.clearSession(this);
-        running=this;lastError="";
+        fast=options.steady;dim=options.dim;
+        running=this;trouble=null;
         if(recovered)event("Android restarted the service.","Android가 공유 서비스를 다시 시작했어요.");
         else event(options.randomWifi?"Temporary Wi-Fi requested.":"Saved Wi-Fi requested.",
                 options.randomWifi?"임시 Wi-Fi 시작 요청":"고정 Wi-Fi 시작 요청");
-        message=recovered?tr("Restoring private Wi-Fi","전용 Wi-Fi 복구 중"):
-                tr("Starting private Wi-Fi","전용 Wi-Fi 준비 중");
+        message=recovered?tr("Restoring the private Wi-Fi","전용 Wi-Fi를 복구하고 있어요"):
+                tr("Opening the private Wi-Fi","전용 Wi-Fi를 열고 있어요");
         wifi=getApplicationContext().getSystemService(WifiManager.class);cm=getSystemService(ConnectivityManager.class);
         try{
-            getSystemService(NotificationManager.class).createNotificationChannel(
-                    new NotificationChannel(CHANNEL,tr("Sharing status","Wi-Fi 공유 상태"),NotificationManager.IMPORTANCE_LOW));
-            startForeground(11,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-        }catch(RuntimeException e){finish(tr("Could not start sharing. Check app permissions.","공유 서비스를 시작할 수 없어요. 권한을 확인하세요."));return START_NOT_STICKY;}
-        if(wifi==null||cm==null){finish(tr("No Wi-Fi service available on this phone.","이 기기에서는 Wi-Fi를 사용할 수 없어요."));return START_NOT_STICKY;}
+            NotificationManager notes=getSystemService(NotificationManager.class);
+            notes.createNotificationChannel(
+                    new NotificationChannel(CHANNEL,tr("Sharing status","공유 상태"),NotificationManager.IMPORTANCE_LOW));
+            notes.createNotificationChannel(
+                    new NotificationChannel(REQUESTS,tr("Approval requests","승인 요청"),NotificationManager.IMPORTANCE_HIGH));
+            startForeground(STATUS_ID,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        }catch(RuntimeException e){finish(Trouble.BLOCKED_START);return START_NOT_STICKY;}
+        if(wifi==null||cm==null){finish(Trouble.WIFI_RESTRICTED);return START_NOT_STICKY;}
         watchChanges();
         keepCpu.run();
         if(stopped.get())return START_NOT_STICKY;
@@ -382,30 +473,40 @@ public final class RelayService extends Service {
             final RelaySettings session;
             try{session=options.withStableWifi(this);}
             catch(Exception ex){
-                ui.post(()->finish(tr("Unlock the phone and try again. If the saved password is unreadable, choose Settings → New password → Save.",
-                        "잠금을 풀고 다시 시도하세요. 저장된 암호를 읽을 수 없으면 설정 → 새 암호 → 저장을 선택하세요.")));
+                ui.post(()->finish(Trouble.WIFI_PASSWORD));
                 return;
             }
             try{
                 if(session.randomWifi)for(Endpoint e:interfaces())original.add(e.key());
                 ui.post(()->{
                     if(stopped.get())return;
-                    if(recovered && revision!=RelaySettings.revision(this)){finish("");return;}
+                    if(recovered && revision!=RelaySettings.revision(this)){finish(null);return;}
                     options=session;
                     requestWifi();
                 });
-            }catch(Exception ex){ui.post(()->finish(tr("Check the Nearby devices permission and try again.","Wi-Fi 주소 확인 권한이 없어요. 주변 기기 권한을 확인하세요.")));}
+            }catch(Exception ex){ui.post(()->finish(permission()));}
         });
         return restartMode();
     }
     private Notification notification(){
         int f=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
-        PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),f);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,RelayService.class).setAction(STOP),f);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.status)
-                .setContentTitle(tr("zRelay  ·  Private Wi-Fi","zRelay  ·  전용 Wi-Fi")).setContentText(message)
-                .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+                .setContentTitle("zRelay").setContentText(message)
+                .setContentIntent(open(1,Intent.ACTION_MAIN)).setOngoing(true).setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null,tr("Stop sharing","공유 종료"),stop).build()).build();
+    }
+    static Trouble permission(){return Build.VERSION.SDK_INT>=33?Trouble.NEARBY:Trouble.LOCATION;}
+    private static Trouble direct(DirectGroup.Fault fault){
+        switch(fault){
+            case CLOSING: return Trouble.WIFI_CLOSING;
+            case WIFI_OFF: return Trouble.WIFI_OFF;
+            case SLOW: return Trouble.WIFI_SLOW;
+            case PERMISSION: return permission();
+            case CHANGED:
+            case BUSY: return Trouble.WIFI_BUSY;
+            default: return Trouble.WIFI_UNAVAILABLE;
+        }
     }
     @SuppressWarnings("deprecation")
     private void requestWifi(){
@@ -416,17 +517,17 @@ public final class RelayService extends Service {
                 direct=new DirectGroup(this,new DirectGroup.Listener(){
                     @Override public void ready(String name,String iface){
                         if(!health.current(token))return;
-                        if(recovered&&!mayRestore()){finish(tr("Settings or Wi-Fi changed.","설정이나 Wi-Fi 상태가 바뀌었어요."));return;}
+                        if(recovered&&!mayRestore()){finish(Trouble.EDITED);return;}
                         groupInterface=iface;
                         ssid=name;
                         pass=options.passphrase;
-                        message=tr("Checking Wi-Fi address","Wi-Fi 주소 확인 중");
                         locate();
                     }
-                    @Override public void failed(String en,String ko){
+                    @Override public void failed(DirectGroup.Fault fault){
                         if(!health.current(token))return;
-                        event(en,ko);
-                        if(repairing)retry();else finish(tr(en,ko));
+                        Trouble cause=direct(fault);
+                        event(cause.title(false)+".",cause.title(true)+".");
+                        if(repairing)retry();else finish(cause);
                     }
                     @Override public void channelLost(){
                         if(!health.current(token))return;
@@ -434,7 +535,7 @@ public final class RelayService extends Service {
                         else if(repairing)retry();
                         else {
                             logFault(LinkGuard.State.CHANNEL_LOST);
-                            finish(tr("Wi-Fi Direct disconnected. Try again.","Wi-Fi Direct 연결이 끊겼어요. 다시 시도하세요."));
+                            finish(Trouble.WIFI_LOST);
                         }
                     }
                 },worker);
@@ -447,26 +548,25 @@ public final class RelayService extends Service {
                     reservation=r;
                     SoftApConfiguration config=r.getSoftApConfiguration();
                     if(config==null||config.getSsid()==null||config.getPassphrase()==null||config.getPassphrase().length()<8){
-                        finish(tr("Android could not start password-protected Wi-Fi.","보호된 Wi-Fi 정보를 받지 못해 중지했어요."));return;
+                        finish(Trouble.WIFI_UNAVAILABLE);return;
                     }
-                    ssid=config.getSsid();pass=config.getPassphrase();message=tr("Checking Wi-Fi address","Wi-Fi 주소 확인 중");
+                    ssid=config.getSsid();pass=config.getPassphrase();
                     locate();
                 }
                 @Override public void onStopped(){
                     if(stopped.get())return;
                     event("Android stopped the temporary hotspot.","Android가 임시 핫스팟을 종료했어요.");
-                    finish(tr("Android ended this Wi-Fi session. Start again when ready.","Android에서 Wi-Fi를 종료했어요. 필요할 때 다시 열어 주세요."));
+                    finish(Trouble.WIFI_ENDED);
                 }
                 @Override public void onFailed(int code){
-                    if(code==ERROR_INCOMPATIBLE_MODE)finish(tr("Turn off the system hotspot or Wi-Fi sharing, then retry.","기본 모바일 핫스팟이나 Wi-Fi 공유가 켜져 있어요. 설정에서 끄고 다시 시도하세요."));
-                    else if(code==ERROR_NO_CHANNEL)finish(tr("No Wi-Fi channel available. Disconnect Wi-Fi and retry.","사용 가능한 Wi-Fi 채널이 없어요. Wi-Fi 연결을 해제한 뒤 다시 시도하세요."));
-                    else if(code==ERROR_TETHERING_DISALLOWED)finish(tr("This device restricts Wi-Fi sharing.","이 기기에서 Wi-Fi 공유가 제한되어 있어요."));
-                    else finish(tr("Wi-Fi failed ("+code+"). Check app permissions and turn off the system hotspot.","Wi-Fi 생성 실패 ("+code+"). 기본 모바일 핫스팟과 기기 권한을 확인하세요."));
+                    event("Temporary hotspot failed ("+code+").","임시 핫스팟을 열지 못했어요 ("+code+").");
+                    finish(code==ERROR_INCOMPATIBLE_MODE||code==ERROR_NO_CHANNEL?Trouble.WIFI_BUSY:
+                            code==ERROR_TETHERING_DISALLOWED?Trouble.WIFI_RESTRICTED:Trouble.WIFI_UNAVAILABLE);
                 }
             };
             wifi.startLocalOnlyHotspot(callback,ui);
-        }catch(SecurityException ex){finish(tr("Grant Nearby devices permission. On Android 11 or 12, enable precise location and location services.","주변 기기 권한을 허용하세요. Android 11·12에서는 위치 서비스도 켜야 합니다."));}
-        catch(RuntimeException ex){finish(tr("Stop other hotspots or reset your custom Wi-Fi settings, then retry.","다른 핫스팟을 닫고 다시 시도하세요."));}
+        }catch(SecurityException ex){finish(permission());}
+        catch(RuntimeException ex){finish(Trouble.WIFI_BUSY);}
     }
     private ConnectDownloads connectDownloads(){
         if(downloads!=null)return downloads;
@@ -492,7 +592,7 @@ public final class RelayService extends Service {
                     ui.post(()->{
                         if(!health.current(token))return;
                         if(++attempts>=18 && repairing){retry();return;}
-                        if(attempts>=18)finish(tr("Cannot identify the private IP. Disconnect from other networks, leave Wi-Fi on and retry.","전용 Wi-Fi의 주소를 특정할 수 없어요. Wi-Fi는 켜 두고 다른 네트워크 연결을 해제한 뒤 다시 시도하세요."));
+                        if(attempts>=18)finish(Trouble.WIFI_ADDRESS);
                         else ui.postDelayed(()->{if(health.current(token))locate();},550);
                     });
                     return;
@@ -509,7 +609,7 @@ public final class RelayService extends Service {
                     if(!health.current(token)){policy.close();server.close();return;}
                     if(recovered&&!mayRestore()){
                         policy.close();server.close();
-                        finish(tr("Settings or Wi-Fi changed.","설정이나 Wi-Fi 상태가 바뀌었어요."));return;
+                        finish(Trouble.EDITED);return;
                     }
                     ui.removeCallbacks(timeout);
                     gate=policy;proxy=server;local=ep;address=ep.ip.getHostAddress();meter=budget;
@@ -523,9 +623,8 @@ public final class RelayService extends Service {
                     if(restartMode()==START_STICKY)RelaySettings.markReady(this,revision,boot,readyAt);
                     if(options.stopMinutes>0)ui.postDelayed(deadline,options.stopMinutes*60_000L);
                     if(options.discovery)worker.execute(()->startDiscovery(ep,policy));
-                    message=recovered?tr("Wi-Fi restored. Check device approvals.","Wi-Fi를 복구했어요. 기기 승인을 확인하세요."):
-                            tr("Manage device approvals","기기 승인 대기 및 연결 관리");
-                    notifyStatus();
+                    policy.onChange(this::policyChanged);
+                    devicesChanged();
                     ui.post(monitor);
                 });
             }catch(Exception ex){
@@ -533,7 +632,7 @@ public final class RelayService extends Service {
                 ui.post(()->{
                     if(!health.current(token))return;
                     if(repairing)retry();
-                    else finish(tr("Could not listen on this port. Choose another proxy port in Settings.","프록시 수신을 시작하지 못했어요. 다른 공유 앱을 종료하고 다시 시도하세요."));
+                    else finish(Trouble.PORT);
                 });
             }
         });
@@ -562,17 +661,20 @@ public final class RelayService extends Service {
         }
     }
     boolean wpadListening(){return proxy!=null && proxy.wpadListening();}
+    boolean offline(){
+        Network n=cm.getActiveNetwork();
+        NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
+        return cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
     String routeLabel(){
         Network n=cm.getActiveNetwork();
         NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
-        if(cap==null || !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
-            return tr("Check the phone’s internet connection.","휴대전화 인터넷 연결을 확인하세요.");
+        if(cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))return tr("No internet","인터넷 없음");
         String type=cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)?"VPN":
                 cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi":
                 cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?tr("Mobile data","모바일 데이터"):
                 tr("Other network","기타 네트워크");
-        return tr("Phone route · ","휴대전화 연결망 · ")+type+
-                (cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"":tr(" · Unverified"," · 연결 미확인"));
+        return type+(cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"":tr(", not confirmed",", 연결 미확인"));
     }
     String kernelSummary(){
         LocalProxy current=proxy;
@@ -580,7 +682,7 @@ public final class RelayService extends Service {
         if(options.budgetMB>0)return tr("Standard relay · data limit enabled","일반 중계 · 데이터 한도 적용 중");
         if(!current.kernelEnabled())return tr("Standard relay · splice unavailable","일반 중계 · splice 미지원");
         long n=carriedKernel+current.kernelBytes(),retries=carriedFallback+current.fallbacks();
-        String label=tr("Kernel relay","커널 중계")+"  ·  "+MainActivity.size(n);
+        String label=tr("Kernel relay","커널 중계")+"  ·  "+RelayScreen.size(n);
         return retries==0?label:label+tr("  ·  Fallbacks ","  ·  일반 중계 전환 ")+retries;
     }
     String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
@@ -710,22 +812,26 @@ public final class RelayService extends Service {
         if(macTrust==null)new RememberedMacs(this).update(key,false);
         else for(String peer:macTrust.forget(key))proxy.disconnect(peer);
     }
-    void finish(String reason){
+    /** A null reason means that a person stopped sharing. */
+    void finish(Trouble reason){
         if(!stopped.compareAndSet(false,true))return;
         health.stop();
         if(registered){
             registered=false;
             try{unregisterReceiver(changes);}catch(IllegalArgumentException ignored){}
         }
-        if(reason.isEmpty()&&running==this)event("Sharing stopped.","공유를 종료했어요.");
-        else if(!reason.isEmpty()&&running==this)event("Sharing ended. See the preceding event.","공유가 종료됐어요. 직전 기록을 확인하세요.");
+        steady.end();
+        if(reason==null&&running==this)event("Sharing stopped.","공유를 종료했어요.");
+        else if(reason!=null&&running==this)event("Sharing ended. See the preceding event.","공유가 종료됐어요. 직전 기록을 확인하세요.");
         // Withdraw the sticky start immediately, before waiting on any socket or radio cleanup.
         stopSelf();
         releaseCpu();
         RelaySettings.clearSession(this);
-        lastError=reason;
+        trouble=reason;
         if(running==this)running=null;
         ui.removeCallbacks(timeout);ui.removeCallbacks(monitor);ui.removeCallbacks(deadline);
+        ui.removeCallbacks(changed);ui.removeCallbacks(recheckLock);
+        try{getSystemService(NotificationManager.class).cancel(REQUEST_ID);}catch(RuntimeException ignored){}
         closeEndpoints();
         connector.close();
         if(direct!=null)direct.close();
@@ -733,7 +839,7 @@ public final class RelayService extends Service {
         worker.shutdownNow();
         stopForeground(STOP_FOREGROUND_REMOVE);
     }
-    @Override public void onDestroy(){finish("");super.onDestroy();}
+    @Override public void onDestroy(){finish(null);super.onDestroy();}
     // Removing the activity from Recents does not end a user-started foreground session.
     // Stop remains available through the app and the persistent notification.
 }

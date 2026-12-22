@@ -20,7 +20,7 @@ public final class DirectLab implements DirectGroup.Listener {
     });
     int ready,failed,lost;
     public void ready(String name,String iface){assert name.equals(N)&&iface.equals(I);ready++;}
-    public void failed(String en,String ko){failed++;}
+    public void failed(DirectGroup.Fault fault){failed++;}
     public void channelLost(){lost++;}
     void open(){group.start(N,P,false);m.answer(null);assert m.created==1;m.create.onSuccess();m.answer(OWN);assert ready==1&&failed==0;}
     void clean(){Handler.advance(50000);assert Handler.idle();assert m.queries.isEmpty();assert m.channel==null||m.channel.closed;}

@@ -11,13 +11,16 @@ import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 
 /** One user-started Wi-Fi Direct group. All calls and callbacks run on the main looper. */
 final class DirectGroup implements AutoCloseable {
+    enum Fault { CLOSING, WIFI_OFF, SLOW, CHANGED, PERMISSION, BUSY, UNAVAILABLE }
+
     interface Listener {
         void ready(String name, String iface);
-        void failed(String en, String ko);
+        void failed(Fault fault);
         void channelLost();
     }
 
@@ -55,8 +58,7 @@ final class DirectGroup implements AutoCloseable {
     void start(String name, String pass, boolean recovering) {
         if (closing || channel != null) return;
         if (active != null) {
-            fail("Wi-Fi Direct is still closing. Try again in a few seconds.",
-                    "Wi-Fi Direct가 종료 중이에요. 잠시 후 다시 시도하세요.");
+            fail(Fault.CLOSING);
             return;
         }
         active = this;
@@ -67,8 +69,7 @@ final class DirectGroup implements AutoCloseable {
             if (manager == null) { unavailable(); return; }
             WifiManager wifi = context.getSystemService(WifiManager.class);
             if (wifi == null || !wifi.isWifiEnabled()) {
-                fail("Turn Wi-Fi on and retry. You don't need to join a network.",
-                        "Wi-Fi를 켜고 다시 시도하세요. 다른 네트워크에 연결할 필요는 없어요.");
+                fail(Fault.WIFI_OFF);
                 return;
             }
             WifiP2pConfig config = new WifiP2pConfig.Builder()
@@ -86,8 +87,7 @@ final class DirectGroup implements AutoCloseable {
     }
 
     private void timedOut() {
-        fail("Wi-Fi Direct did not finish starting. Check Wi-Fi and try again.",
-                "Wi-Fi Direct 시작 응답이 늦어졌어요. Wi-Fi를 확인하고 다시 시도하세요.");
+        fail(Fault.SLOW);
     }
 
     private void initial(WifiP2pConfig config, boolean recovering, String previous) {
@@ -178,8 +178,7 @@ final class DirectGroup implements AutoCloseable {
                     // Never issue a global removeGroup for a different or unverified session.
                     accepted = false;
                     if (closing) release();
-                    else fail("Wi-Fi Direct returned a different network. Stop other sharing and retry.",
-                            "Wi-Fi Direct 연결 정보가 달라요. 다른 공유를 종료하고 다시 시도하세요.");
+                    else fail(Fault.CHANGED);
                     return;
                 }
                 if (closing) { remove(); return; }
@@ -199,6 +198,15 @@ final class DirectGroup implements AutoCloseable {
             if (closing) release();
             else error(e);
         }
+    }
+
+    /** Devices on the group, whether or not they have contacted zRelay. A negative count means unknown. */
+    void joined(IntConsumer result) {
+        if (closing || channel == null) { result.accept(-1); return; }
+        try {
+            manager.requestGroupInfo(channel, group -> result.accept(
+                    group == null || !group.isGroupOwner() || group.getClientList() == null ? -1 : group.getClientList().size()));
+        } catch (RuntimeException unavailable) { result.accept(-1); }
     }
 
     /** Check ownership on the original channel. No client count is required.
@@ -281,24 +289,21 @@ final class DirectGroup implements AutoCloseable {
 
     private void error(RuntimeException e) {
         if (e instanceof SecurityException) {
-            fail("Allow Nearby devices. On Android 11–12 allow precise location and turn Location on.",
-                    "주변 기기 권한을 허용하세요. Android 11·12에서는 정확한 위치를 허용하고 위치를 켜세요.");
+            fail(Fault.PERMISSION);
         } else unavailable();
     }
 
     private void busy() {
-        fail("Turn off other hotspots and disconnect Wi-Fi Direct or screen casting, then retry.",
-                "다른 핫스팟과 Wi-Fi Direct 또는 화면 미러링을 끄고 다시 시도하세요.");
+        fail(Fault.BUSY);
     }
 
     private void unavailable() {
-        fail("Turn on Wi-Fi and Location, then retry. If Wi-Fi Direct is unavailable, choose the temporary Android hotspot in Settings.",
-                "Wi-Fi와 위치를 켜고 다시 시도하세요. Wi-Fi Direct를 사용할 수 없으면 설정에서 Android 임시 핫스팟을 선택하세요.");
+        fail(Fault.UNAVAILABLE);
     }
 
-    private void fail(String en, String ko) {
+    private void fail(Fault fault) {
         if (closing) return;
         close();
-        listener.failed(en, ko);
+        listener.failed(fault);
     }
 }

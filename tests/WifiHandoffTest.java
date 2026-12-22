@@ -4,7 +4,64 @@ import static ai.twolab.relay.WifiHandoff.Action.*;
 import static ai.twolab.relay.WifiHandoff.Link.*;
 
 public final class WifiHandoffTest {
-    public static void main(String[] args) {
+    private static RelaySettings power(boolean steady,boolean dim) {
+        return new RelaySettings(8787,0,0,0,true,true,true,true,false,true,false,"","",
+                LocalProxy.DEFAULT_SESSIONS,RelaySettings.DEFAULT_SPLICE,true,steady,dim);
+    }
+
+    private static void powerChoices() throws Exception {
+        android.content.Context fresh=new android.content.Context();
+        RelaySettings first=RelaySettings.load(fresh);
+        assert first.steady && !first.dim : "fast connection on, dimmed screen off";
+        // A profile saved without the two choices keeps everything it had and gains the defaults.
+        android.content.Context saved=new android.content.Context();
+        saved.getSharedPreferences("relay-preferences",0).edit().putInt("port",9000).putInt("budget",42)
+                .putBoolean("https",true).putBoolean("korean",true).apply();
+        RelaySettings loaded=RelaySettings.load(saved);
+        assert loaded.port==9000 && loaded.budgetMB==42 && loaded.korean && loaded.steady && !loaded.dim;
+        for(boolean steady:new boolean[]{true,false}) for(boolean dim:new boolean[]{true,false}) {
+            android.content.Context app=new android.content.Context();
+            power(steady,dim).save(app);
+            RelaySettings read=RelaySettings.load(app);
+            assert read.steady==steady && read.dim==dim;
+            read.acceptNotice(app);
+            long revision=RelaySettings.revision(app);
+            RelaySettings.markReady(app,revision,3,5L);
+            power(!steady,!dim).savePower(app);
+            read=RelaySettings.load(app);
+            assert read.steady==!steady && read.dim==!dim;
+            assert read.noticeAccepted(app) : "a power choice changes no data flow";
+            assert RelaySettings.revision(app)==revision && read.consumeSession(named(app),3,6L)
+                    : "a power choice keeps the running session recoverable";
+        }
+    }
+
+    private static android.content.Context named(android.content.Context app) {
+        app.getSharedPreferences("relay-preferences",0).edit().putString("name","n").putString("sealed","s").apply();
+        return app;
+    }
+
+    // The phone's language applies until a person chooses one.
+    private static void language() {
+        java.util.Locale before=java.util.Locale.getDefault();
+        try {
+            for(String[] pair:new String[][]{{"ko","KR"},{"en","US"},{"de","DE"}}) {
+                java.util.Locale.setDefault(new java.util.Locale(pair[0],pair[1]));
+                android.content.Context app=new android.content.Context();
+                assert RelaySettings.isKorean(app)==pair[0].equals("ko");
+                assert RelaySettings.load(app).korean==RelaySettings.isKorean(app);
+                for(boolean chosen:new boolean[]{true,false}) {
+                    app.getSharedPreferences("relay-preferences",0).edit().putBoolean("korean",chosen).apply();
+                    assert RelaySettings.isKorean(app)==chosen && RelaySettings.load(app).korean==chosen;
+                }
+            }
+        } finally { java.util.Locale.setDefault(before); }
+    }
+
+    public static void main(String[] args) throws Exception {
+        powerChoices();
+        language();
+        System.out.println("Power settings PASS: defaults, saved profiles, every combination, consent, recovery and language");
         // VPNs can advertise their underlying transports. Only a physical station blocks startup.
         assert !WifiHandoff.station(false,false,false);
         assert !WifiHandoff.station(true,true,false);

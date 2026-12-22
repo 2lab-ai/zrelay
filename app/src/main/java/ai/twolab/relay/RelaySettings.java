@@ -8,6 +8,7 @@ import android.util.Base64;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.util.Locale;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 
@@ -19,10 +20,12 @@ final class RelaySettings {
     static final boolean DEFAULT_SPLICE = true;
     static final RelaySettings DEFAULT = new RelaySettings(8787, 0, 0, 0,
             true, true, true, true, false, true, false, "", "",
-            LocalProxy.DEFAULT_SESSIONS, DEFAULT_SPLICE, true);
+            LocalProxy.DEFAULT_SESSIONS, DEFAULT_SPLICE, true, true, false);
 
     final int port, idleMinutes, stopMinutes, budgetMB, maxSessions;
     final boolean discovery, openPage, http, https, korean, keepAwake, randomWifi, splice, extended;
+    // Keep the connection fast, and keep the screen on, dimmed. Both work only while sharing.
+    final boolean steady, dim;
     final String ssid, passphrase;
 
     RelaySettings(int port, int idleMinutes, int stopMinutes, int budgetMB,
@@ -43,6 +46,14 @@ final class RelaySettings {
                   boolean discovery, boolean openPage, boolean http, boolean https, boolean korean,
                   boolean keepAwake, boolean randomWifi, String ssid, String passphrase, int maxSessions,
                   boolean splice, boolean extended) {
+        this(port, idleMinutes, stopMinutes, budgetMB, discovery, openPage, http, https, korean,
+                keepAwake, randomWifi, ssid, passphrase, maxSessions, splice, extended, true, false);
+    }
+
+    RelaySettings(int port, int idleMinutes, int stopMinutes, int budgetMB,
+                  boolean discovery, boolean openPage, boolean http, boolean https, boolean korean,
+                  boolean keepAwake, boolean randomWifi, String ssid, String passphrase, int maxSessions,
+                  boolean splice, boolean extended, boolean steady, boolean dim) {
         if (port < 1024 || port > 65535 || port == DISCOVERY_PORT
                 || idleMinutes < 0 || idleMinutes > 1440
                 || maxSessions < LocalProxy.MIN_SESSIONS || maxSessions > LocalProxy.MAX_SESSIONS
@@ -66,6 +77,8 @@ final class RelaySettings {
         this.randomWifi = randomWifi;
         this.ssid = ssid;
         this.passphrase = passphrase;
+        this.steady = steady;
+        this.dim = dim;
     }
 
     static boolean validWifi(String name, String password) {
@@ -74,8 +87,10 @@ final class RelaySettings {
                         password.matches("[ -~]{8,63}");
     }
 
+    // The phone's own language until a person chooses one in Settings.
     static boolean isKorean(Context context) {
-        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("korean", false);
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                .getBoolean("korean", "ko".equals(Locale.getDefault().getLanguage()));
     }
 
     static RelaySettings load(Context context) {
@@ -95,10 +110,11 @@ final class RelaySettings {
         return new RelaySettings(p.getInt("port", d.port),
                 p.getInt("idle", d.idleMinutes), p.getInt("stop", d.stopMinutes),
                 p.getInt("budget", d.budgetMB), p.getBoolean("discovery", defaultMode && d.discovery), p.getBoolean("page", d.openPage),
-                http, https, p.getBoolean("korean", false),
+                http, https, isKorean(context),
                 p.getBoolean("keepAwake", d.keepAwake), p.getBoolean("randomWifi", false), "", "",
                 sessions, p.getBoolean("splice", d.splice),
-                p.getBoolean("extended", defaultMode && d.extended));
+                p.getBoolean("extended", defaultMode && d.extended),
+                p.getBoolean("steady", d.steady), p.getBoolean("dim", d.dim));
     }
 
     // Store only a versioned consent choice, never the session or its traffic.
@@ -182,7 +198,7 @@ final class RelaySettings {
                 if (!validWifi(name, password)) throw new GeneralSecurityException();
             }
             return new RelaySettings(port, idleMinutes, stopMinutes, budgetMB,
-                    discovery, openPage, http, https, korean, keepAwake, randomWifi, name, password, maxSessions, splice, extended);
+                    discovery, openPage, http, https, korean, keepAwake, randomWifi, name, password, maxSessions, splice, extended, steady, dim);
         }
     }
 
@@ -221,7 +237,8 @@ final class RelaySettings {
                 .putInt("budget", budgetMB)
                 .putBoolean("discovery", discovery).putBoolean("page", openPage)
                 .putBoolean("http", http).putBoolean("https", https).putBoolean("korean", korean)
-                .putBoolean("keepAwake", keepAwake).putBoolean("randomWifi", randomWifi);
+                .putBoolean("keepAwake", keepAwake).putBoolean("randomWifi", randomWifi)
+                .putBoolean("steady", steady).putBoolean("dim", dim);
         if (!allApps()) edit.remove("restoreDiscovery").remove("restoreExtended");
         // A saved change to any optional data flow invalidates the previous choice.
         // Restoring that mode before sharing again must not revive the old consent.
@@ -235,6 +252,12 @@ final class RelaySettings {
             edit.putString("name", ssid).putString("sealed", encrypt(passphrase, ssid));
             if (!edit.commit()) throw new IOException("Cannot persist Wi-Fi credentials");
         }
+    }
+
+    /** Neither choice touches the connection, so the running session keeps its recovery record. */
+    void savePower(Context context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+                .putBoolean("steady", steady).putBoolean("dim", dim).apply();
     }
 
     private static SecretKey key(boolean create) throws GeneralSecurityException, IOException {

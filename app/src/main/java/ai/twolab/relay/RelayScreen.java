@@ -1,0 +1,364 @@
+package ai.twolab.relay;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PersistableBundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.Locale;
+
+/** The frame every screen shares: a title row, scrolling content and a dock for the main action. */
+abstract class RelayScreen extends Activity {
+    int ink, paper, surface, muted, soft, lineColor;
+    LinearLayout head, content, dock;
+    ScrollView scroll;
+    boolean korean;
+
+    final String tr(String en, String ko) { return korean ? ko : en; }
+    int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+    /** Side-by-side controls stack when the text is large. */
+    boolean largeText() { return getResources().getConfiguration().fontScale >= 1.3f; }
+
+    static String size(long bytes) {
+        if (bytes < 1000) return bytes + " B";
+        String[] units = {"kB", "MB", "GB", "TB"};
+        int i = 0;
+        double v = bytes / 1000d;
+        while (v >= 999.95 && i < units.length - 1) { v /= 1000; i++; }
+        return String.format(Locale.ROOT, v < 100 ? "%.1f %s" : "%.0f %s", v, units[i]);
+    }
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        korean = RelaySettings.isKorean(this);
+        ink = getColor(R.color.ink);
+        paper = getColor(R.color.paper);
+        surface = getColor(R.color.surface);
+        muted = getColor(R.color.muted);
+        soft = getColor(R.color.soft);
+        lineColor = getColor(R.color.line);
+        getWindow().setDecorFitsSystemWindows(false);
+        LinearLayout frame = new LinearLayout(this);
+        frame.setOrientation(LinearLayout.VERTICAL);
+        frame.setBackgroundColor(paper);
+        frame.setGravity(Gravity.CENTER_HORIZONTAL);
+        frame.setOnApplyWindowInsetsListener((v, all) -> {
+            Insets pad = all.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.ime());
+            v.setPadding(pad.left, pad.top, pad.right, pad.bottom);
+            return all;
+        });
+        head = row(frame, false, 0);
+        head.setPadding(dp(20), dp(6), dp(12), dp(6));
+        head.setMinimumHeight(dp(60));
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        frame.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(4), dp(20), dp(24));
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        dock = row(frame, true, 0);
+        dock.setPadding(dp(20), dp(12), dp(20), dp(12));
+        dock.setVisibility(View.GONE);
+        frame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int w = Math.min(r - l - v.getPaddingLeft() - v.getPaddingRight(), dp(600));
+            for (View child : new View[]{head, scroll, dock}) if (w > 0 && child.getLayoutParams().width != w) {
+                ViewGroup.LayoutParams p = child.getLayoutParams();
+                p.width = w;
+                child.post(() -> child.setLayoutParams(p));
+            }
+        });
+        setContentView(frame);
+    }
+
+    /** A title row with a way back. */
+    void heading(String title) {
+        head.setPadding(dp(8), dp(6), dp(12), dp(6));
+        icon(head, R.drawable.ic_back, tr("Back", "뒤로"), v -> leave());
+        text(head, title, 21, ink, true, 0);
+    }
+
+    /** The same path for the arrow and the system Back gesture. */
+    void leave() { finish(); }
+
+    // Views.
+
+    GradientDrawable bg(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private Drawable touch(int fill, int radius) {
+        ColorStateList ripple = ColorStateList.valueOf(Color.luminance(fill) > .45 ? 0x25000000 : 0x40ffffff);
+        return new RippleDrawable(ripple, bg(fill, radius), bg(WHITE, radius));
+    }
+    static final int WHITE = 0xffffffff;
+
+    LinearLayout row(LinearLayout parent, boolean vertical, int top) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        item.setGravity(vertical ? Gravity.START : Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = dp(top);
+        parent.addView(item, p);
+        return item;
+    }
+
+    LinearLayout block(LinearLayout parent, int color, int top) {
+        LinearLayout v = row(parent, true, top);
+        GradientDrawable frame = bg(color, 16);
+        if (color == surface) frame.setStroke(Math.max(1, dp(1)), lineColor);
+        v.setBackground(frame);
+        v.setPadding(dp(18), dp(18), dp(18), dp(18));
+        return v;
+    }
+
+    TextView text(LinearLayout parent, String value, int size, int color, boolean heavy, int top) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setIncludeFontPadding(false);
+        t.setLineSpacing(dp(size <= 15 ? 4 : 2), 1f);
+        t.setTypeface(Typeface.create("sans-serif", heavy ? Typeface.BOLD : Typeface.NORMAL));
+        // Korean words stay whole at the end of a line where Android can do it.
+        if (korean && Build.VERSION.SDK_INT >= 33)
+            t.setLineBreakWordStyle(android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE);
+        if (heavy && size >= 17) {
+            t.setLetterSpacing(-.015f);
+            t.setAccessibilityHeading(true);
+        }
+        boolean across = parent.getOrientation() == LinearLayout.HORIZONTAL;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(across ? 0 : -1, -2, across ? 1 : 0);
+        p.topMargin = dp(top);
+        parent.addView(t, p);
+        return t;
+    }
+
+    Button button(LinearLayout parent, String name, int fill, int color, View.OnClickListener action) {
+        Button b = new Button(this);
+        b.setAllCaps(false);
+        b.setText(name);
+        b.setTextSize(16);
+        b.setTextColor(color);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setOnClickListener(action);
+        b.setBackground(touch(fill, 12));
+        b.setElevation(0);
+        b.setStateListAnimator(null);
+        b.setPadding(dp(16), dp(10), dp(16), dp(10));
+        b.setMinWidth(dp(56));
+        b.setMinimumWidth(dp(56));
+        boolean full = parent.getOrientation() == LinearLayout.VERTICAL;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(full ? -1 : -2, -2);
+        if (full) p.topMargin = dp(parent.getChildCount() == 0 ? 0 : 10);
+        else if (parent.getChildCount() > 0) p.leftMargin = dp(10);
+        b.setMinimumHeight(dp(full ? 54 : 48));
+        b.setMinHeight(dp(full ? 54 : 48));
+        parent.addView(b, p);
+        return b;
+    }
+
+    ImageView icon(LinearLayout parent, int drawable, String label, View.OnClickListener action) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(drawable);
+        v.setImageTintList(ColorStateList.valueOf(ink));
+        v.setScaleType(ImageView.ScaleType.CENTER);
+        if (action == null) {
+            v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            parent.addView(v, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        } else {
+            v.setContentDescription(label);
+            v.setTooltipText(label);
+            v.setOnClickListener(action);
+            v.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.setClassName(Button.class.getName());
+                }
+            });
+            v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), null, bg(WHITE, 24)));
+            parent.addView(v, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        }
+        return v;
+    }
+
+    /** One tappable line: icon, name, an optional second line and an arrow. */
+    LinearLayout item(LinearLayout parent, int drawable, String title, String detail, View.OnClickListener action) {
+        LinearLayout line = row(parent, false, 0);
+        line.setMinimumHeight(dp(64));
+        line.setPadding(dp(16), dp(10), dp(12), dp(10));
+        if (drawable != 0) icon(line, drawable, null, null);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        if (drawable != 0) p.leftMargin = dp(14);
+        p.rightMargin = dp(8);
+        line.addView(words, p);
+        text(words, title, 16, ink, true, 0).setTextSize(16);
+        text(words, detail, 14, muted, false, 4).setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
+        if (action != null) {
+            line.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), null, bg(WHITE, 15)));
+            line.setOnClickListener(action);
+            icon(line, R.drawable.ic_next, null, null).setImageTintList(ColorStateList.valueOf(muted));
+        }
+        return line;
+    }
+    static void detail(LinearLayout item, String value) {
+        for (int i = 0; i < item.getChildCount(); i++) if (item.getChildAt(i) instanceof LinearLayout) {
+            TextView t = (TextView) ((LinearLayout) item.getChildAt(i)).getChildAt(1);
+            set(t, value);
+            t.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    /** A card whose children are full-width lines. */
+    LinearLayout list(LinearLayout parent, int top) {
+        LinearLayout v = block(parent, surface, top);
+        v.setPadding(dp(1), dp(1), dp(1), dp(1));
+        return v;
+    }
+
+    void divider(LinearLayout parent) {
+        View line = new View(this);
+        line.setBackgroundColor(lineColor);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        p.leftMargin = p.rightMargin = dp(16);
+        parent.addView(line, p);
+    }
+
+    /** A value that another device needs: large, readable left to right and copied with one tap. */
+    TextView copyable(LinearLayout parent, String label, String value, int size, boolean secret, int top) {
+        LinearLayout line = row(parent, false, top);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        text(words, label, 14, muted, false, 0);
+        TextView shown = text(words, value, size, ink, true, 5);
+        shown.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        shown.setAccessibilityHeading(false);
+        shown.setTextDirection(View.TEXT_DIRECTION_LTR);
+        icon(line, R.drawable.ic_copy, tr("Copy ", "") + label + tr("", " 복사"),
+                v -> copy(label, shown.getTag() instanceof String ? (String) shown.getTag() : shown.getText().toString(), secret));
+        return shown;
+    }
+
+    void copy(String label, String value, boolean secret) {
+        try {
+            ClipData clip = ClipData.newPlainText(label, value);
+            if (secret && Build.VERSION.SDK_INT >= 33) {
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
+            }
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            // Android 13 and later confirm a copy on their own.
+            if (Build.VERSION.SDK_INT < 33) show(tr("Copied.", "복사했어요."));
+        } catch (RuntimeException unavailable) {
+            show(tr("Could not copy.", "복사하지 못했어요."));
+        }
+    }
+
+    Switch toggle(LinearLayout parent, String title, String detail, int top) {
+        LinearLayout box = row(parent, true, top);
+        Switch v = new Switch(this);
+        v.setText(title);
+        v.setTextSize(16);
+        v.setTextColor(ink);
+        v.setSwitchPadding(dp(14));
+        v.setMinHeight(dp(48));
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        box.addView(v, new LinearLayout.LayoutParams(-1, -2));
+        if (!detail.isEmpty()) text(box, detail, 14, muted, false, 0).setPadding(0, 0, dp(56), dp(4));
+        return v;
+    }
+
+    /** A card at the bottom of the screen. The caller adds its own buttons. */
+    final class Sheet {
+        final Dialog window = new Dialog(RelayScreen.this, R.style.Sheet);
+        final LinearLayout body = new LinearLayout(RelayScreen.this);
+
+        Sheet(String title) {
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPadding(dp(22), dp(24), dp(22), dp(18));
+            text(body, title, 21, ink, true, 0);
+            ScrollView area = new ScrollView(RelayScreen.this);
+            area.setBackground(bg(surface, 22));
+            area.setClipToOutline(true);
+            area.addView(body);
+            window.setContentView(area);
+            Window w = window.getWindow();
+            w.setGravity(Gravity.BOTTOM);
+            WindowManager.LayoutParams p = w.getAttributes();
+            p.width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(20), dp(560));
+            p.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            p.y = dp(10);
+            w.setAttributes(p);
+        }
+
+        Button button(String name, boolean main, Runnable action) {
+            Button b = RelayScreen.this.button(body, name, main ? ink : soft, main ? surface : ink, v -> {
+                window.dismiss();
+                if (action != null) action.run();
+            });
+            ((LinearLayout.LayoutParams) b.getLayoutParams()).topMargin = dp(body.indexOfChild(body.findViewWithTag("b")) < 0 ? 20 : 10);
+            b.setTag("b");
+            return b;
+        }
+
+        Sheet show() { window.show(); return this; }
+    }
+
+    // Small actions that several screens use.
+
+    static void set(TextView v, String s) { if (!s.contentEquals(v.getText())) v.setText(s); }
+    void show(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+    final void openPrivacy() {
+        startActivity(new Intent(this, ManifestoActivity.class).putExtra(ManifestoActivity.PRIVACY, true));
+    }
+    void openSettings() {
+        startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    }
+    Intent appDetails() {
+        return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+    }
+    boolean open(Intent... choices) {
+        for (Intent intent : choices) {
+            try {
+                startActivity(intent);
+                return true;
+            } catch (ActivityNotFoundException | SecurityException unavailable) { /* Try the next screen. */ }
+        }
+        return false;
+    }
+}
