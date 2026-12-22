@@ -20,18 +20,21 @@ func launchMenuTunnel(ctx context.Context, p phone, events helperEvents) (func()
 		return nil, errMenuProof
 	}
 	return startMenuHelper(ctx, p, func(prompt context.Context, exe, port, hash string) error {
-		return requestAdmin(prompt, exe, port, hash, events.changed)
+		return requestAdmin(prompt, exe, port, hash, events.changed, true)
 	}, events)
 }
 
 func runElevated(exe, port, hash string) error {
-	return requestAdmin(context.Background(), exe, port, hash, false)
+	return requestAdmin(context.Background(), exe, port, hash, false, false)
 }
 
-func requestAdmin(ctx context.Context, exe, port, hash string, changed bool) error {
+func requestAdmin(ctx context.Context, exe, port, hash string, changed, keep bool) error {
 	prompt := msg("Connect all apps via your paired phone. Temporarily change network routes and DNS (Cloudflare).", "등록한 휴대전화로 모든 앱을 연결합니다. 네트워크 경로와 DNS(Cloudflare)를 일시적으로 변경합니다.")
 	if macPrimaryRequested {
 		prompt = msg("Temporarily make the phone tunnel the IPv4 default and use Cloudflare DNS.", "연결 중 휴대전화 터널을 IPv4 기본 경로로 지정하고 Cloudflare DNS를 사용합니다.")
+	}
+	if keep {
+		prompt += msg(" This also covers reconnecting to this phone until you disconnect.", " 연결을 해제할 때까지 이 휴대전화에 다시 연결할 때도 적용됩니다.")
 	}
 	if changed {
 		prompt = msg("Phone identity changed. Allow only to replace the saved phone. ", "휴대전화 식별자가 바뀌었습니다. 저장한 휴대전화를 교체하려는 경우에만 허용하세요. ") + prompt
@@ -39,7 +42,7 @@ func requestAdmin(ctx context.Context, exe, port, hash string, changed bool) err
 	return exec.CommandContext(ctx, "/usr/bin/osascript", "-e", adminScript, "--", exe, port, hash, "zRelay · "+prompt).Run()
 }
 
-func menuFailureCode(err error, primary bool) string {
+func menuFailureCode(err error) string {
 	var rollback rollbackError
 	switch {
 	case errors.As(err, &rollback), errors.Is(err, macRestoreError):
@@ -48,8 +51,6 @@ func menuFailureCode(err error, primary bool) string {
 		return "failure admin"
 	case errors.Is(err, fullUnavailable):
 		return "failure approval"
-	case errors.Is(err, macPrimaryError), primary && errors.Is(err, macConflict):
-		return "failure primary"
 	case errors.Is(err, macDNSError):
 		return "failure dns"
 	default:

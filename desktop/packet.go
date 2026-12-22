@@ -63,13 +63,15 @@ type packetSession struct {
 	relay    relay
 	flows    *flowPool
 	mux      *muxClient
+	paths    *pathLog
 	up, down atomic.Uint64
 }
 
 func newPacketSession(ctx context.Context, r relay) *packetSession {
-	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool()}
+	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool(), paths: new(pathLog)}
 	if r.muxCapacity != 0 {
 		s.mux = newMuxClient(ctx, r, r.muxCapacity)
+		s.mux.paths = s.paths
 		s.flows.limit = s.mux.limit
 		s.flows.multiplex = true
 	}

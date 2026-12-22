@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"runtime"
 	"strconv"
 	"sync/atomic"
 	"syscall"
@@ -83,11 +82,12 @@ var startPrimary func(context.Context, string, phone) (restore func() error, hea
 
 // The UI remains unprivileged. The helper gets a single immutable request,
 // bound to the digest supplied at launch. No shell, paths or route instructions
-// are accepted on the local control connection.
+// are accepted on the local control connection. With Keep, which only the Mac
+// menu sets, the helper also waits between tunnels for the same phone key.
 type networkRequest struct {
 	Phone, Local, Session, Pin, Nonce, Lang string
 	Index                                   int
-	Primary, UI                             bool
+	Primary, UI, Keep                       bool
 }
 
 func (v networkRequest) resolve(links linkTable) (phone, relay, error) {
@@ -116,6 +116,13 @@ func launchTunnel(ctx context.Context, p phone, events helperEvents) (func() err
 	return startNetworkHelper(ctx, p, runElevated, events)
 }
 
+func launchRequest(p phone) networkRequest {
+	return networkRequest{
+		Phone: net.JoinHostPort(p.host, strconv.Itoa(p.port)), Local: p.link.address,
+		Session: p.session, Pin: p.pin, Index: p.link.index,
+	}
+}
+
 func startNetworkHelper(ctx context.Context, p phone, launch func(string, string, string) error, events helperEvents) (func() error, error) {
 	notify := func(ready bool) {
 		if events.state != nil {
@@ -130,11 +137,10 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 	if err != nil {
 		return nil, err
 	}
-	request, err := json.Marshal(networkRequest{
-		Phone: net.JoinHostPort(p.host, strconv.Itoa(p.port)), Local: p.link.address,
-		Session: p.session, Pin: p.pin, Nonce: token, Lang: language,
-		Index: p.link.index, Primary: macPrimaryRequested, UI: events.ui != nil,
-	})
+	v := launchRequest(p)
+	v.Nonce, v.Lang = token, language
+	v.Primary, v.UI, v.Keep = macPrimaryRequested, events.ui != nil, events.keep != nil
+	request, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +210,11 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 		c.SetDeadline(time.Time{})
 		stop := context.AfterFunc(session, func() { c.CloseWrite(); c.SetReadDeadline(time.Now().Add(20 * time.Second)) })
 		defer stop()
+		var link *helperLink
+		if events.keep != nil {
+			link = &helperLink{c: c, nonce: token, finished: finished, idle: make(chan struct{})}
+			events.keep(link)
+		}
 		ready := false
 		var sending atomic.Bool
 		for {
@@ -212,7 +223,11 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				if session.Err() == nil {
 					fmt.Fprintln(os.Stderr, msg("Network helper stopped. Press r to retry.", "네트워크 연결이 중단됐습니다. r을 입력해 다시 시도하세요."))
 				}
-				done <- errors.New(msg("Could not verify network cleanup.", "네트워크 설정 복구를 확인하지 못했습니다."))
+				if link.waiting() {
+					done <- nil // Its last tunnel was already taken down.
+				} else {
+					done <- errors.New(msg("Could not verify network cleanup.", "네트워크 설정 복구를 확인하지 못했습니다."))
+				}
 				return
 			}
 			if body, ok := bytes.CutPrefix(msgline, []byte(linkStatsPrefix)); ok {
@@ -229,19 +244,25 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				}
 				continue
 			}
-			switch string(msgline) {
-			case "ready\n":
+			line := string(msgline)
+			switch {
+			case link != nil && line == "lost\n":
+				ready = false
+				events.lost(failure)
+				failure = errHelperStopped
+				link.lost()
+			case line == "ready\n":
 				if ready {
 					continue
 				}
 				failure = errors.New(msg("Network helper stopped. Check Wi-Fi and retry.", "연결이 중단됐습니다. Wi-Fi를 확인하고 다시 시도하세요."))
 				ready = true
 				notify(true)
-				if macPrimaryRequested {
+				if macPrimaryRequested && link == nil {
 					fmt.Println(msg("Temporary IPv4 default active · phone reachable over Wi-Fi", "임시 IPv4 기본 경로 적용 완료 · 휴대전화 Wi-Fi 경로 확인"))
 				}
 				fmt.Println(msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping"))
-			case "stopped\n":
+			case line == "stopped\n":
 				fmt.Println(msg("All apps disconnected. Press r to reconnect.", "모든 앱 연결을 해제했습니다. 다시 연결하려면 r을 입력하세요."))
 				if session.Err() != nil && errors.Is(failure, errMenuRollback) {
 					done <- errMenuRollback
@@ -251,9 +272,9 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				return
 			default:
 				if events.failed != nil {
-					failure = menuFailureDetail(string(msgline[:len(msgline)-1]), failure)
+					failure = menuFailureDetail(line[:len(line)-1], failure)
 				} else if events.ui == nil {
-					fmt.Fprintf(os.Stderr, "zRelay · %q\n", string(msgline[:len(msgline)-1]))
+					fmt.Fprintf(os.Stderr, "zRelay · %q\n", line[:len(line)-1])
 				}
 			}
 		}
@@ -286,18 +307,62 @@ func networkHelper(port, hash string) error {
 	c.SetDeadline(time.Time{})
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
+	language = v.Lang
+	return systemTunnels().run(ctx, c, in, v)
+}
+
+// tunnelHost is everything one tunnel needs from the operating system and
+// the phone. The helper process always uses systemTunnels.
+type tunnelHost struct {
+	links        func() linkTable
+	prove        func(context.Context, phone, *net.IPNet, bool) (proofResult, time.Duration)
+	capabilities func(context.Context, phone) (capacity int, udpSource, approved bool)
+	open         func() (tun.Device, error)
+	session      func(context.Context, relay) *packetSession
+	routes       func(string, phone) (restore func() error, err error)
+	primary      func(context.Context, string, phone) (restore func() error, healthy func() bool, err error)
+	ticks        func() (<-chan time.Time, func())
+}
+
+func systemTunnels() tunnelHost {
+	return tunnelHost{links: networks, prove: timedProof, capabilities: relayCapabilities, open: openDevice,
+		session: newPacketSession, routes: setupRoutes, primary: startPrimary,
+		ticks: func() (<-chan time.Time, func()) {
+			tick := time.NewTicker(3 * time.Second)
+			return tick.C, tick.Stop
+		}}
+}
+
+func openDevice() (tun.Device, error) {
+	name, err := deviceName()
+	if err != nil {
+		return nil, err
+	}
+	if name != "utun" {
+		if _, err := net.InterfaceByName(name); err == nil {
+			return nil, errors.New("zRelay adapter already exists")
+		}
+	}
+	device, err := tun.CreateTUN(name, tunnelMTU)
+	if err != nil {
+		return nil, fmt.Errorf("TUN: %w", err)
+	}
+	return device, nil
+}
+
+func (host tunnelHost) run(ctx context.Context, c net.Conn, in *bufio.Reader, v networkRequest) error {
+	if v.Keep {
+		return host.keep(ctx, c, in, v)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	go func() { in.ReadByte(); cancel() }()
-	p, r, err := v.resolve(networks())
+	p, r, err := v.resolve(host.links())
 	if err == nil {
-		language = v.Lang
-		err = serveNetwork(ctx, p, r, c, v.Primary, v.UI)
+		err = host.serve(ctx, p, r, c, tunnelOptions{primary: v.Primary, ui: v.UI})
 	}
 	if err != nil {
-		if v.UI && runtime.GOOS == "darwin" {
-			fmt.Fprintln(c, menuFailureCode(err, v.Primary))
-		} else {
-			fmt.Fprintln(c, err)
-		}
+		fmt.Fprintln(c, err)
 	}
 	fmt.Fprintln(c, "stopped")
 	return err
@@ -316,51 +381,81 @@ func rollbackResult(err error) error {
 	return rollbackError{err}
 }
 
-func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, primary, ui bool) (result error) {
-	if primary && startPrimary == nil {
+type tunnelOptions struct {
+	primary, ui bool
+	// The rest is for a helper that waits between tunnels.
+	keep   bool        // tolerate missed replies, prefer the default route
+	stall  *stallGuard // shared by all tunnels of this helper
+	before *linkStats  // counters of a tunnel that this one replaces
+}
+
+// missLimit ends a kept tunnel after this many consecutive checks without a
+// signed reply. A check runs every 3 s and waits 1.5 s, so replies that stop
+// for up to 9 s are survived and a silent phone is given up within 14 s,
+// close to the 12 s after which the menu itself stops trusting a phone.
+const missLimit = 4
+
+// errPhoneSilent means no answer. fullUnavailable means a negative one.
+var errPhoneSilent = osError{"Lost contact with the phone. Trying again.", "휴대전화와 연결이 끊겼습니다. 다시 시도하고 있습니다."}
+
+func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control net.Conn, o tunnelOptions) (result error) {
+	if o.primary && host.primary == nil {
 		return os.ErrInvalid
 	}
 	// Re-check the signed identity and authorization after the OS prompt.
-	var phoneUs int64
-	valid := func() bool {
-		links := networks()
-		if ctx.Err() != nil || !links.contains(p) {
-			return false
+	var phoneTime time.Duration
+	check := func() (missed bool, err error) {
+		phoneTime = 0
+		links := host.links()
+		if !links.contains(p) {
+			links = host.links() // One failed system call is not a lost link.
 		}
-		proof, elapsed := timedProof(ctx, p, links[p.link], true)
-		phoneUs = elapsed.Microseconds()
-		if ui && runtime.GOOS == "darwin" {
+		if ctx.Err() != nil {
+			return false, fullUnavailable
+		}
+		if !links.contains(p) {
+			return false, errPhoneSilent
+		}
+		proof, elapsed := host.prove(ctx, p, links[p.link], true)
+		switch {
+		case ctx.Err() != nil:
+			return false, fullUnavailable
+		case o.keep && proof == invalidProof:
+			return true, errPhoneSilent
+		case o.keep && proof != approvalProof, !o.keep && !tunnelApproved(ctx, p, proof):
 			// The Mac menu requires an IP-bound signed grant at every
 			// privilege boundary. A plain status response is insufficient.
-			return proof == approvalProof && ctx.Err() == nil
+			return false, fullUnavailable
 		}
-		return tunnelApproved(ctx, p, proof)
+		phoneTime = elapsed
+		return false, nil
 	}
-	if !valid() {
-		return fullUnavailable
+	valid := func() error {
+		_, err := check()
+		if err != nil && !o.keep {
+			return fullUnavailable
+		}
+		return err
+	}
+	if err := valid(); err != nil {
+		return err
 	}
 	// Select a transport only after the helper verified the signed peer,
 	// the local interface and approval. This request never registers a device.
-	capacity, udpSource, approved := relayCapabilities(ctx, p)
+	capacity, udpSource, approved := host.capabilities(ctx, p)
 	if !approved {
+		if o.keep {
+			return errPhoneSilent
+		}
 		return fullUnavailable
 	}
 	r.muxCapacity, r.udpSource = capacity, udpSource
-	name, err := deviceName()
+	device, err := host.open()
 	if err != nil {
 		return err
 	}
-	if name != "utun" {
-		if _, err := net.InterfaceByName(name); err == nil {
-			return errors.New("zRelay adapter already exists")
-		}
-	}
-	device, err := tun.CreateTUN(name, tunnelMTU)
-	if err != nil {
-		return fmt.Errorf("TUN: %w", err)
-	}
 	defer device.Close()
-	name, err = device.Name()
+	name, err := device.Name()
 	if err != nil {
 		return err
 	}
@@ -368,15 +463,15 @@ func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, prima
 		for range device.Events() {
 		}
 	}()
-	if !valid() {
-		return fullUnavailable
+	if err := valid(); err != nil {
+		return err
 	}
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ended := make(chan error, 1)
-	packets := newPacketSession(session, r)
+	packets := host.session(session, r)
 	go func() { ended <- packets.run(device) }()
-	restore, err := setupRoutes(name, p)
+	restore, err := host.routes(name, p)
 	if err != nil {
 		return err
 	}
@@ -384,40 +479,45 @@ func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, prima
 		cancel()
 		result = errors.Join(result, rollbackResult(restore()))
 	}()
-	var healthy func() bool
-	if primary {
-		if !valid() {
-			return fullUnavailable
-		}
-		closePrimary, check, err := startPrimary(session, name, p)
-		if err != nil {
+	primary := defaultRoute{start: func() (func() error, func() bool, error) { return host.primary(session, name, p) }}
+	defer func() {
+		cancel()
+		result = errors.Join(result, primary.release())
+	}()
+	if o.primary {
+		if err := valid(); err != nil {
 			return err
 		}
-		defer func() {
-			cancel()
-			result = errors.Join(result, rollbackResult(closePrimary()))
-		}()
-		healthy = check
+		if err := primary.install(); err != nil && (!o.keep || cleanupFailed(err) || ctx.Err() != nil) {
+			return err
+		}
 	}
-	if !valid() {
-		return fullUnavailable
+	if err := valid(); err != nil {
+		return err
 	}
 	if _, err := fmt.Fprintln(control, "ready"); err != nil {
 		return err
 	}
 	link := ""
-	if ui {
+	if o.ui {
 		if iface, err := net.InterfaceByIndex(p.link.index); err == nil {
 			link = deviceLabel(iface.Name)
 		}
 	}
-	tick := time.NewTicker(3 * time.Second)
-	defer tick.Stop()
+	stats := func() linkStats {
+		v := packets.snapshot()
+		if o.before != nil {
+			v.Up, v.Down, v.Busy = v.Up+o.before.Up, v.Down+o.before.Down, v.Busy+o.before.Busy
+		}
+		v.PhoneUs, v.Iface, v.Link, v.Primary = phoneTime.Microseconds(), deviceLabel(name), link, primary.active()
+		return v
+	}
+	ticks, stopTicks := host.ticks()
+	defer stopTicks()
+	misses := 0
 	for {
-		if ui && ctx.Err() == nil {
-			stats := packets.snapshot()
-			stats.PhoneUs, stats.Iface, stats.Link, stats.Primary = phoneUs, deviceLabel(name), link, primary
-			if err := stats.writeTo(control); err != nil {
+		if o.ui && ctx.Err() == nil {
+			if err := stats().writeTo(control); err != nil {
 				return err
 			}
 		}
@@ -426,10 +526,94 @@ func serveNetwork(ctx context.Context, p phone, r relay, control net.Conn, prima
 			return nil
 		case err := <-ended:
 			return err
-		case <-tick.C:
-			if !valid() || (healthy != nil && !healthy()) {
-				return fullUnavailable
+		case now := <-ticks:
+			missed, err := check()
+			if !o.keep {
+				if err != nil || o.primary && !primary.healthy() {
+					return fullUnavailable
+				}
+				continue
+			}
+			if err != nil {
+				misses++
+				if !missed || misses == missLimit {
+					return err
+				}
+			} else {
+				misses = 0
+				if o.primary {
+					if err := primary.maintain(now); err != nil {
+						return err
+					}
+				}
+			}
+			samples, fastest := packets.paths.recent(now)
+			if o.stall.check(now, samples, fastest, phoneTime) {
+				*o.before = stats()
+				return errPathStalled
 			}
 		}
 	}
+}
+
+const (
+	primaryWait = 5 * time.Second
+	primaryMost = time.Minute
+)
+
+// defaultRoute owns at most one temporary default route of a tunnel.
+type defaultRoute struct {
+	start   func() (restore func() error, healthy func() bool, err error)
+	restore func() error
+	check   func() bool
+	next    time.Time
+	wait    time.Duration
+}
+
+func (d *defaultRoute) active() bool  { return d.restore != nil }
+func (d *defaultRoute) healthy() bool { return d.check != nil && d.check() }
+
+func (d *defaultRoute) install() error {
+	restore, healthy, err := d.start()
+	if err == nil {
+		d.restore, d.check = restore, healthy
+	}
+	return err
+}
+
+func (d *defaultRoute) release() error {
+	restore := d.restore
+	d.restore, d.check = nil, nil
+	if restore == nil {
+		return nil
+	}
+	return rollbackResult(restore())
+}
+
+// maintain replaces a default route that disappeared. If the phone is not
+// the gateway, the tunnel continues without one and looks again later. Only
+// an unconfirmed removal is an error.
+func (d *defaultRoute) maintain(now time.Time) error {
+	if d.active() {
+		// Ask twice. One failed system command is not a lost route.
+		if d.healthy() || d.healthy() {
+			return nil
+		}
+		if err := d.release(); err != nil {
+			return err
+		}
+		d.next, d.wait = time.Time{}, 0
+	}
+	if now.Before(d.next) {
+		return nil
+	}
+	err := d.install()
+	if cleanupFailed(err) {
+		return err
+	}
+	if err != nil {
+		d.wait = min(max(2*d.wait, primaryWait), primaryMost)
+		d.next = now.Add(d.wait)
+	}
+	return nil
 }

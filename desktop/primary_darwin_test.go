@@ -124,3 +124,52 @@ func TestPrimarySession(t *testing.T) {
 		})
 	}
 }
+
+// The process that owns the temporary value can be killed. Whether the
+// default route is still in place decides if cleanup worked.
+func TestPrimaryReleaseFollowsRouteTable(t *testing.T) {
+	const header = "Destination Gateway Flags Netif Expire\n"
+	const wifi = "default 192.168.49.1 UGScg en0\n"
+	const active = "default 198.18.0.2 UGScg utun9\n"
+	killed := errors.New("signal: killed")
+	for _, stuck := range []bool{false, true} {
+		for _, activated := range []bool{false, true} {
+			published, released := false, false
+			run := func(tool string, args ...string) (string, error) {
+				switch tool {
+				case macNetstat:
+					if published && activated && !released || released && stuck {
+						return header + active, nil
+					}
+					if published && !activated && !released {
+						return header + strings.Replace(active, "utun9", "utun8", 1), nil
+					}
+					return header + wifi, nil
+				case macRoute:
+					if args[3] == macPeer {
+						return "interface: utun9", nil
+					}
+					return "interface: en0", nil
+				}
+				return "inet 198.18.0.1 --> 198.18.0.2 netmask 0xffffffff\n", nil
+			}
+			publish := func(string, string) (func() error, error) {
+				published = true
+				return func() error { released = true; return killed }, nil
+			}
+			release, err := macInstallPrimary(context.Background(), "utun9", "en0", "192.168.49.1", run, publish, 0)
+			if !activated {
+				if err == nil || cleanupFailed(err) != stuck {
+					t.Fatalf("activation, still active %t: %v", stuck, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := release(); (err != nil) != stuck || stuck && !errors.Is(err, macRestoreError) {
+				t.Fatalf("release, still active %t: %v", stuck, err)
+			}
+		}
+	}
+}
