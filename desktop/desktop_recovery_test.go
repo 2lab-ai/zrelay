@@ -31,6 +31,7 @@ type desktopTest struct {
 	offline atomic.Bool
 	refused atomic.Bool  // the phone does not confirm the approval before the prompt
 	last    atomic.Value // state shown before the current one
+	seen    atomic.Bool  // a tunnel was shown
 }
 
 func newDesktopTest(t *testing.T) *desktopTest {
@@ -41,9 +42,13 @@ func newDesktopTest(t *testing.T) *desktopTest {
 	d.last.Store("")
 	ui := d.m.ui
 	d.m.ui = func(state, detail string) {
+		if state == "tunnel" {
+			d.seen.Store(true)
+		}
+		// The last row of an earlier tunnel can still be on its way.
 		if state != "linkstats" {
 			d.last.Store(state)
-		} else if last := d.last.Load(); last == "connecting" || last == "approval" {
+		} else if !d.seen.Load() {
 			t.Error("link statistics before the tunnel was shown")
 		}
 		if strings.Contains(detail, "Mac") || strings.Contains(detail, "mac") {
