@@ -74,6 +74,21 @@ var errTunnelDNS = osError{
 	"임시 DNS를 설정하지 못했습니다. VPN과 DNS 설정을 확인하세요.",
 }
 
+var errTunnelRoutes = osError{
+	"Check the phone’s Wi-Fi link and other VPN routes.",
+	"휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요.",
+}
+
+var errTunnelAdapter = osError{
+	"Could not start the network adapter. Keep the files of the ZIP together and close other VPNs.",
+	"네트워크 어댑터를 시작하지 못했습니다. ZIP의 파일을 한 폴더에 두고 다른 VPN을 종료하세요.",
+}
+
+// localFault is a reason that the user removes on this laptop.
+func localFault(err error) bool {
+	return errors.Is(err, errTunnelRoutes) || errors.Is(err, errTunnelDNS) || errors.Is(err, errTunnelAdapter)
+}
+
 // Only fixed control messages can become menu text. Never display tool output.
 func menuFailureDetail(line string, fallback error) error {
 	switch line {
@@ -88,12 +103,23 @@ func menuFailureDetail(line string, fallback error) error {
 	case "failure dns":
 		return errTunnelDNS
 	case "failure adapter":
-		return osError{"Could not start the network adapter. Keep the files of the ZIP together and close other VPNs.", "네트워크 어댑터를 시작하지 못했습니다. ZIP의 파일을 한 폴더에 두고 다른 VPN을 종료하세요."}
+		return errTunnelAdapter
 	case "failure routes":
-		return osError{"Check the phone’s Wi-Fi link and other VPN routes.", "휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요."}
+		return errTunnelRoutes
 	default:
 		return fallback
 	}
+}
+
+// errCleanup is every way in which a helper left its cleanup unconfirmed.
+var errCleanup = osError{
+	"Could not confirm that network settings were restored. Check this laptop’s routes and DNS.",
+	"네트워크 설정 복구를 확인하지 못했습니다. 노트북의 경로와 DNS를 확인하세요.",
+}
+
+var errNewSession = osError{
+	"The phone started a new sharing session.",
+	"휴대폰에서 공유를 새로 시작했습니다.",
 }
 
 // connectReason names the same reasons for Windows, Linux and the terminal,
@@ -101,7 +127,7 @@ func menuFailureDetail(line string, fallback error) error {
 func connectReason(err error) error {
 	switch {
 	case errors.Is(err, errMenuRollback):
-		return osError{"Could not confirm that network settings were restored. Check this laptop’s routes and DNS.", "네트워크 설정 복구를 확인하지 못했습니다. 노트북의 경로와 DNS를 확인하세요."}
+		return errCleanup
 	case errors.Is(err, errHelperStopped):
 		return osError{"The network helper stopped. Retry and allow it again.", "네트워크 도우미가 종료됐습니다. 다시 시도한 뒤 권한을 허용하세요."}
 	case errors.Is(err, errApprovalEnded):

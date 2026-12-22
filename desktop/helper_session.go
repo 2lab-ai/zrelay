@@ -30,8 +30,9 @@ type resumeRequest struct {
 const (
 	resumeLimit    = 512
 	controlTimeout = 5 * time.Second
-	cleanupTimeout = 20 * time.Second
 )
+
+var cleanupTimeout = 20 * time.Second // Tests wait less.
 
 var errControlData = errors.New("zRelay helper control data")
 

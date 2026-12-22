@@ -419,10 +419,17 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		}
 	}
 	loginHint()
+	// say shows a state that is not a reason of All apps.
+	say := func(state, detail string) {
+		if m.tunnels != nil {
+			m.tunnels.problem = ""
+		}
+		m.ui.emit(state, detail)
+	}
 	if pin == "" {
-		m.ui.emit("pairing", "")
+		say("pairing", "")
 	} else {
-		m.ui.emit("searching", "")
+		say("searching", "")
 	}
 	var active connection
 	stop := func() error {
@@ -431,7 +438,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			if err := active.stop(); err != nil {
 				return err
 			}
-			m.ui.emit("disconnected", "")
+			say("disconnected", "")
 		}
 		return nil
 	}
@@ -446,41 +453,60 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 	}()
 	// The rest is for All apps. While its tunnel is up, the helper judges the
 	// phone and the link, and this loop judges the helper.
-	var paused bool    // Only the user can go on.
-	var problem string // Shown already, and nothing has changed since.
-	show := func(state string, reason error) {
-		if text := reason.Error(); text != problem {
-			problem = text
-			m.ui.emit(state, text)
-			fmt.Println(text)
+	var halted error // The reason why only the user can go on.
+	show := func(state string, reason error) bool {
+		text := reason.Error()
+		if m.tunnels.problem == state+text {
+			return false // On screen already, and nothing has changed since.
+		}
+		m.ui.emit(state, text)
+		m.tunnels.problem = state + text
+		fmt.Println(text)
+		return true
+	}
+	ask := func() {
+		if show("error", halted) {
+			fmt.Println(msg("Press r + Enter to retry.", "다시 시도하려면 r + Enter를 누르세요."))
 		}
 	}
-	forget := func() {
-		m.tunnels.forget()
-		paused, problem = false, ""
+	// halt waits for the user. The helper, if there is one, waits too, unless
+	// it has no privileges to offer or has not confirmed its cleanup.
+	halt := func(reason error) {
+		m.current.Store(nil)
+		active, halted = connection{}, reason
+		ask()
+		if errors.Is(reason, adminNeeded) || errors.Is(reason, errCleanup) {
+			if err := m.tunnels.end(); err != nil {
+				halted = err
+				ask()
+			}
+		}
 	}
-	// lose takes a tunnel down that comes back without the user.
-	lose := func(reason error) error {
+	// Ask twice. One failed system call is not a lost link.
+	linked := func(p phone) bool { return m.links().contains(p) || m.links().contains(p) }
+	// lose takes a tunnel down that comes back without the user. Whatever
+	// failed while the link went away failed because of that.
+	lose := func(reason error) {
+		state := "disconnected"
+		if (localFault(reason) || errors.Is(reason, errApprovalEnded)) && !linked(active.phone) {
+			reason = errPhoneSilent
+		} else if localFault(reason) {
+			state = "error"
+		}
 		m.tunnels.backoff(active.phone)
-		problem = ""
-		show("disconnected", connectReason(reason))
+		show(state, connectReason(reason))
 		m.current.Store(nil)
 		if err := active.stop(); err != nil {
-			return err
+			halt(err)
+			return
 		}
 		m.rediscover()
-		return nil
 	}
-	// halt waits for the user. The helper, if there is one, waits too.
-	halt := func(reason error) {
-		paused, problem = true, ""
-		show("error", reason)
-		fmt.Println(msg("Press r + Enter to retry.", "다시 시도하려면 r + Enter를 누르세요."))
-	}
-	// drop ends a connection whose phone or link is gone.
-	drop := func() error {
+	// drop ends a connection whose phone, link or session is gone.
+	drop := func(reason error) error {
 		if m.tunnels.opening() {
-			return lose(errPhoneSilent)
+			lose(reason)
+			return nil
 		}
 		return stop()
 	}
@@ -495,31 +521,22 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		case <-ctx.Done():
 			return nil
 		case <-m.tunnels.ended():
-			if m.tunnels.opening() {
-				m.current.Store(nil)
-				active = connection{}
-			}
-			if reason := m.tunnels.gone(); !paused && active.close == nil {
+			opening, reason := m.tunnels.opening(), m.tunnels.gone()
+			if opening || active.close == nil && halted == nil {
 				halt(reason)
+			} else if halted == nil {
+				halted = reason // Shown when All apps is due after this browser session.
 			}
 		case err := <-m.tunnels.status():
 			ready, reason := m.tunnels.answer(err)
 			switch {
 			case ready:
-				m.ui.emit("tunnel", active.host)
+				say("tunnel", active.host)
 				m.tunnels.show()
-			case errors.Is(reason, adminNeeded):
-				// This helper has no privileges to offer.
-				m.current.Store(nil)
-				active = connection{}
-				if err := m.tunnels.end(); err != nil {
-					return err
-				}
+			case errors.Is(reason, adminNeeded), errors.Is(reason, errCleanup):
 				halt(reason)
 			case reason != nil:
-				if err := lose(reason); err != nil {
-					return err
-				}
+				lose(reason)
 			}
 		case line, ok := <-input:
 			if !ok {
@@ -548,13 +565,19 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					fmt.Println(msg("Could not complete the login command.", "로그인 설정을 처리하지 못했습니다."), err)
 				}
 			case "pair":
-				if err := stop(); err != nil {
+				err := stop()
+				if err == nil {
+					err = m.tunnels.end()
+				}
+				if errors.Is(err, errCleanup) {
+					halt(err)
+					continue
+				}
+				if err != nil {
 					return err
 				}
-				if err := m.tunnels.end(); err != nil {
-					return err
-				}
-				forget()
+				m.tunnels.forget()
+				halted = nil
 				if err := forgetPairing(path); err != nil {
 					return err
 				}
@@ -562,22 +585,26 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				failed, pending = phone{}, phone{}
 				lastTry = time.Time{}
 				m.rediscover()
-				m.ui.emit("pairing", "")
+				say("pairing", "")
 				fmt.Println(msg("Previous phone registration cleared. Enter the new phone's pairing code.", "이전 휴대폰 등록을 해제했습니다. 새 휴대폰의 연결 코드를 입력하세요."))
 			case "q":
 				return nil
 			case "r":
-				if err := stop(); err != nil {
+				if err := stop(); errors.Is(err, errCleanup) {
+					halt(err)
+					continue
+				} else if err != nil {
 					return err
 				}
 				lastTry = time.Time{}
 				failed, pending = phone{}, phone{}
-				forget()
+				m.tunnels.forget()
+				halted = nil
 				m.rediscover()
 				if pin == "" {
-					m.ui.emit("pairing", "")
+					say("pairing", "")
 				} else {
-					m.ui.emit("searching", "")
+					say("searching", "")
 				}
 				fmt.Println(msg("Reconnecting…", "다시 연결합니다."))
 			default:
@@ -588,11 +615,11 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				entered = parseCode(line)
 				warned = false
 				if entered == "" {
-					m.ui.emit("invalid", "")
+					say("invalid", "")
 					fmt.Println(msg("Check the code. It has 12 characters from 0–9 and A–F.", "숫자와 A~F로 구성된 12자리 코드를 확인하세요."))
 				} else {
 					m.rediscover()
-					m.ui.emit("searching", "")
+					say("searching", "")
 					fmt.Println(msg("Waiting for a reply from your phone…", "휴대폰 응답을 확인 중입니다."))
 				}
 			}
@@ -615,21 +642,20 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				fmt.Println(msg("Check Wi-Fi and automatic connection on the phone. You can also restart with -host and the phone's IP.", "연결이 안 되면 휴대폰의 자동 연결 설정과 노트북 Wi-Fi를 확인하세요. -host 옵션에 휴대폰 IP를 지정해 다시 실행할 수도 있습니다."))
 				hint = true
 			}
-			if m.tunnels.up() {
-				if m.tunnels.silent() {
-					if err := lose(errHelperSilent); err != nil {
-						return err
-					}
-				}
+			if m.tunnels.silent() {
+				lose(errHelperSilent)
 				continue
 			}
-			if active.close != nil && (active.expired(now, system) || !m.links().contains(active.phone)) {
-				tunnel := m.tunnels.opening()
-				if err := drop(); err != nil {
-					return err
-				}
-				if tunnel {
+			if m.tunnels.up() {
+				continue
+			}
+			if active.close != nil && (active.expired(now, system) || !linked(active.phone)) {
+				if m.tunnels.opening() {
+					lose(errPhoneSilent)
 					continue
+				}
+				if err := stop(); err != nil {
+					return err
 				}
 				m.rediscover()
 				fmt.Println(msg("Disconnected. Proxy stopped. Reconnecting when the phone returns.", "연결이 끊겨 프록시 사용을 종료했습니다. 다시 연결되면 자동으로 시작합니다."))
@@ -641,7 +667,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			// A reply can win select against the first tick after resume.
 			// Expire before refresh so an old session cannot be extended.
 			if !m.tunnels.up() && active.expired(time.Now(), system) {
-				if err := drop(); err != nil {
+				if err := drop(errPhoneSilent); err != nil {
 					return err
 				}
 			}
@@ -661,7 +687,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 				if q.pin[:12] != entered {
 					if !warned {
-						m.ui.emit("invalid", "")
+						say("invalid", "")
 						fmt.Println(msg("No matching phone found. Check the code and re-enter it.", "입력한 코드와 일치하는 휴대폰을 찾지 못했습니다. 확인 후 다시 입력하세요."))
 						warned = true
 					}
@@ -686,17 +712,21 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				m.update(&active)
 				continue
 			}
-			if m.tunnels.up() {
-				continue
+			if m.tunnels.up() || m.tunnels.opening() && active.sameSession(q.phone) {
+				continue // A tunnel stays on its link.
 			}
 			if active.close != nil {
-				if err := stop(); err != nil {
+				if err := drop(errNewSession); err != nil {
 					return err
 				}
 				lastTry = time.Time{}
 			}
 			all := m.tunnels != nil && useAllApps(q.phone, system, m.login != nil)
-			if all && (paused || !m.tunnels.due(q.phone)) {
+			if all && halted != nil {
+				ask()
+				continue
+			}
+			if all && !m.tunnels.due(q.phone) {
 				continue
 			}
 			// A temporary desktop startup failure must not strand a login
@@ -713,7 +743,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			}
 			lastTry = time.Now()
 			if !useAllApps(q.phone, system, m.login != nil) {
-				m.ui.emit("connecting", q.host)
+				say("connecting", q.host)
 			}
 			cleanup, err := connect(ctx, q.phone, system)
 			if err != nil {
@@ -723,7 +753,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				// Retry only on fresh discovery, leaving the input loop free to cancel.
 				if wait, ok := err.(approvalPending); ok {
 					if pending != q.phone {
-						m.ui.emit("approval", wait.detail)
+						say("approval", wait.detail)
 						if m.ui == nil {
 							fmt.Println(msg("Check the Connect code and this computer’s IP on the phone, then tap Allow once.",
 								"휴대폰에서 Connect 기기 코드와 이 컴퓨터의 IP를 대조한 뒤 한 번 승인을 누르세요."), wait.detail)
@@ -732,7 +762,6 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					pending = q.phone
 					if all {
 						m.tunnels.wait(q.phone, retryFirst)
-						problem = ""
 					}
 					continue
 				}
@@ -741,10 +770,9 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					m.tunnels.backoff(q.phone)
 					switch err.(type) {
 					case registrationError:
-						if err.Error() != problem {
+						if show("disconnected", err) {
 							fmt.Println(msg("Manual setup page", "수동 연결 주소"), q.origin())
 						}
-						show("disconnected", err)
 					case phoneAction:
 						show("error", err)
 					default:
@@ -755,31 +783,31 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if _, ok := err.(registrationError); !ok {
 					// Do not repeat system prompts or relaunch a failing browser.
 					failed = q.phone
-					m.ui.emit("error", err.Error())
+					say("error", err.Error())
 					if m.login != nil {
 						fmt.Println(msg("Browser unavailable. Retrying in a minute.", "브라우저를 열지 못했습니다. 1분 뒤 다시 시도합니다."), err)
 					} else {
 						fmt.Println(msg("Connection failed. Press r + Enter to retry.", "연결 실패. 다시 시도하려면 r + Enter를 누르세요."), err)
 					}
 				} else {
-					m.ui.emit("disconnected", "")
+					say("disconnected", "")
 					fmt.Println(msg("Connection failed. Retrying…", "연결 실패. 다시 시도합니다."), err)
 				}
 				fmt.Println(msg("Manual setup page", "수동 연결 주소"), q.origin())
 				continue
 			}
 			hint = true
-			failed, pending, problem = phone{}, phone{}, ""
+			failed, pending = phone{}, phone{}
 			active = connection{q.phone, q.at, cleanup}
-			if active.expired(time.Now(), system) || !m.links().contains(q.phone) {
-				if err := stop(); err != nil {
+			if active.expired(time.Now(), system) || !linked(q.phone) {
+				if err := drop(errPhoneSilent); err != nil {
 					return err
 				}
 				continue
 			}
 			m.update(&active)
 			if !useAllApps(q.phone, system, m.login != nil) {
-				m.ui.emit("browser", q.host)
+				say("browser", q.host)
 				fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대폰에서 이 노트북의 IP를 확인하고 승인하세요."))
 			}
 			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())

@@ -26,13 +26,18 @@ type interactiveTunnel struct {
 	slot    helperSlot
 	attempt *helperAttempt                // of the current connection, nil for a one-time helper
 	shown   atomic.Pointer[helperAttempt] // the attempt whose tunnel is up
+	allowed atomic.Bool                   // the administrator has agreed to the helper
+
+	// The reason that is on screen, empty while another state is.
+	problem string
 
 	// The last failed attempt and the wait before the next one.
 	tried  phone
 	lostAt time.Time
 	delay  time.Duration
 	upAt   time.Time
-	// Link statistics of the tunnel that is up, and the ticks since they came.
+	// Link statistics of the tunnel that is up, and the ticks since they came
+	// or since the helper got a request.
 	stats   bool
 	reports uint64
 	quiet   time.Duration
@@ -103,9 +108,19 @@ func (g *interactiveTunnel) connect(ctx context.Context, p phone, events helperE
 			return nil, err
 		}
 	}
-	events.ui.emit("connecting", p.host)
+	connecting := func() {
+		g.problem = ""
+		events.ui.emit("connecting", p.host)
+	}
 	if !keep {
+		connecting()
 		return g.launch(ctx, p, events)
+	}
+	// An automatic attempt leaves the reason on screen, unless the
+	// administrator is asked. A launch can still fail before that.
+	asks := g.slot.helper == nil || !g.allowed.Load()
+	if g.problem == "" {
+		connecting()
 	}
 	a := &helperAttempt{ctx, p, make(chan error, 8)}
 	if h := g.slot.helper; h != nil {
@@ -119,12 +134,19 @@ func (g *interactiveTunnel) connect(ctx context.Context, p phone, events helperE
 				}
 			}
 		}
-		g.slot.helper, err = openHelper(ctx, g.launch, a, false, show)
+		g.allowed.Store(false)
+		g.slot.helper, err = openHelper(ctx, func(ctx context.Context, p phone, events helperEvents) (func() error, error) {
+			events.authorized = func() bool { g.allowed.Store(true); return true }
+			return g.launch(ctx, p, events)
+		}, a, false, show)
 	}
 	if err != nil {
-		return nil, err
+		return nil, connectReason(err)
 	}
-	g.attempt, g.stats = a, events.ui != nil
+	if asks && g.problem != "" {
+		connecting()
+	}
+	g.attempt, g.stats, g.quiet = a, events.ui != nil, 0
 	return g.rest, nil
 }
 
@@ -133,14 +155,13 @@ func (g *interactiveTunnel) rest() error {
 	g.shown.Store(nil)
 	g.attempt = nil
 	if h := g.slot.helper; h != nil {
-		if err := h.rest(); err != nil {
-			return connectReason(err)
-		}
+		return connectReason(h.rest())
 	}
 	return nil
 }
 
 // end closes the helper and confirms that nothing of its tunnel is left.
+// Its only error is errCleanup.
 func (g *interactiveTunnel) end() error {
 	if g == nil || g.slot.helper == nil {
 		return nil
@@ -148,17 +169,17 @@ func (g *interactiveTunnel) end() error {
 	h := g.slot.helper
 	g.shown.Store(nil)
 	g.attempt = nil
-	err := g.slot.close()
-	if err == nil {
-		select {
-		case <-h.ended:
-			if errors.Is(h.reason, errMenuRollback) {
-				err = h.reason
-			}
-		default:
-		}
+	if g.slot.close() != nil {
+		return errCleanup
 	}
-	return connectReason(err)
+	select {
+	case <-h.ended:
+		if errors.Is(h.reason, errMenuRollback) {
+			return errCleanup
+		}
+	default:
+	}
+	return nil
 }
 
 // gone takes the reason why the helper ended by itself.
@@ -198,24 +219,27 @@ func (g *interactiveTunnel) up() bool { return g != nil && g.shown.Load() != nil
 func (g *interactiveTunnel) answer(err error) (ready bool, reason error) {
 	h, a := g.slot.helper, g.attempt
 	if !h.asked.sameSession(a.phone) || h.asked.link != a.phone.link {
-		return false, h.request(a)
+		return false, connectReason(h.request(a))
 	}
 	return err == nil, err
 }
 
 func (g *interactiveTunnel) show() {
-	g.upAt, g.quiet, g.reports = g.now(), 0, g.slot.helper.link.Load().reports.Load()
+	g.upAt, g.quiet = g.now(), 0
 	g.shown.Store(g.attempt)
 }
 
-// silent counts the ticks of a second without link statistics. The clock of
+// silent counts the ticks of a second in which an authorized helper answers
+// no request, or sends no link statistics while its tunnel is up. The clock of
 // some systems goes on during sleep, and ticks do not.
 func (g *interactiveTunnel) silent() bool {
-	if !g.stats {
+	if !g.opening() || !g.allowed.Load() || g.up() && !g.stats {
 		return false
 	}
-	if n := g.slot.helper.link.Load().reports.Load(); n != g.reports {
-		g.reports, g.quiet = n, 0
+	if link := g.slot.helper.link.Load(); link != nil {
+		if n := link.reports.Load(); n != g.reports {
+			g.reports, g.quiet = n, 0
+		}
 	}
 	g.quiet += time.Second
 	return g.quiet > helperSilence

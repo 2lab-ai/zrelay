@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,7 @@ type desktopTest struct {
 	answers atomic.Pointer[func(phone) (bool, error)]
 	check   atomic.Int64 // proofResult of the check before a launch
 	offline atomic.Bool
+	refused atomic.Bool  // the phone does not confirm the approval before the prompt
 	last    atomic.Value // state shown before the current one
 }
 
@@ -42,8 +44,16 @@ func newDesktopTest(t *testing.T) *desktopTest {
 		} else if last := d.last.Load(); last == "connecting" || last == "approval" {
 			t.Error("link statistics before the tunnel was shown")
 		}
+		if strings.Contains(detail, "Mac") || strings.Contains(detail, "mac") {
+			t.Errorf("%s names a Mac: %s", state, detail)
+		}
 		ui(state, detail)
 	}
+	t.Cleanup(func() {
+		if d.last.Load() == "connecting" {
+			t.Error("the window was left at connecting")
+		}
+	})
 	return d
 }
 
@@ -53,6 +63,9 @@ func (d *desktopTest) phoneSays(allowed bool, err error) {
 }
 
 func (d *desktopTest) elevate(ctx context.Context, p phone, events helperEvents) (func() error, error) {
+	if d.refused.Load() {
+		return nil, registrationError{fullUnavailable}
+	}
 	d.launches.Add(1)
 	if keep := events.keep; keep != nil {
 		events.keep = func(link *helperLink) { d.link.Store(link); keep(link) }
@@ -93,6 +106,9 @@ func (d *desktopTest) begin() {
 	}
 	d.m.tunnels = tunnels
 	connect := func(ctx context.Context, p phone, _ bool) (func() error, error) {
+		if !p.full {
+			return func() error { return nil }, nil
+		}
 		return tunnels.connect(ctx, p, d.m.ui.helperEvent(p))
 	}
 	go func() { d.done <- d.m.watch(ctx, false, d.path, d.saved, d.in, d.replies, d.ticks, connect) }()
@@ -105,11 +121,22 @@ func (d *desktopTest) begin() {
 func (d *desktopTest) up() {
 	d.t.Helper()
 	d.begin()
-	d.back()
+	d.start()
 }
 
-// back resumes after the longest wait.
+// start connects while no reason is on screen, or with a new prompt.
+func (d *desktopTest) start() {
+	d.t.Helper()
+	d.returns("connecting", "tunnel")
+}
+
+// back resumes with the same helper. The reason stays until the tunnel is up.
 func (d *desktopTest) back() {
+	d.t.Helper()
+	d.returns("tunnel")
+}
+
+func (d *desktopTest) returns(states ...string) {
 	d.t.Helper()
 	link, rows := d.link.Load(), uint64(0)
 	if link != nil {
@@ -117,8 +144,9 @@ func (d *desktopTest) back() {
 	}
 	d.advance(retryMost)
 	d.send(d.p)
-	d.want("connecting", d.p.host)
-	d.want("tunnel", d.p.host)
+	for _, state := range states {
+		d.want(state, d.p.host)
+	}
 	// Take the first row of this tunnel, so that checked counts its own.
 	if now := d.link.Load(); now != link {
 		d.rows(1)
@@ -256,16 +284,14 @@ func TestDesktopStopsWithoutPrivileges(t *testing.T) {
 	d.sys.routeError.Store(nil)
 	d.send("r")
 	d.want("searching")
-	d.back()
+	d.start()
 	d.prompts(2)
 	d.finish()
 }
 
 func TestDesktopNamesTheReason(t *testing.T) {
-	conflict := error(net.ErrClosed)
 	for name, tc := range map[string]struct {
 		change func(*desktopTest)
-		undo   func(*desktopTest)
 		want   string
 	}{
 		"silent phone": {func(d *desktopTest) {
@@ -273,28 +299,16 @@ func TestDesktopNamesTheReason(t *testing.T) {
 			for range missLimit - 1 {
 				d.helperTick()
 			}
-		}, nil, "Lost contact with the phone"},
-		"approval ended": {func(d *desktopTest) { d.sys.answer.Store(int64(refusedProof)) }, nil, "Allow this laptop"},
-		"route conflict": {func(d *desktopTest) {
-			d.lose()
-			d.sys.routeError.Store(&conflict)
-			d.advance(retryMost)
-			d.send(d.p)
-			d.want("connecting")
-		}, func(d *desktopTest) { d.sys.routeError.Store(nil) }, "VPN"},
+		}, "Lost contact with the phone"},
+		"approval ended": {func(d *desktopTest) { d.sys.answer.Store(int64(refusedProof)) }, "Allow this laptop"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDesktopTest(t)
 			d.up()
 			tc.change(d)
-			if tc.undo == nil {
-				d.helperTick()
-			}
+			d.helperTick()
 			d.want("disconnected", tc.want)
 			d.sys.answer.Store(int64(approvalProof))
-			if tc.undo != nil {
-				tc.undo(d)
-			}
 			d.back()
 			d.prompts(1)
 			d.finish()
@@ -324,13 +338,12 @@ func TestDesktopBacksOff(t *testing.T) {
 		}
 	}
 	d.offline.Store(false)
-	d.back()
+	d.start()
 	// A tunnel that lasted starts over with the shortest wait.
 	d.advance(retryMost)
 	d.lose()
 	d.advance(retryFirst)
 	d.send(d.p)
-	d.want("connecting")
 	d.want("tunnel")
 	d.prompts(1)
 	d.finish()
@@ -352,7 +365,7 @@ func TestDesktopStopsWhenThePhoneBlocksIt(t *testing.T) {
 	d.sys.answer.Store(int64(approvalProof))
 	d.send("r")
 	d.want("searching")
-	d.back()
+	d.start()
 	d.prompts(1)
 	d.finish()
 }
@@ -374,7 +387,7 @@ func TestDesktopStopsWhenTheHelperEnds(t *testing.T) {
 			d.prompts(1)
 			d.send("r")
 			d.want("searching")
-			d.back()
+			d.start()
 			d.prompts(2)
 			d.finish()
 		})
@@ -407,7 +420,7 @@ func TestDesktopStopsWhenTheHelperCrashes(t *testing.T) {
 	d.helper = nil
 	d.send("r")
 	d.want("searching")
-	d.back()
+	d.start()
 	d.prompts(2)
 	d.finish()
 }
@@ -427,7 +440,7 @@ func TestDesktopStopsWhenCleanupFails(t *testing.T) {
 		d.prompts(1)
 		d.send("r")
 		d.want("searching")
-		d.back()
+		d.start()
 		d.prompts(2)
 		d.finish()
 	})
@@ -521,7 +534,7 @@ func TestDesktopAsksAgainForAnotherPhone(t *testing.T) {
 			d.send(other.pin[:12])
 			d.want("searching")
 			d.p = other
-			d.back()
+			d.start()
 			d.prompts(2)
 			d.pin(other.pin)
 			d.finish()
@@ -582,11 +595,378 @@ func TestDesktopHelperForOneTunnel(t *testing.T) {
 			d.send("r")
 			d.want("disconnected")
 			d.want("searching")
-			d.back()
+			d.start()
 			d.prompts(2)
 			d.finish()
 		})
 	}
+}
+
+// scripted replaces the production helper. answer gets each control line, the
+// launch request as "launch" and the end of the connection as "".
+func scripted(answer func(line string) []string) func(port, hash string) error {
+	return func(port, hash string) error {
+		c, err := net.DialTimeout("tcp4", "127.0.0.1:"+port, 2*time.Second)
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		fmt.Fprintln(c, hash)
+		in, launched := bufio.NewScanner(c), false
+		for more := true; more; launched = true {
+			line := ""
+			if more = in.Scan(); more && launched {
+				line = in.Text()
+			} else if more {
+				line = "launch"
+			}
+			for _, text := range answer(line) {
+				fmt.Fprintln(c, text)
+			}
+		}
+		return nil
+	}
+}
+
+// Routes, DNS and the adapter are repaired on this laptop. The phone and the
+// link are not at fault, and nobody has to click.
+func TestDesktopNamesLocalFaults(t *testing.T) {
+	for code, want := range map[string]string{"routes": "VPN", "dns": "DNS", "adapter": "network adapter"} {
+		t.Run(code, func(t *testing.T) {
+			d := newDesktopTest(t)
+			var fixed atomic.Bool
+			var requests atomic.Int32
+			d.helper = scripted(func(line string) []string {
+				switch {
+				case line == "":
+					return []string{"stopped"}
+				case line == "pause":
+					return []string{"lost"}
+				}
+				requests.Add(1)
+				if fixed.Load() {
+					return []string{"ready", linkStatsPrefix + sampleStats}
+				}
+				return []string{"failure " + code, "lost"}
+			})
+			d.begin()
+			d.send(d.p)
+			d.want("connecting")
+			d.want("error", want)
+			for n := range int32(3) {
+				d.settled()
+				d.advance(retryMost)
+				d.send(d.p)
+				d.quiet() // The same reason is shown once.
+				if requests.Load() != n+2 {
+					t.Fatal("not tried again by itself")
+				}
+			}
+			fixed.Store(true)
+			d.settled()
+			d.back()
+			d.prompts(1)
+			d.finish()
+		})
+	}
+	t.Run("production helper", func(t *testing.T) {
+		d := newDesktopTest(t)
+		conflict := error(os.ErrExist)
+		d.up()
+		d.lose()
+		d.sys.routeError.Store(&conflict)
+		d.advance(retryMost)
+		d.send(d.p)
+		d.want("error", "VPN")
+		d.settled()
+		// The phone goes away before the user has closed the VPN.
+		d.offline.Store(true)
+		d.advance(retryMost)
+		d.send(d.p)
+		d.want("disconnected", "phone")
+		d.offline.Store(false)
+		d.advance(retryMost)
+		d.send(d.p)
+		d.want("error", "VPN")
+		d.settled()
+		d.sys.routeError.Store(nil)
+		d.back()
+		d.prompts(1)
+		d.finish()
+	})
+}
+
+// authorized waits until the administrator's answer has reached Connect.
+func (d *desktopTest) authorized() {
+	d.t.Helper()
+	for end := time.Now().Add(5 * time.Second); d.link.Load() == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			d.t.Fatal("not authorized")
+		}
+	}
+}
+
+// Everything fails while Wi-Fi goes away. The reason is the link.
+func TestDesktopNamesTheLostLink(t *testing.T) {
+	for _, during := range []string{"routes", "request"} {
+		t.Run(during, func(t *testing.T) {
+			d := newDesktopTest(t)
+			links := d.sys.links.Load()
+			var away atomic.Bool
+			d.helper = func(port, hash string) error {
+				host := d.sys.host()
+				routes, known := host.routes, host.links
+				host.routes = func(name string, p phone) (func() error, error) {
+					if away.Load() && during == "routes" {
+						d.sys.links.Store(&linkTable{})
+						return nil, os.ErrExist
+					}
+					return routes(name, p)
+				}
+				host.links = func() linkTable {
+					if away.Load() && during == "request" {
+						d.sys.links.Store(&linkTable{})
+					}
+					return known()
+				}
+				return d.sys.runHelper(host, port, hash)
+			}
+			d.up()
+			d.sys.answer.Store(int64(refusedProof))
+			d.helperTick()
+			d.want("disconnected", "approval ended")
+			d.sys.answer.Store(int64(approvalProof))
+			away.Store(true)
+			d.advance(retryMost)
+			d.send(d.p)
+			d.want("disconnected", "Lost contact with the phone")
+			away.Store(false)
+			d.sys.links.Store(links)
+			d.settled()
+			d.back()
+			d.prompts(1)
+			d.finish()
+		})
+	}
+}
+
+func TestDesktopConnectingIsFollowed(t *testing.T) {
+	t.Run("approval not confirmed", func(t *testing.T) {
+		d := newDesktopTest(t)
+		d.refused.Store(true)
+		d.begin()
+		d.send(d.p)
+		d.want("connecting")
+		d.want("disconnected", "approved phone")
+		for n := range int32(3) {
+			d.advance(retryMost)
+			d.send(d.p)
+			d.quiet() // No prompt opens, and the reason is on screen.
+			if d.registered.Load() != n+2 {
+				t.Fatal("not tried again by itself")
+			}
+		}
+		d.prompts(0)
+		d.refused.Store(false)
+		d.start()
+		d.prompts(1)
+		d.finish()
+	})
+	t.Run("link gone during the request", func(t *testing.T) {
+		d := newDesktopTest(t)
+		links := d.sys.links.Load()
+		away := func(phone) (bool, error) { d.sys.links.Store(&linkTable{}); return true, nil }
+		d.answers.Store(&away)
+		answer := make(chan error, 1)
+		d.prompt = func() error { return <-answer }
+		d.begin()
+		d.send(d.p)
+		d.want("connecting")
+		d.want("disconnected", "Lost contact with the phone")
+		d.phoneSays(true, nil)
+		d.sys.links.Store(links)
+		answer <- nil
+		d.start()
+		d.prompts(1)
+		d.finish()
+	})
+	for _, first := range []bool{true, false} {
+		t.Run(fmt.Sprintf("no answer to a request, first %t", first), func(t *testing.T) {
+			d := newDesktopTest(t)
+			var deaf atomic.Bool
+			answer := make(chan error, 1)
+			d.prompt = func() error { return <-answer }
+			d.helper = scripted(func(line string) []string {
+				switch {
+				case line == "":
+					return []string{"stopped"}
+				case line == "pause":
+					return []string{"lost"}
+				case deaf.Load():
+					return nil
+				}
+				return []string{"ready", linkStatsPrefix + sampleStats}
+			})
+			seconds := func(n int) {
+				t.Helper()
+				for range n {
+					d.send(time.Now())
+				}
+			}
+			deaf.Store(first)
+			d.begin()
+			d.send(d.p)
+			d.want("connecting")
+			seconds(2 * int(helperSilence/time.Second))
+			d.quiet() // The administrator has time to answer.
+			answer <- nil
+			if first {
+				d.authorized()
+			} else {
+				d.want("tunnel")
+				d.send("r")
+				d.want("disconnected")
+				d.want("searching")
+				deaf.Store(true)
+				d.send(d.p)
+				d.want("connecting")
+			}
+			seconds(int(helperSilence / time.Second))
+			d.quiet()
+			seconds(1)
+			d.want("disconnected", "helper is not responding")
+			d.settled()
+			deaf.Store(false)
+			d.back()
+			d.prompts(1)
+			d.finish()
+		})
+	}
+}
+
+// Nobody knows what a helper left behind that does not answer in time.
+func TestDesktopStopsWhenCleanupIsNotConfirmed(t *testing.T) {
+	previous := cleanupTimeout
+	defer func() { cleanupTimeout = previous }()
+	const unconfirmed = "Could not confirm that network settings were restored"
+	deaf := func(line string) []string {
+		if line == "" || line == "pause" {
+			return nil
+		}
+		return []string{"ready", linkStatsPrefix + sampleStats}
+	}
+	for _, how := range []string{"silent helper", "r", "pair", "another session", "resumed attempt", "prompt of another session", "q", "signal"} {
+		t.Run(how, func(t *testing.T) {
+			cleanupTimeout = 50 * time.Millisecond
+			d := newDesktopTest(t)
+			answer := make(chan error, 2)
+			answer <- nil
+			d.prompt = func() error { return <-answer }
+			d.helper = scripted(deaf)
+			// waits loses the link while the prompt is open.
+			waits := func() {
+				t.Helper()
+				<-answer
+				d.begin()
+				d.send(d.p)
+				d.want("connecting")
+				d.send(time.Now().Add(systemTimeout + time.Second))
+				d.want("disconnected", "phone")
+			}
+			switch how {
+			case "silent helper":
+				d.up()
+				for range int(helperSilence/time.Second) + 1 {
+					d.send(time.Now())
+				}
+				d.want("disconnected", "not responding")
+			case "r", "pair", "q":
+				d.up()
+				d.send(how)
+			case "another session":
+				d.helper = scripted(func(string) []string { return nil })
+				d.begin()
+				d.send(d.p)
+				d.want("connecting")
+				d.authorized()
+				d.p = restarted(d.p)
+				d.send(d.p)
+				d.want("disconnected", "new sharing session")
+			case "resumed attempt":
+				waits()
+				answer <- nil
+				d.authorized()
+				d.advance(retryMost)
+				d.send(d.p)
+			case "prompt of another session":
+				waits()
+				d.p = restarted(d.p)
+				d.advance(retryMost)
+				d.send(d.p)
+				d.want("connecting")
+				answer <- nil
+			case "signal":
+				d.up()
+				d.cancel()
+			}
+			if how == "q" || how == "signal" {
+				d.exits(unconfirmed)
+				return
+			}
+			for end := time.Now().Add(5 * time.Second); len(d.events) == 0 && time.Now().Before(end); time.Sleep(time.Millisecond) {
+				if len(d.done) != 0 {
+					t.Fatal("Connect quit with ", <-d.done)
+				}
+			}
+			d.want("error", unconfirmed)
+			cleanupTimeout = previous // The next helper is the production one.
+			d.helpers(0)
+			d.ignores(d.p)
+			d.ignores(restarted(d.p))
+			d.prompts(1)
+			d.pin(d.p.pin)
+			d.helper = nil
+			d.sys.session.Store(d.p.session)
+			answer <- nil
+			d.send("r")
+			d.want("searching")
+			d.start()
+			d.prompts(2)
+			d.finish()
+		})
+	}
+}
+
+// Nothing of All apps is on screen when the helper ends, and nobody has asked
+// for another prompt when All apps is due.
+func TestDesktopHelperEndsDuringABrowserSession(t *testing.T) {
+	d := newDesktopTest(t)
+	d.up()
+	d.send("r")
+	d.want("disconnected")
+	d.want("searching")
+	browser := restarted(d.p)
+	browser.full = false
+	d.send(browser)
+	d.want("connecting")
+	d.want("browser")
+	d.helpers(1)
+	(*d.sys.kill.Load())()
+	d.helpers(0)
+	d.quiet()
+	d.p = restarted(browser)
+	d.p.full, d.p.session = true, strings.Repeat("c", 32)
+	d.sys.session.Store(d.p.session)
+	d.send(d.p)
+	d.want("disconnected")
+	d.want("error", "helper stopped")
+	d.ignores(d.p)
+	d.prompts(1)
+	d.send("r")
+	d.want("searching")
+	d.start()
+	d.prompts(2)
+	d.finish()
 }
 
 // The approval check can lose its answer while discovery still works.
@@ -667,7 +1047,7 @@ func TestDesktopRecoversAfterSharingRestarts(t *testing.T) {
 		t.Fatal("resumed before the phone allowed the new session")
 	}
 	d.phoneSays(true, nil)
-	d.back()
+	d.start()
 	d.prompts(1)
 	d.finish()
 }
@@ -696,7 +1076,7 @@ func TestDesktopNoticesASilentHelper(t *testing.T) {
 }
 
 func TestDesktopPrompt(t *testing.T) {
-	for _, mode := range []string{"refused", "refused while waiting", "answered between attempts", "answered later", "retry", "quit"} {
+	for _, mode := range []string{"refused", "refused while waiting", "answered between attempts", "answered later", "another session", "retry", "quit"} {
 		t.Run(mode, func(t *testing.T) {
 			d := newDesktopTest(t)
 			answer := make(chan error, 1)
@@ -721,6 +1101,14 @@ func TestDesktopPrompt(t *testing.T) {
 			case "quit":
 				d.send("q")
 				d.want("disconnected")
+			case "another session":
+				d.p = restarted(d.p)
+				d.sys.session.Store(d.p.session)
+				d.send(d.p)
+				d.want("disconnected", "new sharing session")
+				d.want("connecting") // The prompt is still open.
+				answer <- nil
+				d.want("tunnel", d.p.host)
 			default:
 				// The link is lost while the prompt is open.
 				d.send(time.Now().Add(systemTimeout + time.Second))
@@ -759,7 +1147,7 @@ func TestDesktopPrompt(t *testing.T) {
 				answer <- nil
 				d.send("r")
 				d.want("searching")
-				d.back()
+				d.start()
 				d.prompts(2)
 			}
 			if mode == "quit" {
@@ -772,35 +1160,36 @@ func TestDesktopPrompt(t *testing.T) {
 	}
 }
 
+func (d *desktopTest) routes(n int32) {
+	d.t.Helper()
+	for end := time.Now().Add(5 * time.Second); d.sys.routes.Load() != n; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			d.t.Fatalf("%d route sets, wanted %d", d.sys.routes.Load(), n)
+		}
+	}
+}
+
 // The terminal has no status lines and asks for no link statistics.
 func TestDesktopTerminalRecovers(t *testing.T) {
 	d := newDesktopTest(t)
 	d.m.ui = nil
 	d.begin()
-	routes := func(n int32) {
-		t.Helper()
-		for end := time.Now().Add(5 * time.Second); d.sys.routes.Load() != n; time.Sleep(time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("%d route sets, wanted %d", d.sys.routes.Load(), n)
-			}
-		}
-	}
 	d.send(d.p)
-	routes(1)
+	d.routes(1)
 	for range 2 * int(helperSilence/time.Second) {
 		d.send(time.Now())
 	}
-	routes(1)
+	d.routes(1)
 	d.sys.answer.Store(int64(invalidProof))
 	for range missLimit {
 		d.helperTick()
 	}
-	routes(0)
+	d.routes(0)
 	d.sys.answer.Store(int64(approvalProof))
 	d.settled()
 	d.advance(retryMost)
 	d.send(d.p)
-	routes(1)
+	d.routes(1)
 	d.prompts(1)
 	d.send("q")
 	d.exits("")
