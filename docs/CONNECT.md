@@ -90,7 +90,7 @@ The menu bar item shows the zRelay symbol and the round-trip time in millisecond
 | Triangle | The connection stopped. Open the menu for the reason. |
 | Key | Approve this Mac on the phone. |
 | Three dots | zRelay is looking for the phone or connecting. |
-| Circular arrows | zRelay is reconnecting by itself. |
+| Circular arrows | zRelay is reconnecting or checking the connection by itself. |
 
 A dimmed symbol without a mark means that zRelay is not connected.
 
@@ -398,7 +398,7 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 | 삼각형 | 연결이 멈췄습니다. 메뉴에서 이유를 확인하세요. |
 | 열쇠 | 휴대폰에서 이 Mac을 승인하세요. |
 | 점 세 개 | 휴대폰을 찾거나 연결하는 중입니다. |
-| 둥근 화살표 | 자동으로 다시 연결하는 중입니다. |
+| 둥근 화살표 | 자동으로 다시 연결하거나 연결 상태를 확인하는 중입니다. |
 
 기호만 흐리게 보이면 연결되지 않은 상태입니다.
 

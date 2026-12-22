@@ -59,8 +59,8 @@ struct Phrase: Equatable {
 struct Hop {
     let symbol: String
     let title: Phrase
-    let state: HopState
-    let word: Phrase
+    var state: HopState
+    var word: Phrase
     var value = "–"
     var age = ""
     // The line into this hop is interrupted.
@@ -149,7 +149,7 @@ struct ApprovalRequest: Equatable {
 // moment. The views only place these values.
 struct StatusReadout {
     enum Issue {
-        case phoneSilent, internetDown, signIn, tailscaleDown, deviceSilent, waiting, bypass
+        case phoneSilent, noReport, internetDown, signIn, tailscaleDown, deviceSilent, waiting, bypass
         case crowded, phoneSlow, deviceSlow, partial, login
     }
 
@@ -185,13 +185,17 @@ struct StatusReadout {
     }
 
     // The rule for both the phone and a selected device: one missed check is a
-    // reading, two in a row are a break. No report at all is one as well.
-    private var phoneSilent: Bool { connected && (history.misses > 1 || silence >= LinkHistory.patience) }
+    // reading, two in a row are a break.
+    private var phoneSilent: Bool { connected && history.misses > 1 }
+
+    // Reports also pause while Connect replaces a tunnel or its default route,
+    // although the phone answers. That is neither healthy nor a silent phone.
+    private var noReport: Bool { connected && !phoneSilent && silence >= LinkHistory.patience }
 
     // The device you selected comes first. Otherwise it is the phone.
     var reading: Reading {
         guard peer.selected else {
-            if history.misses > 0 || phoneSilent { return .timeout }
+            if history.misses > 0 { return .timeout }
             return phoneMs.map { .reply($0) } ?? .missing
         }
         if peer.pendingSlow { return .waiting }
@@ -219,7 +223,12 @@ struct StatusReadout {
         }
         switch phase {
         case .tunnel:
-            if phoneSilent || history.misses > 0 {
+            if noReport {
+                var row = hop(.waiting, text("Checking", "확인 중"))
+                row.age = age(history.lastReply)
+                return row
+            }
+            if history.misses > 0 {
                 var row = phoneSilent ? hop(.broken, text("Not replying", "응답 없음")) :
                     hop(.attention, Reading.timeout.label)
                 row.age = age(history.lastReply)
@@ -241,24 +250,33 @@ struct StatusReadout {
         }
     }
 
-    // The phone is the place to look while it does not reply, not the hops
-    // behind it. Outside the tunnel they describe the Mac's other connection.
-    var reachesPhone: Bool { connected && !phoneSilent }
+    var reachesPhone: Bool { connected && !phoneSilent && !noReport }
 
+    // Outside the tunnel the checks describe the Mac's other connection.
     private func placed(_ word: String) -> String {
         connected ? word : word + text(" · without zRelay", " · zRelay 없이")
     }
 
-    private func behind(_ state: HopState) -> HopState {
-        reachesPhone || (state != .broken && state != .attention) ? state : .unknown
+    // The phone is the place to look while it does not answer, not the hops
+    // behind it. What they showed came over a path that is not there now.
+    private func behind(_ hop: Hop) -> Hop {
+        guard !reachesPhone else { return hop }
+        var row = hop
+        if connected {
+            if [.good, .attention, .broken].contains(row.state) { row.word.before = text("Earlier: ", "이전: ") + row.word.before }
+            row.state = .unknown
+        } else if row.state == .broken || row.state == .attention {
+            row.state = .unknown
+        }
+        return row
     }
 
     private var internetHop: Hop {
         func hop(_ state: HopState, _ word: String) -> Hop {
-            Hop(symbol: Self.internetSymbol, title: Phrase(text("Internet", "인터넷")), state: behind(state), word: Phrase(word),
-                value: network.internetChecks.filter { $0.code == 204 }.map { $0.elapsedMs }.min()
-                    .map { Reading.reply(max(1, $0)).label } ?? "–",
-                age: age(network.lastInternet))
+            behind(Hop(symbol: Self.internetSymbol, title: Phrase(text("Internet", "인터넷")), state: state, word: Phrase(word),
+                       value: network.internetChecks.filter { $0.code == 204 }.map { $0.elapsedMs }.min()
+                           .map { Reading.reply(max(1, $0)).label } ?? "–",
+                       age: age(network.lastInternet)))
         }
         if network.checkingInternet && network.lastInternet == nil {
             return hop(.waiting, text("Checking", "확인 중"))
@@ -274,8 +292,8 @@ struct StatusReadout {
 
     private var tailscaleHop: Hop {
         func row(_ state: HopState, _ word: Phrase, value: String = "–", at date: Date?) -> Hop {
-            Hop(symbol: Self.tailscaleSymbol, title: peer.selected ? Phrase("Tailscale · ", name: peer.name) : Phrase("Tailscale"),
-                state: behind(state), word: word, value: value, age: age(date))
+            behind(Hop(symbol: Self.tailscaleSymbol, title: peer.selected ? Phrase("Tailscale · ", name: peer.name) : Phrase("Tailscale"),
+                       state: state, word: word, value: value, age: age(date)))
         }
         func hop(_ state: HopState, _ word: String, value: String = "–", at date: Date?) -> Hop {
             row(state, Phrase(word), value: value, at: date)
@@ -325,6 +343,7 @@ struct StatusReadout {
     var issue: Issue? {
         guard connected else { return nil }
         if phoneSilent { return .phoneSilent }
+        if noReport { return .noReport }
         if network.internet == .offline { return .internetDown }
         if network.internet == .captive { return .signIn }
         if network.tailscale == .offline || (peer.selected && [.stopped, .needsLogin].contains(network.tailscale)) {
@@ -351,6 +370,7 @@ struct StatusReadout {
         switch issue {
         case nil: return .good
         case .phoneSilent, .internetDown, .tailscaleDown, .deviceSilent: return .broken
+        case .noReport: return .waiting
         default: return .attention
         }
     }
@@ -371,6 +391,7 @@ struct StatusReadout {
         if recovering && phase != .approval { return Self.reconnecting }
         switch issue {
         case .phoneSilent: return text("Phone is not replying", "휴대전화 응답 없음")
+        case .noReport: return text("Checking the connection…", "연결 확인 중…")
         case .internetDown: return text("Internet is not replying", "인터넷 응답 없음")
         case .signIn: return text("Internet needs sign-in", "인터넷 로그인 필요")
         case .tailscaleDown: return text("Tailscale is not connected", "Tailscale 연결 끊김")
@@ -404,6 +425,9 @@ struct StatusReadout {
         case .phoneSilent:
             return text("zRelay keeps trying. If it takes long, check the phone or retry.",
                         "계속 확인하고 있습니다. 길어지면 휴대전화를 확인하거나 다시 시도하세요.") + free
+        case .noReport:
+            return text("No status for a few seconds. zRelay checks this by itself.",
+                        "몇 초째 연결 상태가 오지 않습니다. zRelay가 스스로 확인합니다.")
         case .internetDown:
             return text("Check mobile data on the phone, then retry.",
                         "휴대전화의 모바일 데이터를 확인한 뒤 다시 시도하세요.") + free
@@ -500,6 +524,7 @@ struct StatusReadout {
         }
         switch issue {
         case .phoneSilent: return .mark(alert, Self.phoneSymbol)
+        case .noReport: return .mark("arrow.triangle.2.circlepath", nil)
         case .internetDown, .signIn: return .mark(alert, Self.internetSymbol)
         case .tailscaleDown, .deviceSilent: return .mark(alert, Self.tailscaleSymbol)
         default: return reading == .timeout ? .mark("xmark", nil) : .number(reading.number, reading.unit)
@@ -1414,11 +1439,23 @@ final class NetworkPanel {
         quiet.peer.selected = true
         quiet.peer.latency = 18
         precondition(quiet.issue == .phoneSilent && quiet.hops[1].state == .unknown, "The first break decides")
+        quiet.network.internet = .online
+        quiet.network.lastInternet = quiet.now.addingTimeInterval(-11)
+        precondition(quiet.hops[1].state == .unknown && quiet.hops[2].state == .unknown &&
+                     quiet.hops[1].age == text("11s ago", "11초 전") && quiet.hops[1].word.full == text("Earlier: Connected", "이전: 연결됨"),
+                     "Results from before the break must not look current")
         precondition(phone([12500, 0, 0, 12500]).state == .good, "A reply ends it")
         // Counters that expired, or never came, are not healthy. A new
         // connection has time for its first checks.
-        precondition(phone([12500], silence: LinkHistory.patience).issue == .phoneSilent)
-        precondition(phone([], silence: 3).issue == nil && phone([], silence: LinkHistory.patience).state == .broken)
+        for replies in [[], [12500], [12500, 0]] {
+            let late = phone(replies, silence: LinkHistory.patience)
+            precondition(late.issue == .noReport && late.state == .waiting && late.title != Phase.tunnel.title &&
+                         late.hops[0].state == .waiting && late.hops[1].state == .unknown,
+                         "A pause in the reports is no silent phone and not healthy either")
+            precondition(late.bar == .mark("arrow.triangle.2.circlepath", nil) && !late.suggestsRetry)
+        }
+        precondition(phone([12500, 0, 0], silence: LinkHistory.patience).issue == .phoneSilent)
+        precondition(phone([], silence: 3).issue == nil)
         var clock = LinkHistory(startedAt: 100)
         precondition(clock.silence(at: 103) == 3)
         clock.record(LinkStats.parse(testStats)!, at: 104)

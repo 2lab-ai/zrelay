@@ -209,8 +209,11 @@ private func healthStates() -> [(String, StatusReadout)] {
     var started = connected(network(.unknown, .unknown), LinkHistory())
     started.duration = 2
     let good = network(.online, .online)
-    var stale = connected(good, LinkHistory())
+    var paused = link()
+    paused.expire(at: 1000)
+    var stale = connected(good, paused), staleDevice = connected(good, paused, device(steady))
     stale.silence = 14
+    staleDevice.silence = 14
     let longName = text("design-studio-workstation-seoul-second-floor-by-the-window", "서울 본사 2층 디자인 스튜디오 창가 쪽 공용 작업용 Mac Studio")
     var extremes = connected(good, link([1_400, 1_500, 1_400, 1_500], edit: {
         $0.replacingOccurrences(of: "\"active\":6", with: "\"active\":32768").replacingOccurrences(of: "\"tcp\":4", with: "\"tcp\":32001")
@@ -234,6 +237,7 @@ private func healthStates() -> [(String, StatusReadout)] {
         ("phone-silent", connected(good, link([14, 12, 13, 15, 12, 13, 16, 0, 0, 0]))),
         ("phone-silent-device", connected(good, link([14, 12, 13, 15, 12, 13, 16, 0, 0, 0]), device(steady))),
         ("no-reports", stale),
+        ("no-reports-device", staleDevice),
         ("tailscale-broken", connected(network(.online, .offline))),
         ("internet-broken", connected(network(.offline, .unknown, codes: [(0, 4000), (0, 4000)]))),
         ("partial", connected(network(.degraded, .online, codes: [(204, 81), (0, 4000)]))),

@@ -76,10 +76,11 @@ func barPlacement(_ sight: BarSight, compact: Bool, fullWidth: CGFloat, known: B
     guard let housing = sight.housing else { return .full }
     // Both signals have to agree. The place along the menu bar does not matter:
     // macOS moves an item under the housing, below the app menus or past the
-    // screen edge. Off that row it may be a window that never got a place.
+    // screen edge. In the free area or off that row, silent signals can also
+    // mean that they do not work here, unless they worked before.
     if sight.listed == false && sight.unoccluded == false {
         let row = sight.screen.maxY - max(sight.safeTop, 24)...sight.screen.maxY
-        guard sight.menuBar == true, known || row.contains(item.midY) else { return .nothing }
+        guard sight.menuBar == true, known || (row.contains(item.midY) && item.minX < housing.maxX) else { return .nothing }
         return compact ? .pill : .glyph
     }
     guard sight.listed == true || sight.unoccluded == true, item.minX >= housing.maxX - 1 else { return .nothing }
@@ -97,6 +98,7 @@ struct BarPlacer {
     private var candidate = BarPlacement.nothing
     private var checked = -TimeInterval.infinity
     private var known = false
+    private var settled = 0
     private var returnedAt: CGFloat?
     private var failedEdge: CGFloat?
 
@@ -109,6 +111,9 @@ struct BarPlacer {
         let next = barPlacement(sight, compact: compact, fullWidth: fullWidth, known: known, failedEdge: failedEdge)
         known = known || sight.listed == true || sight.unoccluded == true
         defer { candidate = next }
+        // After five good checks the returned number has its place.
+        settled = next == .full && placement == .full ? settled + 1 : 0
+        if settled == 5 { returnedAt = nil }
         guard next == candidate, next != placement else { return sight }
         placement = next
         if sight.housing == nil {
@@ -732,7 +737,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let items = frames(.statusWindow).filter { abs($0.maxY - screen.frame.maxY) < 8 && $0.intersects(screen.frame) }
         // An empty list says nothing about this item.
         sight.listed = items.isEmpty ? nil : items.contains {
-            abs($0.midX - window.frame.midX) < 8 && abs($0.width - window.frame.width) < 16
+            abs($0.midX - window.frame.midX) < 8 && abs($0.width - window.frame.width) < 24
         }
         return sight
     }
@@ -1406,11 +1411,16 @@ func checkBarPlacement() {
     precondition(place(sight(800, full, seen: true)) == .nothing)
     precondition(place(sight(800, full, seen: nil)) == .nothing)
     // Hidden is hidden, wherever macOS moved the item along the menu bar.
-    for x in [-60, 300, 640, 1000] as [CGFloat] {
+    for x in [-60, 300, 640, 800] as [CGFloat] {
         precondition(place(sight(x, full, seen: false)) == .glyph && place(sight(x, glyph, seen: false), compact: true) == .pill,
                      "A hidden item needs help at \(x)")
         precondition(place(sight(x, full, seen: false, menuBar: false)) == .nothing)
     }
+    // In the free area both signals may simply not work on this Mac.
+    let free = sight(1000, full, seen: false)
+    precondition(place(free) == .nothing, "Do not trust signals that never worked")
+    precondition(barPlacement(free, compact: false, fullWidth: full, known: true) == .glyph &&
+                 barPlacement(free, compact: true, fullWidth: full, known: true) == .pill)
     var split = sight(800, full, seen: false)
     split.listed = true
     precondition(place(split) == .nothing)
@@ -1459,6 +1469,31 @@ func checkBarPlacement() {
             precondition(changes <= 4 && late == 0, "The item must settle at \(edge), limit \(limit)")
         }
     }
+    // A number that came back and stayed has not failed. Later crowds do not
+    // keep it away from the same place.
+    var menu = BarPlacer(), second = 0.0
+    func pass(_ checks: Int, edge: CGFloat, limit: CGFloat) {
+        for _ in 0..<checks {
+            let width = menu.compact ? glyph : full, fits = edge - width >= limit
+            menu.check(at: second, fullWidth: full) { sight(fits ? edge - width : -200, width, seen: fits) }
+            second += 1
+        }
+    }
+    pass(3, edge: 1000, limit: 848)
+    for round in 1...3 {
+        pass(4, edge: 900, limit: 848)
+        precondition(menu.placement == .glyph, "A crowd takes the number, round \(round)")
+        pass(12, edge: 1000, limit: 848)
+        precondition(menu.placement == .full && !menu.compact, "The number returns to a place that worked, round \(round)")
+    }
+    // One that disappears again at once is not tried a second time.
+    pass(4, edge: 900, limit: 848)
+    pass(12, edge: 1000, limit: 950)
+    precondition(menu.placement == .glyph)
+    pass(12, edge: 1000, limit: 848)
+    precondition(menu.placement == .glyph, "Wait for more room after a failed return")
+    pass(4, edge: 1012, limit: 848)
+    precondition(menu.placement == .full)
     // Room returns only with a margin.
     precondition(place(sight(860, glyph, seen: true), compact: true) == .glyph)
     precondition(place(sight(848 + 12 + full - glyph, glyph, seen: true), compact: true) == .full)
