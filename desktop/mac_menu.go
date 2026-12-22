@@ -47,6 +47,11 @@ const (
 	retryMost  = 30 * time.Second
 )
 
+// helperSilence bounds how long the menu trusts a helper that sends no link
+// statistics. They come every 3 s, and replacing a tunnel or its default route
+// delays them. A helper that ends is noticed at once by its closed connection.
+const helperSilence = 30 * time.Second
+
 func validPhonePin(pin string) bool {
 	if len(pin) != 64 || strings.ToUpper(pin) != pin {
 		return false
@@ -109,7 +114,8 @@ func (m *monitor) onRouter(ctx context.Context, p phone) bool {
 type menuEvent struct {
 	state, detail string
 	err           error
-	again         bool // err is temporary, the watcher tries again by itself
+	again         bool        // err is temporary, the watcher tries again by itself
+	link          *helperLink // of a tunnel that is up
 }
 
 type menuAttempt struct {
@@ -414,7 +420,7 @@ func (g macMenu) connect(ctx, session context.Context, m *monitor, p phone, chan
 				}
 			default:
 			}
-			if !send(menuEvent{state: "tunnel", detail: p.host}) {
+			if !send(menuEvent{state: "tunnel", detail: p.host, link: h.link.Load()}) {
 				return nil
 			}
 		}
@@ -434,7 +440,12 @@ func (m *monitor) watchMac(ctx context.Context, path, pin string, input <-chan s
 	var lostAt, upAt time.Time
 	var retrying bool
 	var slot helperSlot
+	// The tunnel that is up, with its last statistics and when they came.
+	var live *helperLink
+	var reports uint64
+	var heard time.Time
 	stop := func() error {
+		live = nil
 		m.current.Store(nil)
 		if cancel == nil {
 			return nil
@@ -505,6 +516,20 @@ func (m *monitor) watchMac(ctx context.Context, path, pin string, input <-chan s
 			code, paused, searchingSince = "", true, time.Time{}
 			emit("error", errShortCodeInvalid.Error())
 			return nil
+		}
+		if live != nil {
+			// The helper checks the phone and the link of a running tunnel.
+			// This only checks the helper. Its silence is measured without
+			// the time asleep, when neither process runs.
+			if n := live.reports.Load(); n != reports {
+				reports, heard = n, g.now()
+			}
+			if g.now().Sub(heard) < helperSilence {
+				return nil
+			}
+			// Say so first. Taking the tunnel down waits for the helper.
+			emit("disconnected", errHelperSilent.Error())
+			return again(errHelperSilent)
 		}
 		// Ask twice. One failed system call is not a lost link.
 		if events == nil || (!elapsed(now, last, systemTimeout) && (m.links().contains(candidate) || m.links().contains(candidate))) {
@@ -670,6 +695,9 @@ func (m *monitor) watchMac(ctx context.Context, path, pin string, input <-chan s
 				}
 				pin, expected, usingCode = candidate.pin, "", false
 				upAt = g.now()
+				if live = event.link; live != nil {
+					reports, heard = live.reports.Load(), upAt
+				}
 				m.current.Store(&observation{candidate, last})
 			}
 			emit(event.state, event.detail)

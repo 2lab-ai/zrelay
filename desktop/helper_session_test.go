@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -98,29 +99,32 @@ func TestHelperEndsTunnelAtOnce(t *testing.T) {
 	}
 }
 
+// None of these may reach the phone, the adapter or a running tunnel.
+var forgedRequests = map[string]func(*resumeRequest){
+	"pin":           func(v *resumeRequest) { v.Pin = strings.Repeat("B", 64) },
+	"pin case":      func(v *resumeRequest) { v.Pin = strings.ToLower(v.Pin) },
+	"launch nonce":  func(v *resumeRequest) { v.Nonce = strings.Repeat("e", 32) },
+	"no nonce":      func(v *resumeRequest) { v.Nonce = "" },
+	"other link":    func(v *resumeRequest) { v.Index++ },
+	"other address": func(v *resumeRequest) { v.Local = "192.168.169.76" },
+	"off link":      func(v *resumeRequest) { v.Phone = "10.0.0.1:8877" },
+	"public phone":  func(v *resumeRequest) { v.Phone = "1.1.1.1:8877" },
+	"itself":        func(v *resumeRequest) { v.Phone = v.Local + ":8877" },
+	"low port":      func(v *resumeRequest) { v.Phone = "192.168.169.17:53" },
+	"session form":  func(v *resumeRequest) { v.Session = strings.Repeat("Z", 32) },
+}
+
 func TestHelperResumesOnlyTheAuthorizedPhone(t *testing.T) {
 	h := newHelperLab(t, nil)
 	h.up()
 	h.pause()
 	h.pauseIgnored()
 	opened, proofs := h.opened.Load(), h.proofs.Load()
-	for name, edit := range map[string]func(*resumeRequest){
-		"pin":           func(v *resumeRequest) { v.Pin = strings.Repeat("B", 64) },
-		"pin case":      func(v *resumeRequest) { v.Pin = strings.ToLower(v.Pin) },
-		"launch nonce":  func(v *resumeRequest) { v.Nonce = strings.Repeat("e", 32) },
-		"no nonce":      func(v *resumeRequest) { v.Nonce = "" },
-		"other link":    func(v *resumeRequest) { v.Index++ },
-		"other address": func(v *resumeRequest) { v.Local = "192.168.169.76" },
-		"off link":      func(v *resumeRequest) { v.Phone = "10.0.0.1:8877" },
-		"public phone":  func(v *resumeRequest) { v.Phone = "1.1.1.1:8877" },
-		"itself":        func(v *resumeRequest) { v.Phone = v.Local + ":8877" },
-		"low port":      func(v *resumeRequest) { v.Phone = "192.168.169.17:53" },
-		"session form":  func(v *resumeRequest) { v.Session = strings.Repeat("Z", 32) },
-	} {
+	for name, edit := range forgedRequests {
 		v := h.request()
 		edit(&v)
 		h.resume(v)
-		h.want("failure approval", "lost")
+		h.want("refused")
 		if h.opened.Load() != opened || h.proofs.Load() != proofs {
 			t.Fatal("acted on a forged request", name)
 		}
@@ -470,4 +474,144 @@ func TestHelperChecksTheLinkTwice(t *testing.T) {
 	h.blinks.Store(2)
 	h.tick(3 * time.Second)
 	h.want("failure link", "lost")
+}
+
+func TestRefusedRequestKeepsTheTunnel(t *testing.T) {
+	h := newHelperLab(t, func(v *networkRequest) { v.Primary = true })
+	h.up()
+	opened, proofs, sessions := h.opened.Load(), h.proofs.Load(), len(h.sessions)
+	for name, edit := range forgedRequests {
+		v := h.request()
+		edit(&v)
+		h.resume(v)
+		h.want("refused")
+		if h.opened.Load() != opened || h.proofs.Load() != proofs || h.routes.Load() != 1 || h.adapters.Load() != 1 || h.published.Load()-h.released.Load() != 1 {
+			t.Fatal("forged request touched the tunnel", name)
+		}
+	}
+	h.tick(3 * time.Second)
+	if v := h.row(); v.PhoneUs != 20000 || !v.Primary {
+		t.Fatal("tunnel stopped serving", v)
+	}
+	if len(h.sessions) != sessions {
+		t.Fatal("tunnel was replaced")
+	}
+	// The next loss is still answered once.
+	h.pause()
+	h.idle()
+}
+
+// Both ends of the real connection: refusals and losses answer exactly the
+// requests they belong to, whichever arrives first.
+func TestLinkCountsEveryAnswer(t *testing.T) {
+	p := verifiedTestPeer()
+	p.full = true
+	system := newStubHost(t, p)
+	links := make(chan *helperLink, 1)
+	ready, lost := make(chan struct{}, 8), make(chan error, 8)
+	stop, err := startNetworkHelper(context.Background(), p, func(_, port, hash string) error {
+		return system.runHelper(system.host(), port, hash)
+	}, helperEvents{keep: func(l *helperLink) { links <- l }, lost: func(err error) { lost <- err },
+		state: func(up bool) { ready <- struct{}{} }, failed: func(err error) { t.Error("helper ended", err) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := func() {
+		t.Helper()
+		select {
+		case <-ready:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no tunnel")
+		}
+	}
+	link := <-links
+	up()
+	other := p
+	other.pin = strings.Repeat("B", 64)
+	for range 3 {
+		if err := link.resume(other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for end := time.Now().Add(5 * time.Second); link.pending() != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("refusals were not counted", link.pending())
+		}
+	}
+	if link.waiting() || len(lost) != 0 || system.routes.Load() != 1 {
+		t.Fatal("a refusal was taken for a lost tunnel")
+	}
+	// Refusals still under way must not let pause return early.
+	if err := link.resume(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.pause(); err != nil {
+		t.Fatal(err)
+	}
+	system.clean()
+	if !link.waiting() || len(lost) != 1 {
+		t.Fatal("pause was not answered once")
+	}
+	<-lost
+	// While waiting, the refusal is the answer to the attempt.
+	if err := link.resume(other); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-lost:
+		if err == nil || !strings.Contains(err.Error(), "approval") {
+			t.Fatal("wrong reason", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("refused attempt got no answer")
+	}
+	if err := link.pause(); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.resume(p); err != nil {
+		t.Fatal(err)
+	}
+	up()
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	system.clean()
+}
+
+func TestBusyPathIsNotRebuilt(t *testing.T) {
+	h := newHelperLab(t, nil)
+	h.up()
+	path := <-h.sessions
+	// Four uploads share a 0.5 Mbit/s uplink, so opening takes seconds.
+	const tick = 3 * pathBusy / pathWindow
+	for range 40 {
+		path.up.Add(tick - 1000)
+		path.down.Add(1000)
+		h.stallFor(1, path)
+		h.row()
+	}
+	if h.opened.Load() != 1 {
+		t.Fatal("cut a healthy transfer")
+	}
+	// The transfer stops and connections stay slow.
+	checks := 1
+	for rebuilt := false; !rebuilt; checks++ {
+		h.stallFor(1, path)
+		select {
+		case <-h.rows:
+		case line := <-h.lines:
+			if line != "ready" {
+				t.Fatal("unexpected control line", line)
+			}
+			rebuilt = true
+		case <-time.After(5 * time.Second):
+			t.Fatal("no answer to a check")
+		}
+		if checks > 12 {
+			t.Fatal("stalled path was not rebuilt")
+		}
+	}
+	if checks <= stallChecks || h.opened.Load() != 2 {
+		t.Fatal("rebuilt on bytes that had just moved", checks)
+	}
 }

@@ -212,7 +212,7 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 		defer stop()
 		var link *helperLink
 		if events.keep != nil {
-			link = &helperLink{c: c, nonce: token, finished: finished, idle: make(chan struct{})}
+			link = newHelperLink(c, token, finished)
 			events.keep(link)
 		}
 		ready := false
@@ -231,6 +231,9 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				return
 			}
 			if body, ok := bytes.CutPrefix(msgline, []byte(linkStatsPrefix)); ok {
+				if link != nil {
+					link.reports.Add(1)
+				}
 				if ready && events.ui != nil && session.Err() == nil {
 					if detail, valid := decodeLinkStats(body[:len(body)-1]); valid && sending.CompareAndSwap(false, true) {
 						// A stalled UI must never hold up shutdown or accumulate samples.
@@ -250,7 +253,13 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				ready = false
 				events.lost(failure)
 				failure = errHelperStopped
-				link.lost()
+				link.answered()
+			case link != nil && line == "refused\n":
+				if link.pending() == 1 {
+					// Nothing else is running, so this answers the attempt.
+					events.lost(menuFailureDetail("failure approval", failure))
+				}
+				link.answered()
 			case line == "ready\n":
 				if ready {
 					continue
@@ -350,7 +359,8 @@ func openDevice() (tun.Device, error) {
 	return device, nil
 }
 
-func (host tunnelHost) run(ctx context.Context, c net.Conn, in *bufio.Reader, v networkRequest) error {
+func (host tunnelHost) run(ctx context.Context, conn net.Conn, in *bufio.Reader, v networkRequest) error {
+	c := &controlConn{Conn: conn}
 	if v.Keep {
 		return host.keep(ctx, c, in, v)
 	}
@@ -391,14 +401,14 @@ type tunnelOptions struct {
 
 // missLimit ends a kept tunnel after this many consecutive checks without a
 // signed reply. A check runs every 3 s and waits 1.5 s, so replies that stop
-// for up to 9 s are survived and a silent phone is given up within 14 s,
-// close to the 12 s after which the menu itself stops trusting a phone.
+// for up to 9 s are survived and a silent phone is given up within 14 s. The
+// menu leaves this decision to the helper while a tunnel is up.
 const missLimit = 4
 
 // errPhoneSilent means no answer. fullUnavailable means a negative one.
 var errPhoneSilent = osError{"Lost contact with the phone. Trying again.", "휴대전화와 연결이 끊겼습니다. 다시 시도하고 있습니다."}
 
-func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control net.Conn, o tunnelOptions) (result error) {
+func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control *controlConn, o tunnelOptions) (result error) {
 	if o.primary && host.primary == nil {
 		return os.ErrInvalid
 	}
@@ -495,7 +505,7 @@ func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control net.
 	if err := valid(); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(control, "ready"); err != nil {
+	if err := control.line("ready", controlTimeout); err != nil {
 		return err
 	}
 	link := ""
@@ -515,9 +525,11 @@ func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control net.
 	ticks, stopTicks := host.ticks()
 	defer stopTicks()
 	misses := 0
+	carried := func() uint64 { return packets.up.Load() + packets.down.Load() }
+	packets.paths.moved(time.Now(), carried())
 	for {
 		if o.ui && ctx.Err() == nil {
-			if err := stats().writeTo(control); err != nil {
+			if err := control.stats(stats()); err != nil {
 				return err
 			}
 		}
@@ -548,7 +560,7 @@ func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control net.
 				}
 			}
 			samples, fastest := packets.paths.recent(now)
-			if o.stall.check(now, samples, fastest, phoneTime) {
+			if o.stall.check(now, samples, fastest, packets.paths.moved(now, carried()), phoneTime) {
 				*o.before = stats()
 				return errPathStalled
 			}

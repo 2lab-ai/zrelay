@@ -36,6 +36,7 @@ type menuTest struct {
 	registered                 atomic.Int32
 	skew                       atomic.Int64 // the retry clock only moves by advance
 	stats                      chan string
+	link                       atomic.Pointer[helperLink]
 	cancel                     context.CancelFunc
 }
 
@@ -79,6 +80,8 @@ func newMenuTest(t *testing.T, saved string) *menuTest {
 		verifyCode: func(context.Context, phone, string) error { return errors.New("wrong code") },
 		launch: func(ctx context.Context, p phone, events helperEvents) (func() error, error) {
 			h.launches.Add(1)
+			keep := events.keep
+			events.keep = func(link *helperLink) { h.link.Store(link); keep(link) }
 			return startMenuHelper(ctx, p, func(prompt context.Context, _, port, hash string) error {
 				host := h.sys.host()
 				prove, routes := host.prove, host.routes
@@ -772,11 +775,16 @@ func TestMenuRecoversAfterSharingRestarts(t *testing.T) {
 	for len(h.stats) > 0 {
 		<-h.stats
 	}
-	h.helperTick()
-	select {
-	case <-h.stats:
-	case <-time.After(2 * time.Second):
-		t.Fatal("no link statistics after recovery")
+	for shown, end := false, time.Now().Add(5*time.Second); !shown; {
+		h.helperTick() // The menu may skip a row while it still shows another.
+		select {
+		case <-h.stats:
+			shown = true
+		case <-time.After(50 * time.Millisecond):
+			if time.Now().After(end) {
+				t.Fatal("no link statistics after recovery")
+			}
+		}
 	}
 	h.quit()
 	h.ended()
@@ -1187,4 +1195,129 @@ func TestMenuRetryStaysWithTheCodesPhone(t *testing.T) {
 	h.pin(h.p.pin)
 	h.quit()
 	h.ended()
+}
+
+func (h *menuTest) connected() {
+	h.t.Helper()
+	close(h.allow)
+	close(h.ready)
+	h.run()
+	h.send(h.p)
+	h.want("connecting")
+	h.want("tunnel")
+}
+
+// The menu and the helper must not both judge the phone. After sleep the
+// wall clock is hours ahead of every reply, and the tunnel is still good.
+func TestMenuLeavesTheRunningTunnelToTheHelper(t *testing.T) {
+	h := newMenuTest(t, "")
+	h.connected()
+	h.send(time.Now().Add(systemTimeout + time.Second))
+	h.send(time.Now().Round(0).Add(8 * time.Hour))
+	h.quiet()
+	h.sys.answer.Store(int64(invalidProof))
+	for range missLimit - 1 {
+		h.helperTick()
+		h.send(time.Now().Round(0).Add(8 * time.Hour))
+	}
+	h.quiet()
+	if h.sys.routes.Load() != 1 || h.sys.opened.Load() != 1 {
+		t.Fatal("the menu took a running tunnel down")
+	}
+	h.helperTick()
+	h.want("disconnected", "phone")
+	h.sys.clean()
+	h.quit()
+	h.ended()
+}
+
+func TestMenuFollowsTheHelperOnALostLink(t *testing.T) {
+	h := newMenuTest(t, "")
+	h.connected()
+	h.sys.links.Store(&linkTable{})
+	h.send(time.Now())
+	h.helperTick()
+	h.want("disconnected", "phone")
+	h.sys.clean()
+	h.quit()
+	h.ended()
+}
+
+// A helper that is alive but stuck sends no statistics. The menu stops
+// showing a connection and recovers without a prompt if the helper answers.
+func TestMenuNoticesASilentHelper(t *testing.T) {
+	h := newMenuTest(t, "")
+	h.connected()
+	for range 3 {
+		h.advance(helperSilence - time.Second)
+		h.send(time.Now())
+		// The menu may skip a row that it has no time to show, so count at
+		// the control connection.
+		link := h.link.Load()
+		seen := link.reports.Load()
+		h.helperTick()
+		for end := time.Now().Add(5 * time.Second); link.reports.Load() == seen; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("no link statistics")
+			}
+		}
+		h.send(time.Now())
+	}
+	h.quiet()
+	h.advance(helperSilence)
+	h.send(time.Now())
+	h.want("disconnected", "helper")
+	h.settled()
+	h.sys.clean()
+	h.advance(retryMost)
+	h.send(h.p)
+	h.want("connecting")
+	h.want("tunnel")
+	if h.launches.Load() != 1 {
+		t.Fatal("a slow helper cost another administrator prompt")
+	}
+	h.quit()
+	h.ended()
+}
+
+func TestMenuNeverShowsADeadHelperAsConnected(t *testing.T) {
+	for _, mode := range []string{"exits", "hangs"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newMenuTest(t, "")
+			release := make(chan struct{})
+			h.g.launch = func(ctx context.Context, p phone, events helperEvents) (func() error, error) {
+				return startMenuHelper(ctx, p, func(_ context.Context, _, port, hash string) error {
+					c, err := net.DialTimeout("tcp4", "127.0.0.1:"+port, 2*time.Second)
+					if err != nil {
+						return err
+					}
+					defer c.Close() // Without "stopped", nobody knows what is left.
+					fmt.Fprintln(c, hash)
+					if _, err := bufio.NewReader(c).ReadSlice('\n'); err != nil {
+						return err
+					}
+					fmt.Fprintln(c, "ready")
+					<-release
+					return nil
+				}, events)
+			}
+			h.connected()
+			if mode == "exits" {
+				close(release)
+			} else {
+				h.advance(helperSilence)
+				h.send(time.Now())
+				h.want("disconnected", "helper") // Before the helper answered anything.
+				close(release)
+			}
+			select {
+			case err := <-h.done:
+				if err == nil {
+					t.Fatal("unconfirmed cleanup was hidden")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("menu keeps waiting for a dead helper")
+			}
+		})
+	}
 }

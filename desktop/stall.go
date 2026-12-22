@@ -2,12 +2,14 @@ package main
 
 import (
 	"errors"
+	"math"
 	"sync"
 	"time"
 )
 
 const (
-	pathWindow   = 20 // seconds
+	pathWindow   = 20        // seconds
+	pathBusy     = 1_250_000 // bytes in one window, an average of 0.5 Mbit/s
 	stallSamples = 4
 	stallSlow    = 2 * time.Second
 	stallChecks  = 3
@@ -19,6 +21,12 @@ const (
 
 var errPathStalled = errors.New("zRelay: connections stalled on a responsive phone")
 
+// trafficMark is the byte counter of a tunnel at one check.
+type trafficMark struct {
+	at    time.Time
+	total uint64
+}
+
 // pathLog holds how long recent connections of the laptop's own apps took to
 // open. Nothing is sent to measure this. One row covers one second, so a
 // burst of connections cannot grow it.
@@ -29,6 +37,7 @@ type pathLog struct {
 		samples int
 		fastest time.Duration
 	}
+	marks []trafficMark
 }
 
 func (l *pathLog) add(now time.Time, took time.Duration) {
@@ -64,6 +73,25 @@ func (l *pathLog) recent(now time.Time) (samples int, fastest time.Duration) {
 	return samples, fastest
 }
 
+// moved takes the byte counter of the tunnel at each check and returns what
+// it carried in the window. A tunnel younger than the window is scaled up, so
+// a new transfer counts from its first seconds.
+func (l *pathLog) moved(now time.Time, total uint64) uint64 {
+	const window = pathWindow * time.Second
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.marks = append(l.marks, trafficMark{now, total})
+	for len(l.marks) > 1 && now.Sub(l.marks[1].at) >= window {
+		l.marks = l.marks[1:]
+	}
+	first := l.marks[0]
+	span := now.Sub(first.at)
+	if span <= 0 || total <= first.total {
+		return 0
+	}
+	return uint64(math.Round(float64(total-first.total) * float64(window) / float64(span)))
+}
+
 // stallGuard decides when a tunnel should be rebuilt. It outlives the tunnels
 // it judges and has no clock of its own.
 type stallGuard struct {
@@ -73,14 +101,16 @@ type stallGuard struct {
 	wait    time.Duration
 }
 
-// check takes the connection times of the last seconds and the time of the
-// signed phone proof, zero if it was missed. A slow phone explains slow
-// connections, so it never leads to a rebuild.
-func (g *stallGuard) check(now time.Time, samples int, fastest, proof time.Duration) bool {
+// check takes the connection times and the bytes moved in the last seconds,
+// and the time of the signed phone proof, zero if it was missed. A slow phone
+// explains slow connections, and so does a transfer that fills the uplink.
+// Neither leads to a rebuild.
+func (g *stallGuard) check(now time.Time, samples int, fastest time.Duration, moved uint64, proof time.Duration) bool {
 	switch {
 	case proof <= 0 || proof >= proofQuick:
 		g.checks, g.healthy = 0, time.Time{}
-	case samples == 0: // Idle. This neither proves nor disproves anything.
+	case samples == 0, moved >= pathBusy && fastest > stallSlow:
+		// Idle or busy. Neither says how the path treats a quiet laptop.
 		g.checks = 0
 	case fastest <= stallSlow:
 		g.checks = 0

@@ -51,6 +51,11 @@ var errMenuRollback = osError{
 	"네트워크 설정 복구를 확인하지 못했습니다. macOS의 경로와 DNS를 확인하세요.",
 }
 
+var errHelperSilent = osError{
+	"The network helper is not responding. Trying again.",
+	"네트워크 도우미가 응답하지 않습니다. 다시 시도하고 있습니다.",
+}
+
 var errHelperStopped = osError{
 	"The network helper stopped. Choose Retry connection to allow it again.",
 	"네트워크 도우미가 종료됐습니다. 연결 다시 시도를 눌러 권한을 다시 허용하세요.",

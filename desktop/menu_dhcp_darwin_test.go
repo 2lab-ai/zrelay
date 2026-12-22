@@ -125,7 +125,7 @@ func TestMenuHelperClassifiesSafeReasons(t *testing.T) {
 func TestMenuReasonsNameNoOption(t *testing.T) {
 	previous := language
 	defer func() { language = previous }()
-	reasons := []error{macPrimaryError, errHelperStopped, errPhoneSilent}
+	reasons := []error{macPrimaryError, errHelperStopped, errHelperSilent, errPhoneSilent}
 	for _, code := range []string{"admin", "approval", "link", "rollback", "dns", "routes"} {
 		detail := menuFailureDetail("failure "+code, nil)
 		if detail == nil {

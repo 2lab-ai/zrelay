@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -43,6 +44,9 @@ const (
 
 var errMuxProtocol = errors.New("zRelay: invalid multiplex response")
 var errMuxReset = errors.New("zRelay: stream reset")
+var errMuxTimeout = errors.New("zRelay: no answer to an open")
+
+const muxOpenTimeout = 20 * time.Second
 
 // An absent capability on an approved phone selects direct forwarding.
 // Never downgrade a failed or ambiguous negotiation to a different protocol.
@@ -81,7 +85,8 @@ type muxClient struct {
 	lanes   [muxCarriers]muxLane
 	udpLane *muxCarrier
 	sources [2][]uint16
-	paths   *pathLog // connection times, nil outside a packet session
+	paths   *pathLog      // connection times, nil outside a packet session
+	timeout time.Duration // of one open, zero selects muxOpenTimeout
 }
 
 type muxLane struct {
@@ -318,7 +323,8 @@ func (m *muxClient) openStream(ctx context.Context, dest string, udp bool, sourc
 	m.opening.change(kind == dnsFlow, 1)
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); m.opening.change(kind == dnsFlow, -1); m.mu.Unlock() }()
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	limit := cmp.Or(m.timeout, muxOpenTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, limit, errMuxTimeout)
 	defer cancel()
 	source := udp && sourcePort != 0 && m.relay.udpSource
 	c, err := m.carrier(ctx, source)
@@ -361,6 +367,10 @@ func (m *muxClient) openStream(ctx context.Context, dest string, udp bool, sourc
 	c.queueLocked(typ, s.id, payload)
 	for !s.ready && s.err == nil {
 		if err := s.waitLocked(ctx, false, time.Time{}); err != nil {
+			if context.Cause(ctx) == errMuxTimeout {
+				// The phone gives up on a destination much earlier and says so.
+				m.paths.add(time.Now(), limit)
+			}
 			s.retireLocked(err, true)
 			break
 		}

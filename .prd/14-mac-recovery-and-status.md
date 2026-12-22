@@ -28,10 +28,10 @@ One administrator prompt covers one Connect session with one phone identity. Int
 ### T50 · The phone goes out of range and returns
 
 0. Menu shows **Connected** → **Reconnecting…** → **Connected**. No dialog.
-1. Helper tick (`serveNetwork`) → `timedProof` fails → consecutive misses reach the limit → tunnel ends → rollback → `lost`.
+1. Helper tick (`tunnelHost.serve`) → `timedProof` fails → consecutive misses reach the limit → tunnel ends → rollback → `lost`. While a tunnel is up, only the helper judges the phone and the local link. The menu judges the helper: a closed connection ends the session at once, and 30 seconds without link statistics, not counting sleep, take the tunnel down.
 2. `startNetworkHelper` control loop → `helperEvents` → `macMenu.connect` → `watchMac` marks the attempt recoverable, clears `current`, keeps the helper handle and searches.
 3. Discovery reply with the same pin → register → signed approval → `resume` request {endpoint, session, local, index} → helper pin check → `networks()` link check → `approvalProof` → TUN → routes → DNS → `ready` → UI `tunnel`.
-4. Errors: other pin → new helper path. No approval → **Approve on your phone**. Route conflict → `failure routes`, helper keeps waiting, retry with backoff.
+4. Errors: a request with another pin, launch nonce or link → `refused`, and a running tunnel stays as it is. Other pin → new helper path. No approval → **Approve on your phone**. Route conflict → `failure routes`, helper keeps waiting, retry with backoff.
 
 ### T51 · Internet works and Tailscale does not
 
@@ -42,7 +42,9 @@ One administrator prompt covers one Connect session with one phone identity. Int
 ### T52 · The tunnel is up and its path is stalled
 
 - Passive measurement only. The helper records the time from OPEN to READY for TCP and from first query to first reply for DNS on multiplexed streams. No extra destination is contacted.
+- An open that the phone does not answer within the laptop's own 20 second limit counts as a sample of 20 seconds. A refusal, a reset, a local capacity error and a cancelled open do not count. The phone resets an unreachable destination after 10 seconds, so a dead destination alone is never a slow sample.
 - The path is stalled when the fastest of at least four samples in the last 20 seconds is slower than 2 seconds in three consecutive checks, while the signed phone proof is under 500 ms.
+- A busy path is not a stalled one. A check does not count while the tunnel carries 0.5 Mbit/s or more, up and down together, averaged over the same 20 seconds. A tunnel younger than that is judged by its rate so far. A busy period neither starts nor resets the wait below.
 - The helper then rebuilds its own tunnel once, without a prompt. Wait 5 minutes before another rebuild and double the wait up to 30 minutes. Reset after 10 healthy minutes. A rebuild must not run when the phone proof is also slow.
 
 ### T53 · Status without a click
