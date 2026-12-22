@@ -66,7 +66,7 @@ The user can fix a data limit, a paused share or an old grant on the phone. Conn
 1. Phone answers 403 to the approval request → `error`, `paused`. Discovery replies are ignored until `r`. The helper waits.
 2. Prompt refused → launcher returns an error → listener closes → `helperEvents.failed` → the watcher closes the helper → `error`, `paused`.
 3. Rollback fails → `failure rollback`, `stopped` → the same path with the cleanup reason. A cleanup failure while quitting is the exit error.
-4. The control connection closes without `stopped` → the same path. Connect cannot confirm cleanup and says so.
+4. The control connection closes without `stopped` → the same path. Connect cannot confirm cleanup and says so. A session that ends during a request sends the request first, so that the last lines of the helper arrive.
 
 ### T73 · Approval cannot be read
 
@@ -111,6 +111,7 @@ No text in this path names a Mac, macOS or an item of the Mac menu.
 | D15 | a refused prompt opens again for another session | refused prompt stops |
 | D16 | – | texts in both languages name no Mac |
 | D17 | every failure is `failure routes` | DNS and adapter failures have their own reason |
+| D18 | a signal can reset the control connection | the last request goes out before the end of the session |
 
 ## Verification boundary
 

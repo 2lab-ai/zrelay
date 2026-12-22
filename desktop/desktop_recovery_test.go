@@ -372,7 +372,7 @@ func TestDesktopStopsWhenTheHelperCrashes(t *testing.T) {
 	}
 	d.up()
 	close(crash)
-	d.want("error", "Could not restore network settings")
+	d.want("error", "Could not confirm that network settings were restored")
 	d.ignores(d.p)
 	d.helper = nil
 	d.send("r")
@@ -390,7 +390,7 @@ func TestDesktopStopsWhenCleanupFails(t *testing.T) {
 		d.sys.restoreError.Store(&failed)
 		d.sys.answer.Store(int64(refusedProof))
 		d.helperTick()
-		d.want("error", "Could not restore network settings")
+		d.want("error", "Could not confirm that network settings were restored")
 		d.sys.restoreError.Store(nil)
 		d.sys.answer.Store(int64(approvalProof))
 		d.ignores(d.p)
@@ -414,7 +414,7 @@ func TestDesktopStopsWhenCleanupFails(t *testing.T) {
 			case "signal":
 				d.cancel()
 			}
-			d.exits("Could not restore network settings")
+			d.exits("Could not confirm that network settings were restored")
 		})
 	}
 }
