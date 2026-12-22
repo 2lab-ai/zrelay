@@ -101,7 +101,7 @@ func menuFailureDetail(line string, fallback error) error {
 func connectReason(err error) error {
 	switch {
 	case errors.Is(err, errMenuRollback):
-		return osError{"Could not restore network settings. Check this laptop’s routes and DNS.", "네트워크 설정 복구를 확인하지 못했습니다. 노트북의 경로와 DNS를 확인하세요."}
+		return osError{"Could not confirm that network settings were restored. Check this laptop’s routes and DNS.", "네트워크 설정 복구를 확인하지 못했습니다. 노트북의 경로와 DNS를 확인하세요."}
 	case errors.Is(err, errHelperStopped):
 		return osError{"The network helper stopped. Retry and allow it again.", "네트워크 도우미가 종료됐습니다. 다시 시도한 뒤 권한을 허용하세요."}
 	case errors.Is(err, errApprovalEnded):
