@@ -25,6 +25,10 @@ var (
 	errShortCodeLimited    = errors.New(msg("Too many code requests. Try again in one minute.", "코드 요청이 너무 많습니다. 1분 뒤 다시 시도하세요."))
 )
 
+// errNoAnswer is an errMacProof without an HTTP answer. The phone may still
+// allow this laptop.
+var errNoAnswer = fmt.Errorf("%w", errMacProof)
+
 func approvalFailure(status int) error {
 	switch status {
 	case http.StatusNotFound, http.StatusBadRequest:
@@ -66,14 +70,17 @@ func approvalRequest(ctx context.Context, p phone, onLink func() bool, path, hea
 	client := http.Client{Timeout: 1500 * time.Millisecond, Transport: localTransport(ip), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
-		return "", errMacProof
+		return "", errNoAnswer
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return "", approvalFailure(res.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 513))
-	if err != nil || len(raw) > 512 || ctx.Err() != nil || !onLink() {
+	if err != nil || ctx.Err() != nil {
+		return "", errNoAnswer
+	}
+	if len(raw) > 512 || !onLink() {
 		return "", errMacProof
 	}
 	return string(raw), nil

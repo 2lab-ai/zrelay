@@ -25,6 +25,8 @@ var windowsRouteConflict = errors.New(msg(
 	"Check the Wi-Fi link and disconnect conflicting VPNs before enabling full routing.",
 	"Wi-Fi 연결을 확인하고 충돌하는 VPN을 종료한 뒤 전체 연결을 켜세요."))
 
+var routeDNSError = errors.New("Wintun DNS")
+
 func windowsRoutePreflight(tun winipcfg.LUID) error {
 	routes, err := winipcfg.GetIPForwardTable2(windows.AF_UNSPEC)
 	if err != nil {
@@ -164,7 +166,7 @@ func setupRoutes(name string, p phone) (cleanup func() error, err error) {
 		}
 	}
 	if err = windowsTunnelDNS(iface.InterfaceGUID, "1.1.1.1,1.0.0.1"); err != nil {
-		return nil, fmt.Errorf("Wintun DNS: %w", err)
+		return nil, fmt.Errorf("%w: %w", routeDNSError, err)
 	}
 	undo = append(undo, func() error { return windowsTunnelDNS(iface.InterfaceGUID, "") })
 	return undo.restore, nil

@@ -6,7 +6,7 @@ import (
 )
 
 func deviceName() (string, error) { return "zrelay0", nil }
-func runElevated(exe, port, hash string) error {
+func runElevated(exe, port, hash string, _ bool) error {
 	if os.Geteuid() == 0 {
 		return exec.Command(exe, "--network-helper", port, hash).Run()
 	}

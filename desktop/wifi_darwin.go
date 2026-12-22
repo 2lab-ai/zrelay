@@ -54,7 +54,9 @@ func launchWifi(ctx context.Context, p phone) (func() error, error) {
 	if !p.full || !laptopApproved(ctx, p) {
 		return nil, registrationError{fullUnavailable}
 	}
-	return startNetworkHelper(ctx, p, runElevated, helperEvents{state: func(ready bool) {
+	return startNetworkHelper(ctx, p, func(exe, port, hash string) error {
+		return runElevated(exe, port, hash, false)
+	}, helperEvents{state: func(ready bool) {
 		text := msg("Disconnected. Open zRelay.command to reconnect.", "연결이 해제됐습니다. zRelay.command에서 다시 연결할 수 있습니다.")
 		if ready {
 			text = msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping")

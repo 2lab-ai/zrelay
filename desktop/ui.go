@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 )
 
@@ -29,7 +31,8 @@ type helperEvents struct {
 	state      func(bool)
 	failed     func(error)
 	// A caller that sets keep receives the authorized helper once and gets
-	// lost each time a tunnel is gone while the helper stays.
+	// lost each time a tunnel is gone while the helper stays. It also sets
+	// lost and failed.
 	keep func(*helperLink)
 	lost func(error)
 	ui   uiEvents
@@ -61,22 +64,50 @@ var errHelperStopped = osError{
 	"네트워크 도우미가 종료됐습니다. 연결 다시 시도를 눌러 권한을 다시 허용하세요.",
 }
 
+var errApprovalEnded = osError{
+	"Phone approval or connection lost. Check Wi-Fi and allow this Mac again.",
+	"휴대폰 승인 또는 연결이 끊겼습니다. Wi-Fi를 확인한 뒤 이 Mac을 다시 승인하세요.",
+}
+
+var errTunnelDNS = osError{
+	"Could not set temporary DNS. Check VPN and DNS settings.",
+	"임시 DNS를 설정하지 못했습니다. VPN과 DNS 설정을 확인하세요.",
+}
+
 // Only fixed control messages can become menu text. Never display tool output.
 func menuFailureDetail(line string, fallback error) error {
 	switch line {
 	case "failure admin":
 		return adminNeeded
 	case "failure approval":
-		return osError{"Phone approval or connection lost. Check Wi-Fi and allow this Mac again.", "휴대폰 승인 또는 연결이 끊겼습니다. Wi-Fi를 확인한 뒤 이 Mac을 다시 승인하세요."}
+		return errApprovalEnded
 	case "failure link":
 		return errPhoneSilent
 	case "failure rollback":
 		return errMenuRollback
 	case "failure dns":
-		return osError{"Could not set temporary DNS. Check VPN and DNS settings.", "임시 DNS를 설정하지 못했습니다. VPN과 DNS 설정을 확인하세요."}
+		return errTunnelDNS
+	case "failure adapter":
+		return osError{"Could not start the network adapter. Keep the files of the ZIP together and close other VPNs.", "네트워크 어댑터를 시작하지 못했습니다. ZIP의 파일을 한 폴더에 두고 다른 VPN을 종료하세요."}
 	case "failure routes":
 		return osError{"Check the phone’s Wi-Fi link and other VPN routes.", "휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요."}
 	default:
 		return fallback
 	}
+}
+
+// connectReason names the same reasons for Windows, Linux and the terminal,
+// which have neither the Mac menu nor its settings.
+func connectReason(err error) error {
+	switch {
+	case errors.Is(err, errMenuRollback):
+		return osError{"Could not restore network settings. Check this laptop’s routes and DNS.", "네트워크 설정 복구를 확인하지 못했습니다. 노트북의 경로와 DNS를 확인하세요."}
+	case errors.Is(err, errHelperStopped):
+		return osError{"The network helper stopped. Retry and allow it again.", "네트워크 도우미가 종료됐습니다. 다시 시도한 뒤 권한을 허용하세요."}
+	case errors.Is(err, errApprovalEnded):
+		return osError{"The phone’s approval ended. Allow this laptop on the phone again.", "휴대폰 승인이 끝났습니다. 휴대폰에서 이 노트북을 다시 승인하세요."}
+	case errors.Is(err, errTunnelDNS) && runtime.GOOS == "linux":
+		return osError{"Could not set temporary DNS. Turn on systemd-resolved and check other VPNs.", "임시 DNS를 설정하지 못했습니다. systemd-resolved를 켜고 다른 VPN을 확인하세요."}
+	}
+	return err
 }
