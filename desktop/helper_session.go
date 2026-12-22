@@ -85,6 +85,8 @@ func helperFailure(err error) string {
 		return "failure rollback"
 	case errors.Is(err, errPhoneSilent):
 		return "failure link"
+	case errors.Is(err, errTunnelRoutes):
+		return "failure routes"
 	case errors.Is(err, fullUnavailable):
 		return "failure approval"
 	default:

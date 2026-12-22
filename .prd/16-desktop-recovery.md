@@ -35,10 +35,11 @@ Two cases use a helper for one tunnel only. It ends with its first failed check,
 | Fewer than 4 missed checks in a row | none | no | not needed |
 | Phone silent, Wi-Fi gone, approval ended, silent helper | `disconnected` + reason | no | by itself |
 | Route or VPN conflict, DNS failure, adapter failure, with the link still there | `error` + reason | no | by itself |
+| The link goes away while such a reason is on screen | `disconnected` + reason | no | by itself |
 | The same reason again | none | no | by itself |
 | First attempt, or the first after `r` | `connecting`, then `tunnel` or a reason | yes, without an authorized helper | – |
 | Automatic attempt, helper authorized, reason on screen | none, then `tunnel`, `approval` or another reason | no | – |
-| Automatic attempt that opens the prompt | `connecting` | yes | – |
+| Automatic attempt that opens the prompt, or finds it still open | `connecting` | the first one, or the same one | – |
 | The phone does not confirm the approval before the prompt | `disconnected` + reason | no | by itself |
 | Phone found again, approval pending | `approval` + code and IP | no | by itself |
 | Approval given on the phone | `connecting`, then `tunnel` | no, if the helper is authorized | – |
@@ -77,12 +78,13 @@ The user can fix a data limit, a paused share or an old grant on the phone. Conn
 
 ### T72 · The user has to act
 
-1. Phone answers 403 to the approval request → `error`, `paused`. Discovery replies are ignored until `r`. The helper waits.
-2. Prompt refused → launcher returns an error → listener closes → `helperEvents.failed` → the watcher closes the helper → `error`, `paused`.
+1. Phone answers 403 to the approval request → `error`, `halted`. Discovery replies are ignored until `r`. The helper waits.
+2. Prompt refused → launcher returns an error → listener closes → `helperEvents.failed` → the watcher closes the helper → `error`, `halted`.
 3. Rollback fails → `failure rollback`, `stopped` → the same path with the cleanup reason. A cleanup failure while quitting is the exit error.
 4. The control connection closes without `stopped` → the same path. Connect cannot confirm cleanup and says so. A session that ends during a request sends the request first, so that the last lines of the helper arrive.
-5. The helper does not answer `pause` within 20 seconds → the cleanup reason as `error`, `paused`, and the control connection is closed. `r`, `pair` and a resumed attempt take the same path. `q` and a signal return it as the exit error.
-6. The waiting helper ends during a browser session → the reason is kept → a reply with All apps on → `error`, `paused`.
+5. The helper does not answer `pause` within 20 seconds → the cleanup reason as `error`, `halted`, and the control connection is closed. `r`, `pair` and a resumed attempt take the same path. `q` and a signal return it as the exit error.
+6. The waiting helper ends during a browser session → the reason is kept → a reply with All apps on → `error`, `halted`.
+7. The phone answers with its identity only while a helper waits → the helper is ended → `error`, `halted`, since the next one needs a prompt.
 
 ### T73 · Approval cannot be read
 
@@ -98,14 +100,14 @@ The user can fix a data limit, a paused share or an old grant on the phone. Conn
 ### T75 · Something on the laptop is in the way
 
 1. Another VPN owns the routes → `setupRoutes` fails and rolls back → `failure routes`, `lost`. DNS and the adapter have their own reason.
-2. `monitor.watch` finds the link in `networks()` → `@zrelay error <reason>`, wait as in T70, the helper stays. The link is gone → `@zrelay disconnected <lost phone>`.
+2. `monitor.watch` finds the link in `networks()` → `@zrelay error <reason>`, wait as in T70, the helper stays. The link is gone, now or at a later tick → `@zrelay disconnected <lost phone>`.
 3. The next attempts fail the same way → nothing is shown.
 4. The user closes the VPN → the next attempt reaches `ready` → `@zrelay tunnel <host>`.
 
 ### T76 · A helper for one tunnel ends
 
-1. A check of the helper fails → the reason as text for the terminal → `failure <code>` → `stopped` → `helperEvents.failed` → `@zrelay error <reason>`, `paused`.
-2. Connect notices first that the link is gone, that the phone is silent for 12 seconds or that it started a new sharing session → `@zrelay error <reason>`, `paused` → control connection closed → rollback → `stopped`.
+1. A check of the helper fails → the reason as text for the terminal → `failure <code>` → `stopped` → `helperEvents.failed` → `@zrelay error <reason>`, `halted`.
+2. Connect notices first that the link is gone, that the phone is silent for 12 seconds or that it started a new sharing session → `@zrelay error <reason>`, `halted` → control connection closed → rollback → `stopped`.
 3. `r` → `searching` → approval check → `connecting` → a new administrator prompt.
 
 ## Error paths

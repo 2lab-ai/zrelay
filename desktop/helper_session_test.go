@@ -365,7 +365,7 @@ func TestRequestedDefaultRouteIsRequired(t *testing.T) {
 	h.want("ready")
 	h.owner.Store(0)
 	h.tick(3 * time.Second)
-	h.want(fullUnavailable.Error(), "stopped")
+	h.want(fullUnavailable.Error(), "failure routes", "stopped")
 	if err := h.exit(); !errors.Is(err, fullUnavailable) {
 		t.Fatal(err)
 	}
@@ -373,15 +373,17 @@ func TestRequestedDefaultRouteIsRequired(t *testing.T) {
 }
 
 func TestHelperWithoutKeepEndsOnFirstMiss(t *testing.T) {
-	h := newHelperLab(t, func(v *networkRequest) { v.UI, v.Keep = false, false })
-	h.want("ready")
-	h.answer.Store(int64(invalidProof))
-	h.tick(3 * time.Second)
-	h.want(fullUnavailable.Error(), "stopped")
-	if err := h.exit(); !errors.Is(err, fullUnavailable) {
-		t.Fatal(err)
+	for proof, code := range map[proofResult]string{invalidProof: "failure link", refusedProof: "failure approval"} {
+		h := newHelperLab(t, func(v *networkRequest) { v.UI, v.Keep = false, false })
+		h.want("ready")
+		h.answer.Store(int64(proof))
+		h.tick(3 * time.Second)
+		h.want(fullUnavailable.Error(), code, "stopped")
+		if err := h.exit(); !errors.Is(err, fullUnavailable) {
+			t.Fatal(err)
+		}
+		h.clean()
 	}
-	h.clean()
 }
 
 func (h *helperLab) stallFor(checks int, now *packetSession) {

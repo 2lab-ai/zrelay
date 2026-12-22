@@ -419,8 +419,10 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		}
 	}
 	loginHint()
+	var fault phone // Something on this laptop is in its way, and that is on screen.
 	// say shows a state that is not a reason of All apps.
 	say := func(state, detail string) {
+		fault = phone{}
 		if m.tunnels != nil {
 			m.tunnels.problem = ""
 		}
@@ -459,7 +461,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 		if m.tunnels.problem == state+text {
 			return false // On screen already, and nothing has changed since.
 		}
-		m.ui.emit(state, text)
+		say(state, text)
 		m.tunnels.problem = state + text
 		fmt.Println(text)
 		return true
@@ -484,17 +486,27 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 	}
 	// Ask twice. One failed system call is not a lost link.
 	linked := func(p phone) bool { return m.links().contains(p) || m.links().contains(p) }
-	// lose takes a tunnel down that comes back without the user. Whatever
-	// failed while the link went away failed because of that.
-	lose := func(reason error) {
-		state := "disconnected"
+	// cause is the lost link for everything that failed while it went away.
+	cause := func(reason error) error {
 		if (localFault(reason) || errors.Is(reason, errApprovalEnded)) && !linked(active.phone) {
-			reason = errPhoneSilent
-		} else if localFault(reason) {
-			state = "error"
+			return errPhoneSilent
 		}
+		return reason
+	}
+	// lose takes a tunnel down. It comes back without the user, unless that
+	// takes another administrator prompt.
+	lose := func(reason error) {
+		reason = cause(reason)
 		m.tunnels.backoff(active.phone)
-		show(state, connectReason(reason))
+		if text := m.tunnels.reason(reason); m.tunnels.once {
+			halted = text
+			ask()
+		} else if localFault(reason) {
+			show("error", text)
+			fault = active.phone
+		} else {
+			show("disconnected", text)
+		}
 		m.current.Store(nil)
 		if err := active.stop(); err != nil {
 			halt(err)
@@ -522,6 +534,10 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			return nil
 		case <-m.tunnels.ended():
 			opening, reason := m.tunnels.opening(), m.tunnels.gone()
+			if opening {
+				reason = cause(reason)
+			}
+			reason = m.tunnels.reason(reason)
 			if opening || active.close == nil && halted == nil {
 				halt(reason)
 			} else if halted == nil {
@@ -641,6 +657,9 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			if !hint && now.Sub(started) >= 15*time.Second && active.close == nil {
 				fmt.Println(msg("Check Wi-Fi and automatic connection on the phone. You can also restart with -host and the phone's IP.", "연결이 안 되면 휴대폰의 자동 연결 설정과 노트북 Wi-Fi를 확인하세요. -host 옵션에 휴대폰 IP를 지정해 다시 실행할 수도 있습니다."))
 				hint = true
+			}
+			if fault != (phone{}) && !m.tunnels.opening() && !linked(fault) {
+				show("disconnected", errPhoneSilent) // The link went away after the attempt.
 			}
 			if m.tunnels.silent() {
 				lose(errHelperSilent)
@@ -809,6 +828,9 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			if !useAllApps(q.phone, system, m.login != nil) {
 				say("browser", q.host)
 				fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대폰에서 이 노트북의 IP를 확인하고 승인하세요."))
+			}
+			if all && m.tunnels.problem != "" {
+				continue // The reason stays the last thing to read.
 			}
 			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())
 			if m.login == nil {

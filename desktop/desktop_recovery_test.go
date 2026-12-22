@@ -6,12 +6,14 @@ import (
 	"crypto/ecdsa"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,6 +69,7 @@ func (d *desktopTest) elevate(ctx context.Context, p phone, events helperEvents)
 		return nil, registrationError{fullUnavailable}
 	}
 	d.launches.Add(1)
+	d.link.Store(nil)
 	if keep := events.keep; keep != nil {
 		events.keep = func(link *helperLink) { d.link.Store(link); keep(link) }
 	}
@@ -142,15 +145,18 @@ func (d *desktopTest) returns(states ...string) {
 	if link != nil {
 		rows = link.reports.Load()
 	}
+	d.settled() // The wait counts from the end of the last attempt.
 	d.advance(retryMost)
 	d.send(d.p)
 	for _, state := range states {
 		d.want(state, d.p.host)
 	}
 	// Take the first row of this tunnel, so that checked counts its own.
-	if now := d.link.Load(); now != link {
+	if now := d.link.Load(); now == nil {
+		return // A helper for one tunnel.
+	} else if now != link {
 		d.rows(1)
-	} else if link != nil {
+	} else {
 		d.rows(rows + 1)
 	}
 }
@@ -339,6 +345,7 @@ func TestDesktopBacksOff(t *testing.T) {
 	}
 	d.offline.Store(false)
 	d.start()
+	d.settled() // The tunnel counts from here.
 	// A tunnel that lasted starts over with the shortest wait.
 	d.advance(retryMost)
 	d.lose()
@@ -569,37 +576,157 @@ func TestDesktopSurvivesSleep(t *testing.T) {
 }
 
 // A helper that waits needs a signed approval for each tunnel, and it takes
-// the default route as a preference.
+// the default route as a preference. The other one needs a new prompt.
 func TestDesktopHelperForOneTunnel(t *testing.T) {
-	for _, mode := range []string{"phone without signed approval", "required default route"} {
-		t.Run(mode, func(t *testing.T) {
-			d := newDesktopTest(t)
-			if mode == "required default route" {
-				macPrimaryRequested = true
+	failed, conflict := errors.New("private detail"), error(os.ErrExist)
+	for _, primary := range []bool{false, true} {
+		for name, tc := range map[string]struct {
+			end  func(*desktopTest)
+			want string
+		}{
+			"silent phone": {func(d *desktopTest) {
+				d.sys.answer.Store(int64(invalidProof))
+				d.helperTick()
+			}, "Lost contact with the phone. Check Wi-Fi"},
+			"approval ended": {func(d *desktopTest) {
+				d.sys.answer.Store(int64(refusedProof))
+				d.helperTick()
+			}, "approval ended"},
+			"link gone": {func(d *desktopTest) {
+				d.sys.links.Store(&linkTable{})
+				d.helperTick()
+			}, "Lost contact with the phone. Check Wi-Fi"},
+			"link gone first noticed here": {func(d *desktopTest) {
+				d.sys.links.Store(&linkTable{})
+				d.send(time.Now())
+			}, "Lost contact with the phone. Check Wi-Fi"},
+			"no reply":        {func(d *desktopTest) { d.send(time.Now().Add(systemTimeout + time.Second)) }, "Lost contact with the phone. Check Wi-Fi"},
+			"another session": {func(d *desktopTest) { d.send(restarted(d.p)) }, "new sharing session"},
+			"helper ended":    {func(d *desktopTest) { (*d.sys.kill.Load())() }, "helper stopped"},
+			"cleanup failed": {func(d *desktopTest) {
+				d.sys.restoreError.Store(&failed)
+				d.sys.answer.Store(int64(refusedProof))
+				d.helperTick()
+			}, "Could not confirm that network settings were restored"},
+			"route conflict":          {nil, "VPN"},
+			"default route went away": {func(d *desktopTest) { d.sys.owner.Store(0); d.helperTick() }, "VPN"},
+		} {
+			if name == "default route went away" && !primary {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s, primary %t", name, primary), func(t *testing.T) {
+				d := newDesktopTest(t)
+				macPrimaryRequested = primary
 				defer func() { macPrimaryRequested = false }()
-			} else {
-				d.check.Store(int64(identityProof))
-			}
-			d.up()
-			if d.link.Load() != nil {
-				t.Fatal("kept the helper")
-			}
-			d.sys.answer.Store(int64(invalidProof))
-			d.helperTick()
-			d.want("error")
-			d.helpers(0)
-			d.sys.clean()
-			d.sys.answer.Store(int64(approvalProof))
-			d.send(d.p)
-			d.quiet()
-			d.send("r")
-			d.want("disconnected")
-			d.want("searching")
-			d.start()
-			d.prompts(2)
-			d.finish()
-		})
+				if !primary {
+					d.check.Store(int64(identityProof))
+				}
+				output := captureStdout(t)
+				links := d.sys.links.Load()
+				if tc.end == nil {
+					d.sys.routeError.Store(&conflict)
+					d.begin()
+					d.send(d.p)
+					d.want("connecting")
+				} else {
+					d.up()
+					if d.link.Load() != nil {
+						t.Fatal("kept the helper")
+					}
+					d.send(d.p)
+					tc.end(d)
+				}
+				d.want("error", tc.want)
+				d.helpers(0)
+				d.sys.clean()
+				d.sys.answer.Store(int64(approvalProof))
+				d.sys.links.Store(links)
+				d.sys.restoreError.Store(nil)
+				d.sys.routeError.Store(nil)
+				d.quiet()
+				d.ignores(d.p)
+				d.p = restarted(d.p)
+				d.sys.session.Store(d.p.session)
+				d.ignores(d.p)
+				d.prompts(1)
+				d.send("r")
+				d.want("searching")
+				d.start()
+				d.prompts(2)
+				d.finish()
+				if text := output(); strings.Contains(text, "Proxy stopped") || !strings.Contains(text, tc.want) {
+					t.Errorf("the terminal shows %q", text)
+				}
+			})
+		}
 	}
+}
+
+func TestDesktopHelperForOneTunnelDoesNotAnswer(t *testing.T) {
+	d := newDesktopTest(t)
+	d.check.Store(int64(identityProof))
+	d.helper = scripted(func(line string) []string {
+		if line == "" {
+			return []string{"stopped"}
+		}
+		return nil
+	})
+	d.begin()
+	d.send(d.p)
+	d.want("connecting")
+	for end := time.Now().Add(5 * time.Second); !d.m.tunnels.allowed.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("not authorized")
+		}
+	}
+	for range int(helperSilence/time.Second) + 1 {
+		d.send(time.Now())
+	}
+	d.want("error", "helper stopped")
+	d.helpers(0)
+	d.ignores(d.p)
+	d.prompts(1)
+	d.finish()
+}
+
+// The phone can stop to sign its approval while a helper waits.
+func TestDesktopNeverReplacesAHelperByItself(t *testing.T) {
+	d := newDesktopTest(t)
+	d.up()
+	d.lose()
+	d.check.Store(int64(identityProof))
+	d.advance(retryMost)
+	d.send(d.p)
+	d.want("error", "helper stopped")
+	d.helpers(0)
+	d.ignores(d.p)
+	d.prompts(1)
+	d.send("r")
+	d.want("searching")
+	d.start()
+	d.prompts(2)
+	d.finish()
+}
+
+// captureStdout returns what the terminal shows until its result is called.
+// All goroutines that print must have ended by then.
+func captureStdout(t *testing.T) func() string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, text := os.Stdout, make(chan string, 1)
+	os.Stdout = w
+	go func() { b, _ := io.ReadAll(r); text <- string(b) }()
+	end := sync.OnceValue(func() string {
+		os.Stdout = old
+		w.Close()
+		defer r.Close()
+		return <-text
+	})
+	t.Cleanup(func() { end() })
+	return end
 }
 
 // scripted replaces the production helper. answer gets each control line, the
@@ -694,6 +821,37 @@ func TestDesktopNamesLocalFaults(t *testing.T) {
 		d.prompts(1)
 		d.finish()
 	})
+	t.Run("link gone later", func(t *testing.T) {
+		d := newDesktopTest(t)
+		conflict := error(os.ErrExist)
+		links := d.sys.links.Load()
+		d.sys.routeError.Store(&conflict)
+		d.begin()
+		d.send(d.p)
+		d.want("connecting")
+		d.want("error", "VPN")
+		d.sys.blinks.Store(1)
+		d.send(time.Now()) // One failed system call.
+		d.quiet()
+		d.sys.links.Store(&linkTable{})
+		d.send(time.Now())
+		d.want("disconnected", "Lost contact with the phone")
+		d.send(time.Now())
+		d.quiet()
+		d.sys.links.Store(links)
+		d.advance(retryMost)
+		d.send(d.p)
+		d.want("error", "VPN")
+		d.settled()
+		d.sys.routeError.Store(nil)
+		d.back()
+		d.sys.links.Store(&linkTable{})
+		d.send(time.Now()) // The helper judges the link of a tunnel that is up.
+		d.quiet()
+		d.sys.links.Store(links)
+		d.prompts(1)
+		d.finish()
+	})
 }
 
 // authorized waits until the administrator's answer has reached Connect.
@@ -765,6 +923,7 @@ func TestDesktopConnectingIsFollowed(t *testing.T) {
 			if d.registered.Load() != n+2 {
 				t.Fatal("not tried again by itself")
 			}
+			d.settled()
 		}
 		d.prompts(0)
 		d.refused.Store(false)
@@ -785,8 +944,12 @@ func TestDesktopConnectingIsFollowed(t *testing.T) {
 		d.want("disconnected", "Lost contact with the phone")
 		d.phoneSays(true, nil)
 		d.sys.links.Store(links)
+		d.settled()
+		d.advance(retryMost)
+		d.send(d.p)
+		d.want("connecting") // The prompt is still open.
 		answer <- nil
-		d.start()
+		d.want("tunnel")
 		d.prompts(1)
 		d.finish()
 	})
@@ -1160,6 +1323,26 @@ func TestDesktopPrompt(t *testing.T) {
 	}
 }
 
+// lapse loses the tunnel and resumes it. No status line tells when the loss
+// has arrived, so the phone answers until the tunnel is back.
+func (d *desktopTest) lapse() {
+	d.t.Helper()
+	d.sys.answer.Store(int64(invalidProof))
+	for range missLimit {
+		d.helperTick()
+	}
+	d.routes(0)
+	d.sys.answer.Store(int64(approvalProof))
+	for end := time.Now().Add(5 * time.Second); d.sys.routes.Load() == 0; d.settled() {
+		if time.Now().After(end) {
+			d.t.Fatal("no tunnel")
+		}
+		d.advance(retryMost)
+		d.send(d.p)
+	}
+	d.routes(1)
+}
+
 func (d *desktopTest) routes(n int32) {
 	d.t.Helper()
 	for end := time.Now().Add(5 * time.Second); d.sys.routes.Load() != n; time.Sleep(time.Millisecond) {
@@ -1176,22 +1359,70 @@ func TestDesktopTerminalRecovers(t *testing.T) {
 	d.begin()
 	d.send(d.p)
 	d.routes(1)
+	for end := time.Now().Add(5 * time.Second); d.m.tunnels.shown.Load() == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no tunnel")
+		}
+	}
 	for range 2 * int(helperSilence/time.Second) {
 		d.send(time.Now())
 	}
 	d.routes(1)
-	d.sys.answer.Store(int64(invalidProof))
-	for range missLimit {
-		d.helperTick()
-	}
-	d.routes(0)
-	d.sys.answer.Store(int64(approvalProof))
-	d.settled()
-	d.advance(retryMost)
-	d.send(d.p)
-	d.routes(1)
+	d.lapse()
 	d.prompts(1)
 	d.send("q")
+	d.exits("")
+	d.sys.clean()
+}
+
+// The reason stays the last thing to read while attempts repeat.
+func TestDesktopTerminalPrintsTheReasonOnce(t *testing.T) {
+	d := newDesktopTest(t)
+	d.m.ui = nil
+	conflict := error(os.ErrExist)
+	d.sys.routeError.Store(&conflict)
+	output := captureStdout(t)
+	d.begin()
+	for n := range int32(4) {
+		d.send(d.p)
+		for end := time.Now().Add(5 * time.Second); d.sys.opened.Load() <= n; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("not tried again by itself")
+			}
+		}
+		for end := time.Now().Add(5 * time.Second); !d.link.Load().waiting(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("no answer from the helper")
+			}
+		}
+		d.settled()
+		d.advance(retryMost)
+	}
+	d.send("q")
+	d.exits("")
+	text := output()
+	if n := strings.Count(text, errTunnelRoutes.Error()); n != 1 {
+		t.Errorf("printed the reason %d times", n)
+	}
+	const quit = "All apps disconnected. Press r to reconnect.\n"
+	if _, after, _ := strings.Cut(text, errTunnelRoutes.Error()+"\n"); after != quit {
+		t.Errorf("printed after the reason: %q", after)
+	}
+}
+
+// A terminal client can run in the background, where its input is closed.
+func TestDesktopTerminalGoesOnWithoutInput(t *testing.T) {
+	d := newDesktopTest(t)
+	d.m.ui = nil
+	d.begin()
+	d.send(d.p)
+	d.routes(1)
+	close(d.in)
+	d.settled()
+	d.routes(1)
+	d.lapse()
+	d.prompts(1)
+	d.cancel()
 	d.exits("")
 	d.sys.clean()
 }
@@ -1199,7 +1430,7 @@ func TestDesktopTerminalRecovers(t *testing.T) {
 func TestDesktopReasonsNameNoMac(t *testing.T) {
 	previous := language
 	defer func() { language = previous }()
-	reasons := []error{errPhoneSilent, errHelperSilent, errHelperStopped, errMenuRollback, adminNeeded, fullUnavailable}
+	reasons := []error{errPhoneSilent, errPhoneLost, errNewSession, errHelperSilent, errHelperStopped, errMenuRollback, errCleanup, adminNeeded, fullUnavailable}
 	for _, code := range []string{"admin", "approval", "link", "rollback", "dns", "adapter", "routes"} {
 		detail := menuFailureDetail("failure "+code, nil)
 		if detail == nil {

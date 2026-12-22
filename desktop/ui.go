@@ -117,6 +117,12 @@ var errCleanup = osError{
 	"네트워크 설정 복구를 확인하지 못했습니다. 노트북의 경로와 DNS를 확인하세요.",
 }
 
+// errPhoneLost is errPhoneSilent for a helper that Connect does not start again.
+var errPhoneLost = osError{
+	"Lost contact with the phone. Check Wi-Fi and retry.",
+	"휴대폰과 연결이 끊겼습니다. Wi-Fi를 확인하고 다시 시도하세요.",
+}
+
 var errNewSession = osError{
 	"The phone started a new sharing session.",
 	"휴대폰에서 공유를 새로 시작했습니다.",

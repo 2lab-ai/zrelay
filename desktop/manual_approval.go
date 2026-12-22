@@ -13,7 +13,7 @@ import (
 // Interactive manual clients authenticate only after the watcher has checked
 // the phone pin. Keep the same key while polling or reconnecting in this process.
 // One authorized helper serves every tunnel to the same phone key. The watcher
-// owns all fields except shown.
+// owns all fields except the atomic ones.
 type interactiveTunnel struct {
 	key      *ecdsa.PrivateKey
 	code     string
@@ -24,7 +24,8 @@ type interactiveTunnel struct {
 	clock    func() time.Time // paces automatic retries, nil selects time.Now
 
 	slot    helperSlot
-	attempt *helperAttempt                // of the current connection, nil for a one-time helper
+	once    bool                          // the helper serves one tunnel, and the next one needs the user
+	attempt *helperAttempt                // of the current connection
 	shown   atomic.Pointer[helperAttempt] // the attempt whose tunnel is up
 	allowed atomic.Bool                   // the administrator has agreed to the helper
 
@@ -107,14 +108,11 @@ func (g *interactiveTunnel) connect(ctx context.Context, p phone, events helperE
 		if err := g.end(); err != nil {
 			return nil, err
 		}
+		return nil, connectReason(errHelperStopped) // Never ask again without the user.
 	}
 	connecting := func() {
 		g.problem = ""
 		events.ui.emit("connecting", p.host)
-	}
-	if !keep {
-		connecting()
-		return g.launch(ctx, p, events)
 	}
 	// An automatic attempt leaves the reason on screen, unless the
 	// administrator is asked. A launch can still fail before that.
@@ -134,9 +132,13 @@ func (g *interactiveTunnel) connect(ctx context.Context, p phone, events helperE
 				}
 			}
 		}
+		g.once = !keep
 		g.allowed.Store(false)
 		g.slot.helper, err = openHelper(ctx, func(ctx context.Context, p phone, events helperEvents) (func() error, error) {
 			events.authorized = func() bool { g.allowed.Store(true); return true }
+			if !keep {
+				events.keep, events.lost = nil, nil
+			}
 			return g.launch(ctx, p, events)
 		}, a, false, show)
 	}
@@ -150,8 +152,12 @@ func (g *interactiveTunnel) connect(ctx context.Context, p phone, events helperE
 	return g.rest, nil
 }
 
-// rest takes the tunnel down and keeps the helper or its open prompt.
+// rest takes the tunnel down and keeps the helper or its open prompt, unless
+// they serve one tunnel.
 func (g *interactiveTunnel) rest() error {
+	if g.once {
+		return g.end()
+	}
 	g.shown.Store(nil)
 	g.attempt = nil
 	if h := g.slot.helper; h != nil {
@@ -182,6 +188,19 @@ func (g *interactiveTunnel) end() error {
 	return nil
 }
 
+// reason words err for the window.
+func (g *interactiveTunnel) reason(err error) error {
+	if g.once {
+		switch {
+		case errors.Is(err, errPhoneSilent):
+			return errPhoneLost
+		case errors.Is(err, errHelperSilent):
+			err = errHelperStopped
+		}
+	}
+	return connectReason(err)
+}
+
 // gone takes the reason why the helper ended by itself.
 func (g *interactiveTunnel) gone() error {
 	reason := g.slot.helper.reason
@@ -190,7 +209,7 @@ func (g *interactiveTunnel) gone() error {
 	if g.slot.close() != nil {
 		reason = errMenuRollback // Nobody confirmed the cleanup.
 	}
-	return connectReason(reason)
+	return reason
 }
 
 // status reports each change of the current tunnel, nil when it is ready.
@@ -211,8 +230,9 @@ func (g *interactiveTunnel) ended() <-chan struct{} {
 // opening is true from the request for a tunnel until it is lost.
 func (g *interactiveTunnel) opening() bool { return g != nil && g.attempt != nil }
 
-// up is true while the helper judges the phone and the link.
-func (g *interactiveTunnel) up() bool { return g != nil && g.shown.Load() != nil }
+// up is true while only the helper judges the phone and the link. For one
+// tunnel, this process does too.
+func (g *interactiveTunnel) up() bool { return g != nil && g.shown.Load() != nil && !g.once }
 
 // answer handles one status. ready is true if the tunnel is up now. The
 // answer to a prompt that an earlier session or link opened is a new request.
@@ -233,7 +253,7 @@ func (g *interactiveTunnel) show() {
 // no request, or sends no link statistics while its tunnel is up. The clock of
 // some systems goes on during sleep, and ticks do not.
 func (g *interactiveTunnel) silent() bool {
-	if !g.opening() || !g.allowed.Load() || g.up() && !g.stats {
+	if !g.opening() || !g.allowed.Load() || g.shown.Load() != nil && (g.once || !g.stats) {
 		return false
 	}
 	if link := g.slot.helper.link.Load(); link != nil {
