@@ -213,11 +213,12 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 			return
 		}
 		c.SetDeadline(time.Time{})
-		stop := context.AfterFunc(session, func() { c.CloseWrite(); c.SetReadDeadline(time.Now().Add(20 * time.Second)) })
+		app := newAppConn(c)
+		stop := context.AfterFunc(session, func() { app.CloseWrite(); c.SetReadDeadline(time.Now().Add(20 * time.Second)) })
 		defer stop()
 		var link *helperLink
 		if events.keep != nil {
-			link = newHelperLink(c, token, finished)
+			link = newHelperLink(app, token, finished)
 			events.keep(link)
 		}
 		ready := false
