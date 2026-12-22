@@ -65,7 +65,7 @@ public final class HomeStateTest {
         for(Trouble t:Trouble.values())for(boolean ko:new boolean[]{true,false}){
             assert !t.hop.name(ko).isEmpty()&&!t.title(ko).isEmpty()&&!t.detail(ko).isEmpty() : t;
             assert t.fix==Trouble.Fix.NONE||!t.fix.label(ko).isEmpty() : t;
-            assert !(t.title(ko)+t.detail(ko)).contains("휴대전화") : t;
+            for(String other:new String[]{"휴대전화","핸드폰","스마트폰"})assert !(t.title(ko)+t.detail(ko)).contains(other) : t;
         }
         // Only a restriction by an owner and a check that ends by itself leave nothing to tap.
         for(Trouble t:Trouble.values())

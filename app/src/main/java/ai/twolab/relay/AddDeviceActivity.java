@@ -21,6 +21,7 @@ import java.util.Set;
 /** Join, ask, connect. The screen follows the device and never grants access by itself. */
 public final class AddDeviceActivity extends RelayScreen {
     static final String PHONE = "ai.twolab.relay.PHONE";
+    static final int RESTART = RESULT_FIRST_USER;
     // The other device needs both hands. The code stays on the screen for a few minutes.
     private static final long STAY_ON = 5 * 60_000L;
     private final Handler clock = new Handler(Looper.getMainLooper());
@@ -140,40 +141,46 @@ public final class AddDeviceActivity extends RelayScreen {
         if (now == HomeState.Stage.ASKING && codeSheet != null) codeSheet.window.dismiss();
         if (phone && now == HomeState.Stage.JOINED && !steppedOnce) proxyStep = steppedOnce = true;
         stage.setVisibility(asked ? View.GONE : View.VISIBLE);
-        boolean done = now == HomeState.Stage.CONNECTED;
-        stageBusy.setVisibility(done ? View.GONE : View.VISIBLE);
-        stageMark.setVisibility(done ? View.VISIBLE : View.GONE);
-        set(stageText, done ? tr("Connected", "연결됨")
+        boolean done = now == HomeState.Stage.CONNECTED, offline = r.offline();
+        stageBusy.setVisibility(done || offline ? View.GONE : View.VISIBLE);
+        stageMark.setVisibility(done || offline ? View.VISIBLE : View.GONE);
+        stageMark.setImageResource(offline ? R.drawable.ic_alert : R.drawable.ic_check);
+        set(stageText, offline ? Trouble.NO_INTERNET.title(korean) : r.checking() ? Trouble.CHECKING.title(korean)
+                : done ? tr("Connected", "연결됨")
                 : now == HomeState.Stage.JOINED ? phone
                         ? tr("Joined the Wi-Fi. Waiting for its first website.", "Wi-Fi에 연결됨. 첫 웹사이트를 기다리는 중")
                         : tr("A device joined the Wi-Fi. Open zRelay on the laptop.", "기기가 Wi-Fi에 연결됨. 노트북에서 zRelay를 여세요")
                 : phone ? tr("Waiting for the other phone", "다른 휴대폰을 기다리는 중") : tr("Waiting for the laptop", "노트북을 기다리는 중"));
         String next = WifiJoinQr.identity(r.options.discovery, r.discoveryReady, r.fullFingerprint);
-        String key = done + "/" + proxyStep + "/" + iphone + "/" + next + "/" + r.discoveryFailed;
+        String key = done + "/" + offline + "/" + proxyStep + "/" + iphone + "/" + next + "/" + r.discoveryFailed
+                + "/" + (r.approvalCode() != null) + "/" + laterFull();
         if (!key.equals(drawn)) {
             drawn = key;
             identity = next;
-            draw(r, done);
+            draw(r, done, offline);
         }
         actions.setVisibility(asked ? View.GONE : View.VISIBLE);
         dock.setVisibility(asked || actions.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
 
-    private void draw(RelayService r, boolean done) {
+    /** The saved choice. It can differ from the running session, which keeps its own. */
+    private boolean laterFull() { return RelaySettings.load(this).allApps(); }
+
+    private void draw(RelayService r, boolean done, boolean offline) {
         if (qr != null) qr.clear();
         qr = null;
         body.removeAllViews();
         actions.removeAllViews();
-        if (done) drawDone(r);
+        if (done) drawDone(r, offline);
         else if (!phone) drawLaptop(r);
         else drawPhone(r);
     }
 
-    private void drawDone(RelayService r) {
-        text(body, phone ? tr("It can use the web now", "이제 웹을 쓸 수 있어요") : r.options.allApps()
+    private void drawDone(RelayService r, boolean offline) {
+        text(body, offline ? tr("It is connected and waits for the internet", "연결됐고 인터넷을 기다려요") : phone ? tr("It can use the web now", "이제 웹을 쓸 수 있어요") : r.options.allApps()
                 ? tr("Every app on it can go online now", "이제 모든 앱이 인터넷을 써요") : tr("It can use the web now", "이제 웹을 쓸 수 있어요"),
                 24, ink, true, 24);
-        text(body, phone ? tr("Apps that ignore the Wi-Fi proxy stay offline. Set the proxy back to None when you finish.",
+        text(body, offline ? Trouble.NO_INTERNET.detail(korean) : phone ? tr("Apps that ignore the Wi-Fi proxy stay offline. Set the proxy back to None when you finish.",
                         "Wi-Fi 프록시를 따르지 않는 앱은 인터넷이 안 돼요. 다 쓰면 프록시를 ‘없음’으로 되돌리세요.")
                 : tr("If the laptop asks for an administrator password, allow it there. It changes routes only while connected.",
                         "노트북에서 관리자 암호를 물으면 허용하세요. 연결된 동안에만 네트워크 경로를 바꿔요."), 16, muted, false, 12);
@@ -206,11 +213,40 @@ public final class AddDeviceActivity extends RelayScreen {
     }
 
     private void drawLaptop(RelayService r) {
-        if (identity == null) {
-            text(body, r.discoveryFailed ? Trouble.DISCOVERY.title(korean) : tr("Preparing the code…", "코드를 준비하고 있어요…"), 18, ink, true, 24);
-            if (r.discoveryFailed) text(body, Trouble.DISCOVERY.detail(korean), 15, muted, false, 8);
-            return;
+        if (identity != null) drawScan(r);
+        else {
+            text(body, r.discoveryFailed ? Trouble.DISCOVERY.title(korean) : tr("Preparing the code…", "코드를 준비하고 있어요…"), 21, ink, true, 24);
+            if (r.discoveryFailed) {
+                text(body, Trouble.DISCOVERY.detail(korean), 16, muted, false, 10);
+                button(actions, Trouble.DISCOVERY.fix.label(korean), ink, surface, v -> {
+                    setResult(RESTART);
+                    finish();
+                });
+            }
         }
+        LinearLayout more = list(body, 18);
+        item(more, 0, tr("Windows, Linux or no camera", "Windows · Linux · 카메라 없음"), tr("Join with the Wi-Fi password", "Wi-Fi 암호로 연결"),
+                v -> startActivity(new Intent(this, DetailsActivity.class)));
+        divider(more);
+        item(more, 0, tr("Get zRelay for the laptop", "노트북에 zRelay 설치"), tr("Download it from this phone", "이 휴대폰에서 바로 받기"),
+                v -> startActivity(new Intent(this, DetailsActivity.class).putExtra(DetailsActivity.SHOW, DetailsActivity.DOWNLOAD)));
+        if (r.approvalCode() != null) {
+            divider(more);
+            item(more, 0, tr("Show six-digit code", "6자리 코드 보기"), tr("Only if the Mac asks for it", "Mac에서 물을 때만 필요해요"), v -> showCode(r));
+        }
+        if (!r.options.allApps()) {
+            divider(more);
+            if (laterFull()) item(more, R.drawable.ic_check, tr("Every app from the next time you share", "다음 공유부터 모든 앱 사용"),
+                    tr("Stop sharing and start again to use it now.", "지금 쓰려면 공유를 종료하고 다시 시작하세요."), null);
+            else item(more, 0, tr("Let every app on the laptop go online", "노트북의 모든 앱에서 쓰기"),
+                    tr("Now only the web works. Applies next time you share.", "지금은 웹만 돼요. 다음 공유부터 적용돼요."), v -> {
+                        RelaySettings.setAllApps(this, true);
+                        render();
+                    });
+        }
+    }
+
+    private void drawScan(RelayService r) {
         showQr(WifiJoinQr.payload(r.ssid, r.pass, identity), tr("Wi-Fi QR code for the laptop", "노트북용 Wi-Fi QR 코드"), 270);
         step(1, tr("On the Mac, open zRelay and choose Scan Wi-Fi QR code.", "Mac에서 zRelay를 열고 ‘Wi-Fi QR 코드 스캔’을 누르세요."));
         step(2, tr("Hold this code up to the Mac’s camera.", "이 코드를 Mac 카메라에 비추세요."));
@@ -218,24 +254,6 @@ public final class AddDeviceActivity extends RelayScreen {
                 : tr("Tap Allow web here when the laptop asks.", "노트북의 요청이 뜨면 여기서 ‘웹 승인’을 누르세요."));
         text(body, tr("The code holds the Wi-Fi password. Show it only to a device you trust.",
                 "코드에 Wi-Fi 암호가 들어 있어요. 믿는 기기에만 보여 주세요."), 14, muted, false, 18);
-        LinearLayout more = list(body, 18);
-        item(more, 0, tr("Windows, Linux or no camera", "Windows · Linux · 카메라 없음"), tr("Join with the Wi-Fi password", "Wi-Fi 암호로 연결"),
-                v -> startActivity(new Intent(this, DetailsActivity.class)));
-        divider(more);
-        item(more, 0, tr("Get zRelay for the laptop", "노트북에 zRelay 설치"), tr("Download it from this phone", "이 휴대폰에서 바로 받기"),
-                v -> startActivity(new Intent(this, DetailsActivity.class).putExtra(DetailsActivity.DOWNLOAD, true)));
-        if (r.approvalCode() != null) {
-            divider(more);
-            item(more, 0, tr("Show six-digit code", "6자리 코드 보기"), tr("Only if the Mac asks for it", "Mac에서 물을 때만 필요해요"), v -> showCode(r));
-        }
-        if (!r.options.allApps()) {
-            divider(more);
-            item(more, 0, tr("Let every app on the laptop go online", "노트북의 모든 앱에서 쓰기"),
-                    tr("Now only the web works. Applies next time you share.", "지금은 웹만 돼요. 다음 공유부터 적용돼요."), v -> {
-                        RelaySettings.setAllApps(this, true);
-                        show(tr("Stop sharing and start again to use every app.", "공유를 종료하고 다시 시작하면 모든 앱을 쓸 수 있어요."));
-                    });
-        }
     }
 
     private void drawPhone(RelayService r) {
@@ -249,6 +267,7 @@ public final class AddDeviceActivity extends RelayScreen {
                     "‘인터넷 없음’이 떠도 연결을 유지하세요. 앱은 필요 없어요."), 16, ink, false, 8);
             text(body, tr("The code holds the Wi-Fi password. Show it only to a device you trust.",
                     "코드에 Wi-Fi 암호가 들어 있어요. 믿는 기기에만 보여 주세요."), 14, muted, false, 14);
+            text(body, tr("Network: ", "네트워크: ") + r.ssid, 14, muted, false, 10);
             button(actions, tr("It joined. Next", "연결했어요. 다음"), ink, surface, v -> {
                 proxyStep = steppedOnce = true;
                 scroll.scrollTo(0, 0);
@@ -273,11 +292,18 @@ public final class AddDeviceActivity extends RelayScreen {
 
         text(body, tr("Copy the values on that phone", "그 휴대폰에서 값 복사하기"), 18, ink, true, 28);
         text(body, tr("After it joins, scan this to open a page with copy buttons.", "Wi-Fi에 연결한 뒤 스캔하면 복사 버튼이 있는 페이지가 열려요."), 15, muted, false, 8);
-        showQr(WifiJoinQr.localUrl(r.address, r.options.port, "/guest"), tr("QR code for the setup page", "안내 페이지 QR 코드"), 210);
+        String page = WifiJoinQr.localUrl(r.address, r.options.port, "/guest");
+        showQr(page, tr("QR code for the setup page", "안내 페이지 QR 코드"), 210);
+        TextView address = text(body, page, 15, ink, true, 14);
+        address.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        address.setTextDirection(View.TEXT_DIRECTION_LTR);
         text(body, tr("If the page does not open, turn off mobile data on that phone and scan again.",
                 "페이지가 안 열리면 그 휴대폰의 모바일 데이터를 끄고 다시 스캔하세요."), 14, muted, false, 14);
         text(body, tr("Only apps that follow the Wi-Fi proxy go online. Set the proxy back to None when you finish.",
                 "Wi-Fi 프록시를 따르는 앱에서만 인터넷이 돼요. 다 쓰면 프록시를 ‘없음’으로 되돌리세요."), 14, muted, false, 10);
+        LinearLayout more = list(body, 18);
+        item(more, 0, tr("Use one address instead (PAC)", "주소 하나로 설정하기(PAC)"), tr("For Wi-Fi settings with automatic proxy", "Wi-Fi 설정에 ‘프록시 자동 구성’이 있을 때"),
+                v -> startActivity(new Intent(this, DetailsActivity.class).putExtra(DetailsActivity.SHOW, DetailsActivity.WEB)));
     }
 
     private void tab(LinearLayout parent, String name, boolean selected, Runnable pick) {
@@ -312,7 +338,8 @@ public final class AddDeviceActivity extends RelayScreen {
         Runnable tick = new Runnable() {
             @Override public void run() {
                 String value = code.display();
-                if (!resumed || value == null || r != RelayService.running || r.generation() != generation || r.approvalCode() != code) {
+                if (!resumed || value == null || r != RelayService.running || r.generation() != generation || r.approvalCode() != code
+                        || r.checking() || r.remainingBytes() == 0) {
                     s.window.dismiss();
                     return;
                 }

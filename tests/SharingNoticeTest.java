@@ -40,7 +40,7 @@ public final class SharingNoticeTest {
                 assert body.contains(ko?"10건":"10 service events");
                 assert body.contains(ko?"백그라운드":"background");
                 assert body.contains(ko?"공유가 허용된 회선":"where sharing is allowed");
-                assert !body.contains("휴대전화");
+                for(String other:new String[]{"휴대전화","핸드폰","스마트폰"})assert !body.contains(other);
                 for(String[] part:new SharingNotice(ko).parts(nearby,discovery,http,extended)){
                     assert part.length==2 && !part[0].isEmpty() && part[0].length()<=40 : "short titles";
                     assert body.contains(part[0]+"\n"+part[1]) : "the screen and the notice share every part";

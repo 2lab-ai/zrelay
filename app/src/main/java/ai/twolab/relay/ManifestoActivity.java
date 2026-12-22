@@ -30,8 +30,7 @@ public final class ManifestoActivity extends RelayScreen {
                         section=block(content,surface,14);
                         text(section,s,19,ink,true,0);
                     }else{
-                        text(section,s,15,section==header?paper:ink,false,12)
-                                .setTextIsSelectable(true);
+                        selectable(text(section,s,15,section==header?paper:ink,false,6));
                     }
                     continue;
                 }
@@ -43,7 +42,7 @@ public final class ManifestoActivity extends RelayScreen {
                 boolean quoted=s.startsWith("“")&&s.endsWith("”");
                 TextView para=text(section,s,quoted?18:16,intro?paper:ink,quoted,quoted?18:14);
                 para.setLineSpacing(dp(quoted?5:6),1f);
-                para.setTextIsSelectable(true);
+                selectable(para);
                 para.setAccessibilityHeading(false);
                 if(quoted) {
                     para.setPadding(dp(14),dp(8),dp(14),dp(8));

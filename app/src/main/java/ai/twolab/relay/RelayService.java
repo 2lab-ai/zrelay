@@ -51,7 +51,8 @@ public final class RelayService extends Service {
         event("Stop timer elapsed.","공유 자동 종료 시간이 지났어요.");
         finish(Trouble.TIMER);
     };
-    private String tr(String en,String ko){return options.korean?ko:en;}
+    private boolean korean;
+    private String tr(String en,String ko){return korean?ko:en;}
     long totalBytes(){return carriedBytes+(meter==null?0:meter.total());}
     long remainingBytes(){return meter==null?-1:meter.remaining();}
     void addGB(){if(meter!=null)meter.addGB();}
@@ -121,8 +122,12 @@ public final class RelayService extends Service {
     private boolean fast=true, dim;
     boolean dims(){return dim;}
     boolean steadyHeld(){return steady.held();}
-    /** The two power choices apply to the running session at once. */
-    void power(boolean fast,boolean dim){this.fast=fast;this.dim=dim;devicesChanged();}
+    /** The language and the two power choices apply to the running session at once. */
+    void apply(RelaySettings now){
+        korean=now.korean;fast=now.steady;dim=now.dim;
+        announced=-1; // A waiting request is announced again in the chosen language.
+        devicesChanged();
+    }
 
     // One path for every request, approval and revocation. The policy calls it from any thread.
     private final Runnable changed=this::devicesChanged;
@@ -162,7 +167,7 @@ public final class RelayService extends Service {
         String body=(next.mac==null?"IP "+next.ip:MacTrust.code(next.mac)+"  ·  IP "+next.ip)
                 +(waiting>1?tr("\n"+(waiting-1)+" more waiting","\n"+(waiting-1)+"대가 더 기다려요"):"");
         return new Notification.Builder(this,REQUESTS).setSmallIcon(R.drawable.status)
-                .setContentTitle(RequestPanel.title(next,options.korean))
+                .setContentTitle(RequestPanel.title(next,korean))
                 .setContentText(tr("Tap to compare and answer.","눌러서 비교하고 답하세요."))
                 .setStyle(new Notification.BigTextStyle().bigText(body+"\n"+tr("Tap to compare and answer.","눌러서 비교하고 답하세요.")))
                 .setContentIntent(open(3,REQUEST)).setAutoCancel(true)
@@ -448,7 +453,7 @@ public final class RelayService extends Service {
                 finish(null);return START_NOT_STICKY;
             }
         }else RelaySettings.clearSession(this);
-        fast=options.steady;dim=options.dim;
+        korean=options.korean;fast=options.steady;dim=options.dim;
         running=this;trouble=null;
         if(recovered)event("Android restarted the service.","Android가 공유 서비스를 다시 시작했어요.");
         else event(options.randomWifi?"Temporary Wi-Fi requested.":"Saved Wi-Fi requested.",

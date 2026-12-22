@@ -3,17 +3,29 @@ package ai.twolab.relay;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 /** The last service events. Android writes them without destinations, names or client addresses. */
 public final class HistoryActivity extends RelayScreen {
     private LinearLayout rows, answers;
+    private TextView now;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         heading(tr("Connection history", "연결 기록"));
-        rows = row(content, true, 0);
+        LinearLayout power = block(content, surface, 2);
+        text(power, tr("Right now", "지금 전원 상태"), 17, ink, true, 0);
+        now = text(power, "", 15, ink, false, 10);
+        text(power, tr("If sharing stops after lock, compare the times below. Low Power Standby can pause the network while the screen is off. In Android’s battery settings, choose Unrestricted for zRelay if you can.",
+                "잠근 뒤 공유가 끊기면 아래 시각과 비교하세요. 저전력 대기는 화면이 꺼진 동안 네트워크를 멈출 수 있어요. Android 배터리 설정에서 zRelay를 ‘제한 없음’으로 바꿀 수 있어요."), 14, muted, false, 8);
+        rows = row(content, true, 18);
         answers = row(dock, false, 0);
         load();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        SharingHistory.current(this, korean, status -> { if (!isFinishing() && !isDestroyed()) set(now, status); });
     }
 
     private void load() {
@@ -30,8 +42,8 @@ public final class HistoryActivity extends RelayScreen {
                 dock.setVisibility(View.GONE);
                 return;
             }
-            text(rows, tr("Last 10 events, newest first. The small line shows the power state at that time. It alone does not prove the cause.",
-                    "최근 10건을 새 기록부터 보여요. 작은 글씨는 그때의 전원 상태예요. 그것만으로 원인이 정해지지는 않아요."), 15, muted, false, 4);
+            text(rows, tr("Last 10 events, newest first. The small line shows the power state at that time. It alone does not prove the cause. ? means unknown.",
+                    "최근 10건을 새 기록부터 보여요. 작은 글씨는 그때의 전원 상태예요. 그것만으로 원인이 정해지지는 않아요. ?는 확인할 수 없는 값이에요."), 15, muted, false, 4);
             LinearLayout card = list(rows, 16);
             for (String event : all.split("\n\n")) {
                 // Date, event, then one or two lines about the power state.

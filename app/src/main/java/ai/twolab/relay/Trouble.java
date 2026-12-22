@@ -4,11 +4,11 @@ package ai.twolab.relay;
 enum Trouble {
     // The session cannot start or has ended.
     WIFI_OFF(Hop.WIFI, Fix.WIFI_SETTINGS, "Wi-Fi is off", "Wi-Fi가 꺼져 있어요",
-            "Turn Wi-Fi on and come back. You do not need to join a network.",
-            "Wi-Fi를 켜고 돌아오세요. 네트워크에 연결할 필요는 없어요."),
+            "Turn Wi-Fi on without joining a network. Sharing then starts by itself.",
+            "네트워크에 연결하지 말고 Wi-Fi만 켜세요. 공유가 이어서 시작돼요."),
     WIFI_JOINED(Hop.WIFI, Fix.WIFI_SETTINGS, "This phone is using another Wi-Fi", "휴대폰이 다른 Wi-Fi를 쓰고 있어요",
-            "Tap that network, disconnect it and come back. Leave Wi-Fi on.",
-            "연결된 네트워크를 눌러 연결 해제한 뒤 돌아오세요. Wi-Fi는 켜 두세요."),
+            "Tap that network, then Disconnect. Leave Wi-Fi on. Sharing then starts by itself.",
+            "연결된 네트워크를 누르고 ‘연결 해제’를 누르세요. Wi-Fi는 켜 두세요. 공유가 이어서 시작돼요."),
     WIFI_BUSY(Hop.WIFI, Fix.RETRY, "Another connection holds the Wi-Fi", "다른 연결이 Wi-Fi를 쓰고 있어요",
             "Turn off the phone’s own hotspot, Wi-Fi Direct and screen casting, then retry.",
             "휴대폰의 기본 핫스팟, Wi-Fi Direct, 화면 미러링을 끄고 다시 시도하세요."),

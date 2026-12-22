@@ -22,7 +22,7 @@ public final class ConsentActivity extends RelayScreen {
         }
         LinearLayout more = list(content, 26);
         item(more, 0, tr("Privacy policy", "개인정보 처리방침"), "", v -> openPrivacy());
-        LinearLayout answers = row(dock, largeText(), 0);
+        LinearLayout answers = row(dock, stacked(), 0);
         dock.setVisibility(View.VISIBLE);
         Button cancel = button(answers, tr("Cancel", "취소"), soft, ink, v -> finish());
         Button agree = button(answers, tr("Agree and start", "동의하고 시작"), ink, surface, v -> {
@@ -31,7 +31,7 @@ public final class ConsentActivity extends RelayScreen {
             finish();
         });
         for (Button b : new Button[]{cancel, agree}) b.setMinimumHeight(dp(56));
-        if (!largeText()) {
+        if (!stacked()) {
             LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) agree.getLayoutParams();
             p.width = 0;
             p.weight = 1;

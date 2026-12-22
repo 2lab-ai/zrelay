@@ -3,7 +3,6 @@ package ai.twolab.relay;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.os.SystemClock;
-import android.util.TypedValue;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -118,6 +117,7 @@ final class RequestPanel {
             remember = new CheckBox(o);
             remember.setText(o.tr("Remember this Mac", "이 Mac 기억"));
             remember.setTextSize(16);
+            o.flow(remember);
             remember.setTextColor(front);
             remember.setButtonTintList(ColorStateList.valueOf(front));
             remember.setMinHeight(o.dp(48));
@@ -137,7 +137,6 @@ final class RequestPanel {
         o.scroll.setOnScrollChangeListener((v, x, y, ox, oy) ->
                 who.setVisibility(showing() && y > box.getBottom() / 2 ? View.VISIBLE : View.GONE));
         LinearLayout pair = o.row(actions, false, 0);
-        pair.setBaselineAligned(false);
         Button block = o.button(pair, o.tr("Block", "차단"), o.soft, o.ink, v -> {
             if (guard.ready(request, SystemClock.elapsedRealtime())) answer(r, r.authorize(generation, c, false));
         });
@@ -179,9 +178,7 @@ final class RequestPanel {
         v.setLetterSpacing(0);
         v.setAccessibilityHeading(false);
         v.setTextDirection(View.TEXT_DIRECTION_LTR);
-        // A code broken over two lines is hard to compare, so growth stops at the card width.
-        float scaled = size * owner.getResources().getConfiguration().fontScale;
-        v.setTextSize(TypedValue.COMPLEX_UNIT_DIP, Math.min(scaled, widest));
+        owner.oneLine(v, size, widest);
     }
 
     private void answer(RelayService r, boolean done) {

@@ -44,10 +44,12 @@ public final class DimActivity extends Activity {
         getWindow().setAttributes(look);
         getWindow().setDecorFitsSystemWindows(false);
         words = new TextView(this);
-        words.setTextColor(0xff6a6a6a);
+        words.setTextColor(0xff7a7a7a);
         words.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         words.setGravity(Gravity.CENTER);
         words.setLineSpacing(0, 1.3f);
+        int side = Math.round(16 * getResources().getDisplayMetrics().density);
+        words.setPadding(side, 0, side, 0);
         frame = new FrameLayout(this);
         frame.setBackgroundColor(0xff000000);
         frame.addView(words, new FrameLayout.LayoutParams(-2, -2));
@@ -58,10 +60,8 @@ public final class DimActivity extends Activity {
         frame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t != ob - ot) v.post(this::move); });
         setContentView(frame);
         WindowInsetsController bars = frame.getWindowInsetsController();
-        if (bars != null) {
-            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            bars.hide(WindowInsets.Type.systemBars());
-        }
+        // Hiding the navigation bar too makes Android cover the screen with a full-screen hint.
+        if (bars != null) bars.hide(WindowInsets.Type.statusBars());
     }
 
     /** Another place every half minute, so no pixel shows the same text for long. */

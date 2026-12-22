@@ -11,7 +11,8 @@ import android.widget.TextView;
 
 /** Names, addresses and ports for setups that a QR code cannot do. Reached only by a tap. */
 public final class DetailsActivity extends RelayScreen {
-    static final String DOWNLOAD = "ai.twolab.relay.DOWNLOAD";
+    static final String SHOW = "ai.twolab.relay.SHOW";
+    static final int DOWNLOAD = 1, WEB = 2;
     private static final String HIDDEN = "••••••••";
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Runnable hide = () -> reveal(false);
@@ -49,9 +50,9 @@ public final class DetailsActivity extends RelayScreen {
                 : tr("The same name and password are used next time.", "다음 공유에도 같은 이름과 암호를 써요."), 14, muted, false, 12);
 
         LinearLayout laptop = card(tr("Laptop without the QR code", "QR 없이 노트북 연결"), 14);
-        lines(laptop, tr("1.  Join the Wi-Fi above. Stay connected if it says “No internet.”\n2.  Open zRelay on the laptop. Windows and Linux ask for the phone code the first time.\n3.  Compare the code and IP here, then tap Allow once.",
-                "1.  위 Wi-Fi에 연결하세요. ‘인터넷 없음’이 떠도 그대로 두세요.\n2.  노트북에서 zRelay를 여세요. Windows와 Linux는 처음에 휴대폰 코드를 물어요.\n3.  여기서 코드와 IP를 대조하고 ‘한 번 승인’을 누르세요."));
-        if (o.discovery && r.discoveryReady) copyable(laptop, tr("Phone code", "휴대폰 코드"), r.fingerprint, 22, false, 16);
+        lines(laptop, tr("1.  Join the Wi-Fi above. Stay connected if it says “No internet.”\n2.  Open zRelay on the laptop. Windows and Linux ask for the phone code the first time.\n3.  Compare the code and IP here, then tap Allow once. The laptop then shows Connected.",
+                "1.  위 Wi-Fi에 연결하세요. ‘인터넷 없음’이 떠도 그대로 두세요.\n2.  노트북에서 zRelay를 여세요. Windows와 Linux는 처음에 휴대폰 코드를 물어요.\n3.  여기서 코드와 IP를 대조하고 ‘한 번 승인’을 누르세요. 노트북에 ‘연결됨’이 표시돼요."));
+        if (o.discovery && r.discoveryReady) oneLine(copyable(laptop, tr("Phone code", "휴대폰 코드"), r.fingerprint, 22, false, 16), 22, 30);
         text(laptop, tr("The laptop asks for administrator access to route every app. Windows needs Wintun, Linux needs systemd-resolved.",
                 "모든 앱을 연결하려면 노트북에서 관리자 권한을 허용해야 해요. Windows에는 Wintun, Linux에는 systemd-resolved가 필요해요."), 14, muted, false, 14);
 
@@ -71,20 +72,30 @@ public final class DetailsActivity extends RelayScreen {
         text(web, tr("Mac: System Settings → Network → Wi-Fi → Details → Proxies.\nWindows: Settings → Network & internet → Proxy.\nPut the old setting back when you finish.",
                 "Mac: 시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시\nWindows: 설정 → 네트워크 및 인터넷 → 프록시\n다 쓰면 원래 설정으로 되돌리세요."), 14, muted, false, 14);
 
-        if (o.extended) {
+        if (o.extended || o.discovery) {
             LinearLayout expert = card(tr("Command line", "명령줄"), 14);
-            text(expert, "zrelay-connect -relay " + r.address + ":" + o.port, 15, ink, true, 12)
-                    .setTypeface(android.graphics.Typeface.MONOSPACE);
-            text(expert, tr("Add -tcp, -udp or -ping for one connection. -system sets the system proxy and -restore puts it back. -autostart enable starts Connect at login. If the laptop does not find this phone, add -host " + r.address + ".",
-                    "한 연결만 쓰려면 -tcp, -udp, -ping 중 하나를 붙이세요. -system은 시스템 프록시를 설정하고 -restore는 되돌려요. -autostart enable은 로그인할 때 Connect를 실행해요. 노트북이 이 휴대폰을 찾지 못하면 -host " + r.address + "를 붙이세요."), 14, muted, false, 10);
+            if (o.extended) {
+                text(expert, "zrelay-connect -relay " + r.address + ":" + o.port, 15, ink, true, 12)
+                        .setTypeface(android.graphics.Typeface.MONOSPACE);
+                text(expert, tr("Add -tcp, -udp or -ping for one connection.", "한 연결만 쓰려면 -tcp, -udp, -ping 중 하나를 붙이세요."), 14, muted, false, 10);
+            }
+            if (o.discovery) {
+                text(expert, tr("If the laptop does not find this phone, add -host " + r.address + ". -system sets the system proxy after you confirm it. Use -restore if Connect closed without putting it back.",
+                        "노트북이 이 휴대폰을 찾지 못하면 -host " + r.address + "를 붙이세요. -system은 확인을 받고 시스템 프록시를 설정해요. Connect가 되돌리지 못하고 닫혔으면 -restore를 쓰세요."), 14, muted, false, 10);
+                text(expert, tr("On Mac and Windows, -autostart enable starts Connect at login and -autostart disable stops that. A start at login never asks for administrator access. For every app on Windows and Linux, open Connect yourself after login.",
+                        "Mac과 Windows에서 -autostart enable은 로그인할 때 Connect를 실행하고 -autostart disable은 해제해요. 로그인할 때는 관리자 권한을 묻지 않아요. Windows와 Linux에서 모든 앱을 쓰려면 로그인한 뒤 Connect를 직접 여세요."), 14, muted, false, 10);
+                if (!o.extended) text(expert, tr("With All apps off, Connect opens a separate Chrome or Edge window. It closes when the connection ends, so save your work first.",
+                        "‘모든 앱’을 끄면 Connect가 별도 Chrome 또는 Edge 창을 열어요. 연결이 끝나면 창이 닫히니 먼저 작업을 저장하세요."), 14, ink, false, 10);
+            }
             if (!o.discovery) text(expert, tr("Discovery is off. For a matching IP, choose Manual laptop access → Allow all ports before you grant web access.",
                     "자동 검색이 꺼져 있어요. IP가 같으면 웹 승인 전에 노트북 수동 승인 → 모든 포트 허용을 누르세요."), 14, ink, false, 10);
         }
 
         LinearLayout now = card(tr("This session", "이번 공유"), 14);
         session = text(now, about(r), 14, muted, false, 12);
-        if (getIntent().getBooleanExtra(DOWNLOAD, false) && saved == null)
-            scroll.post(() -> scroll.scrollTo(0, Math.max(0, get.getTop() - dp(8))));
+        int section = getIntent().getIntExtra(SHOW, 0);
+        View first = section == DOWNLOAD ? get : web;
+        if (section != 0 && saved == null) scroll.post(() -> scroll.scrollTo(0, Math.max(0, first.getTop() - dp(8))));
     }
 
     private LinearLayout card(String title, int top) {
@@ -130,7 +141,7 @@ public final class DetailsActivity extends RelayScreen {
             if (file == null) continue;
             String title = (os.equals("macos") ? "Mac" : os.equals("windows") ? "Windows" : "Linux") + "  ·  "
                     + (cpu.equals("arm64") ? os.equals("macos") ? "Apple silicon" : "ARM64" : os.equals("macos") ? "Intel" : "x64");
-            item(s.body, 0, title, file.name, v -> {
+            item(s.body, 0, title, breakable(file.name), v -> {
                 s.window.dismiss();
                 checksum(file, os);
             });

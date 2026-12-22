@@ -110,6 +110,20 @@ public final class WifiHandoffTest {
         assert h.check(CONNECTED,4,true,10)==OPEN_SETTINGS;
         h.returned(600000);
         assert h.check(FREE,4,true,600000)==STOP : "stale request";
+        // The system screen opens only for the network. The permission dialog of a first start stays in front.
+        h.begin(5,false,0);
+        for(int i=0;i<5;i++)assert !h.leaving()&&h.free(FREE)==0 : "a permission dialog is not the Wi-Fi screen";
+        h.permissionResult(true);
+        assert !h.leaving()&&h.check(CONNECTED,5,true,10)==OPEN_SETTINGS&&h.leaving();
+        assert h.free(CONNECTED)==0&&h.free(FREE)==1&&h.free(UNKNOWN)==0 : "a network that is only changing is not gone";
+        assert h.free(FREE)==1&&h.free(FREE)==2 : "two reads in a row";
+        assert !h.expired(299_999)&&h.expired(300_000);
+        h.returned(1000);
+        assert !h.leaving()&&h.free(FREE)==0&&h.check(FREE,5,true,1000)==START&&!h.expired(900_000);
+        h.begin(6,true,0);
+        assert h.check(OFF,6,true,0)==OPEN_SETTINGS&&h.free(FREE)==1 : "each start counts again";
+        h.cancel();
+        assert !h.leaving()&&h.free(FREE)==0 : "cancel stops following the network";
         System.out.println("Wi-Fi handoff PASS: permissions, VPN, Settings return, delayed disconnect, cancel and stale requests");
     }
 }

@@ -30,6 +30,7 @@ import java.util.TreeSet;
 
 /** Edits a draft. A bar with Save and Discard stays in view while anything differs from the saved settings. */
 public final class SettingsActivity extends RelayScreen {
+    static final String PORT = "ai.twolab.relay.PORT";
     private EditText port, idle, stop, budget, name, pass, maxSessions;
     private Switch steady, dim, keepAwake, allApps, discovery, page, http, https, extended, randomWifi, splice;
     private RadioGroup language;
@@ -49,7 +50,9 @@ public final class SettingsActivity extends RelayScreen {
         LinearLayout speed = card(tr("Speed and battery", "속도와 배터리"), 2);
         steady = toggle(speed, tr("Keep the connection fast", "연결을 빠르게 유지"),
                 tr("Asks Android for low-latency Wi-Fi while a laptop uses All apps. Uses more battery.",
-                        "노트북이 ‘모든 앱’을 쓰는 동안 Android에 저지연 Wi-Fi를 요청해요. 배터리를 더 써요."), 8);
+                        "노트북이 ‘모든 앱’을 쓰는 동안 Android에 저지연 Wi-Fi를 요청해요. 배터리를 더 써요.")
+                        + (SteadyLink.lowLatency(Build.VERSION.SDK_INT) ? tr(" This phone applies it only while zRelay is on the screen. The next choice keeps it there.",
+                        " 이 휴대폰은 zRelay 화면이 켜져 있을 때만 적용해요. 아래 설정을 함께 켜면 계속 유지돼요.") : ""), 8);
         steady.setId(20);
         dim = toggle(speed, tr("Keep the screen on, dimmed", "화면을 켠 채 어둡게"),
                 tr("After 20 seconds without a touch the screen turns almost black but stays awake. It uses more battery than a screen that is off.",
@@ -88,12 +91,12 @@ public final class SettingsActivity extends RelayScreen {
         LinearLayout wifi = card(tr("Wi-Fi name and password", "Wi-Fi 이름과 암호"), 14);
         savedWifi = row(wifi, true, 0);
         text(savedWifi, savedName.isEmpty() ? tr("Leave both empty and zRelay creates them the first time you share.", "비워 두면 처음 공유할 때 자동으로 만들어요.")
-                : tr("Devices rejoin with the same name and password. Leave the password empty to keep it.", "기기가 같은 이름과 암호로 다시 연결돼요. 암호를 그대로 쓰려면 비워 두세요."), 14, muted, false, 8);
+                : tr("Devices rejoin with the same name and password. The password is encrypted on this phone. Leave it empty to keep it.", "기기가 같은 이름과 암호로 다시 연결돼요. 암호는 이 휴대폰에 암호화해 저장해요. 그대로 쓰려면 비워 두세요."), 14, muted, false, 8);
         name = field(savedWifi, tr("Wi-Fi name", "Wi-Fi 이름"), tr("1–32 characters", "1~32자"), false, 9);
-        pass = field(savedWifi, tr("Password", "암호"), savedName.isEmpty() ? tr("8–63 characters", "8~63자") : tr("Saved, encrypted on this phone", "저장됨, 휴대폰에 암호화"), true, 10);
+        pass = field(savedWifi, tr("Password", "암호"), savedName.isEmpty() ? tr("8–63 characters", "8~63자") : tr("Saved", "저장됨"), true, 10);
         pass.setOnFocusChangeListener((v, focus) -> { if (focus) secure(); });
         button(savedWifi, tr("New password", "새 암호 만들기"), soft, ink, v -> newPassword());
-        text(savedWifi, tr("Android adds DIRECT-zR- to a name that does not start with DIRECT-XX.", "DIRECT-XX로 시작하지 않는 이름 앞에는 DIRECT-zR-이 붙어요."), 14, muted, false, 12);
+        text(savedWifi, tr("Android adds DIRECT-zR- to a name that does not start with DIRECT-XX and may shorten it to 32 characters.", "DIRECT-XX로 시작하지 않는 이름 앞에는 DIRECT-zR-이 붙고, 32자까지 잘릴 수 있어요."), 14, muted, false, 12);
         randomWifi = toggle(wifi, tr("Use temporary Android hotspot", "Android 임시 핫스팟 사용"),
                 tr("Only if the private Wi-Fi does not open. Android picks a new name and password each time.",
                         "전용 Wi-Fi가 열리지 않을 때만 켜세요. 매번 새 이름과 암호를 써요."), 10);
@@ -101,7 +104,8 @@ public final class SettingsActivity extends RelayScreen {
 
         LinearLayout locale = card(tr("Language", "언어"), 14);
         language = new RadioGroup(this);
-        language.setOrientation(largeText() ? RadioGroup.VERTICAL : RadioGroup.HORIZONTAL);
+        language.setOrientation(stacked() ? RadioGroup.VERTICAL : RadioGroup.HORIZONTAL);
+        language.setBaselineAligned(false);
         locale.addView(language, new LinearLayout.LayoutParams(-1, -2));
         for (int id = 12; id <= 13; id++) {
             RadioButton choice = new RadioButton(this);
@@ -109,8 +113,9 @@ public final class SettingsActivity extends RelayScreen {
             choice.setText(id == 12 ? "English" : "한국어");
             choice.setTextColor(ink);
             choice.setTextSize(16);
+            flow(choice);
             choice.setMinHeight(dp(52));
-            language.addView(choice, largeText() ? new RadioGroup.LayoutParams(-1, -2) : new RadioGroup.LayoutParams(0, -2, 1));
+            language.addView(choice, stacked() ? new RadioGroup.LayoutParams(-1, -2) : new RadioGroup.LayoutParams(0, -2, 1));
         }
 
         LinearLayout expert = card(tr("Advanced", "고급"), 14);
@@ -127,9 +132,10 @@ public final class SettingsActivity extends RelayScreen {
         text(content, "2lab.ai  ·  zRelay " + version(), 14, muted, false, 18);
 
         LinearLayout answers = row(dock, true, 0);
-        text(answers, RelayService.running == null ? tr("You have unsaved changes.", "저장하지 않은 변경이 있어요.")
-                : tr("Unsaved. Speed and battery apply at once, the rest next time you share.", "저장하지 않았어요. 연결 유지와 화면은 바로, 나머지는 다음 공유부터 적용돼요."), 14, ink, false, 0);
-        LinearLayout pair = row(answers, false, 10);
+        TextView unsaved = text(answers, RelayService.running == null ? tr("You have unsaved changes.", "저장하지 않은 변경이 있어요.")
+                : tr("Unsaved. Speed, battery and language apply at once, the rest next time you share.", "저장하지 않았어요. 속도·배터리·언어는 바로, 나머지는 다음 공유부터 적용돼요."), 14, ink, false, 0);
+        if (low()) unsaved.setVisibility(View.GONE);
+        LinearLayout pair = row(answers, false, low() ? 0 : 10);
         discardButton = button(pair, tr("Discard", "되돌리기"), soft, ink, v -> { populate(loaded); restoreNames(); changed(); });
         saveButton = button(pair, tr("Save", "저장"), ink, surface, v -> save());
         LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) saveButton.getLayoutParams();
@@ -178,6 +184,19 @@ public final class SettingsActivity extends RelayScreen {
         content.requestFocus();
         if (Build.VERSION.SDK_INT >= 33) Back.watch(this);
         changed();
+        if (saved == null) showPort(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        showPort(intent);
+    }
+
+    /** The home screen names the port as the cause, so this opens at that field. */
+    private void showPort(Intent intent) {
+        if (!intent.getBooleanExtra(PORT, false)) return;
+        showAdvanced(true);
+        port.post(port::requestFocus);
     }
 
     @Override public Object onRetainNonConfigurationInstance() {
@@ -355,7 +374,7 @@ public final class SettingsActivity extends RelayScreen {
         if (!pathChanged()) {
             RelaySettings power = withPower(loaded);
             power.savePower(this);
-            applyPower(power);
+            applyNow(power);
             show(tr("Saved.", "저장했어요."));
             finish();
             return;
@@ -396,7 +415,7 @@ public final class SettingsActivity extends RelayScreen {
             boolean done = ok;
             runOnUiThread(() -> {
                 saving = false;
-                if (done) applyPower(draft);
+                if (done) applyNow(draft);
                 if (isFinishing() || isDestroyed()) return;
                 if (done) {
                     korean = draft.korean;
@@ -416,9 +435,10 @@ public final class SettingsActivity extends RelayScreen {
                 s.keepAwake, s.randomWifi, "", "", s.maxSessions, s.splice, s.extended, steady.isChecked(), dim.isChecked());
     }
 
-    private static void applyPower(RelaySettings s) {
+    /** Neither the language nor the two power choices need a new connection. */
+    private static void applyNow(RelaySettings s) {
         RelayService live = RelayService.running;
-        if (live != null) live.power(s.steady, s.dim);
+        if (live != null) live.apply(s);
     }
 
     private int read(EditText field, int low, int high, String label) {

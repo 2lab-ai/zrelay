@@ -43,8 +43,11 @@ abstract class RelayScreen extends Activity {
 
     final String tr(String en, String ko) { return korean ? ko : en; }
     int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
-    /** Side-by-side controls stack when the text is large. */
     boolean largeText() { return getResources().getConfiguration().fontScale >= 1.3f; }
+    /** Side-by-side controls stack when the text is large and the screen is narrow. */
+    boolean stacked() { return largeText() && getResources().getConfiguration().screenWidthDp < 480; }
+    /** A phone on its side. The dock then takes one row, so the text above it keeps its place. */
+    boolean low() { return getResources().getConfiguration().screenHeightDp < 480; }
 
     static String size(long bytes) {
         if (bytes < 1000) return bytes + " B";
@@ -128,6 +131,7 @@ abstract class RelayScreen extends Activity {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         item.setGravity(vertical ? Gravity.START : Gravity.CENTER_VERTICAL);
+        item.setBaselineAligned(false);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.topMargin = dp(top);
         parent.addView(item, p);
@@ -151,9 +155,7 @@ abstract class RelayScreen extends Activity {
         t.setIncludeFontPadding(false);
         t.setLineSpacing(dp(size <= 15 ? 4 : 2), 1f);
         t.setTypeface(Typeface.create("sans-serif", heavy ? Typeface.BOLD : Typeface.NORMAL));
-        // Korean words stay whole at the end of a line where Android can do it.
-        if (korean && Build.VERSION.SDK_INT >= 33)
-            t.setLineBreakWordStyle(android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE);
+        flow(t);
         if (heavy && size >= 17) {
             t.setLetterSpacing(-.015f);
             t.setAccessibilityHeading(true);
@@ -165,10 +167,21 @@ abstract class RelayScreen extends Activity {
         return t;
     }
 
+    /** Korean words stay whole at the end of a line where Android can do it, whatever the phone's own language. */
+    void flow(TextView t) {
+        t.setTextLocale(korean ? Locale.KOREAN : Locale.ENGLISH);
+        if (korean && Build.VERSION.SDK_INT >= 33)
+            t.setLineBreakWordStyle(android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE);
+    }
+
+    /** Lets a long name continue on the next line after a hyphen. */
+    static String breakable(String name) { return name.replace("-", "-\u200b"); }
+
     Button button(LinearLayout parent, String name, int fill, int color, View.OnClickListener action) {
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setText(name);
+        flow(b);
         b.setTextSize(16);
         b.setTextColor(color);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -201,16 +214,21 @@ abstract class RelayScreen extends Activity {
             v.setContentDescription(label);
             v.setTooltipText(label);
             v.setOnClickListener(action);
-            v.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-                @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
-                    super.onInitializeAccessibilityNodeInfo(host, info);
-                    info.setClassName(Button.class.getName());
-                }
-            });
+            asButton(v);
             v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), null, bg(WHITE, 24)));
             parent.addView(v, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
         return v;
+    }
+
+    /** A screen reader announces this view as a button. */
+    static void asButton(View v) {
+        v.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(Button.class.getName());
+            }
+        });
     }
 
     /** One tappable line: icon, name, an optional second line and an arrow. */
@@ -230,6 +248,7 @@ abstract class RelayScreen extends Activity {
         if (action != null) {
             line.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), null, bg(WHITE, 15)));
             line.setOnClickListener(action);
+            asButton(line);
             icon(line, R.drawable.ic_next, null, null).setImageTintList(ColorStateList.valueOf(muted));
         }
         return line;
@@ -264,13 +283,27 @@ abstract class RelayScreen extends Activity {
         words.setOrientation(LinearLayout.VERTICAL);
         line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         text(words, label, 14, muted, false, 0);
-        TextView shown = text(words, value, size, ink, true, 5);
+        TextView shown = text(words, breakable(value), size, ink, true, 5);
+        shown.setTag(value);
         shown.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         shown.setAccessibilityHeading(false);
         shown.setTextDirection(View.TEXT_DIRECTION_LTR);
         icon(line, R.drawable.ic_copy, tr("Copy ", "") + label + tr("", " 복사"),
-                v -> copy(label, shown.getTag() instanceof String ? (String) shown.getTag() : shown.getText().toString(), secret));
+                v -> copy(label, (String) shown.getTag(), secret));
         return shown;
+    }
+
+    /** Selecting starts with a touch, so a single line gets a full target too. */
+    void selectable(TextView paragraph) {
+        paragraph.setTextIsSelectable(true);
+        paragraph.setMinHeight(dp(48));
+        paragraph.setGravity(Gravity.CENTER_VERTICAL);
+    }
+
+    /** A code broken over two lines is hard to compare, so its growth stops at the width of a small screen. */
+    void oneLine(TextView v, int size, int widest) {
+        float scaled = size * getResources().getConfiguration().fontScale;
+        v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, Math.min(scaled, widest));
     }
 
     void copy(String label, String value, boolean secret) {
@@ -293,6 +326,7 @@ abstract class RelayScreen extends Activity {
         LinearLayout box = row(parent, true, top);
         Switch v = new Switch(this);
         v.setText(title);
+        flow(v);
         v.setTextSize(16);
         v.setTextColor(ink);
         v.setSwitchPadding(dp(14));
@@ -336,7 +370,24 @@ abstract class RelayScreen extends Activity {
             return b;
         }
 
-        Sheet show() { window.show(); return this; }
+        void show() {
+            closeSheet();
+            open = this;
+            window.show();
+        }
+    }
+
+    // One sheet at a time. It never outlives the screen that opened it.
+    private Sheet open;
+    boolean sheetOpen() { return open != null && open.window.isShowing(); }
+    void closeSheet() {
+        if (open != null) open.window.dismiss();
+        open = null;
+    }
+
+    @Override protected void onPause() {
+        closeSheet();
+        super.onPause();
     }
 
     // Small actions that several screens use.
@@ -346,8 +397,9 @@ abstract class RelayScreen extends Activity {
     final void openPrivacy() {
         startActivity(new Intent(this, ManifestoActivity.class).putExtra(ManifestoActivity.PRIVACY, true));
     }
-    void openSettings() {
-        startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    void openSettings(boolean port) {
+        startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.PORT, port)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
     Intent appDetails() {
         return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
