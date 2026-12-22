@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -613,5 +614,35 @@ func TestBusyPathIsNotRebuilt(t *testing.T) {
 	}
 	if checks <= stallChecks || h.opened.Load() != 2 {
 		t.Fatal("rebuilt on bytes that had just moved", checks)
+	}
+}
+
+// The session can end while a request is on its way. The request goes out
+// first, or the connection would be reset with the last lines of the helper.
+func TestSessionEndsAfterItsLastRequest(t *testing.T) {
+	listener := localTCP(t)
+	c, err := net.DialTCP("tcp4", nil, listener.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	root, err := listener.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	root.SetDeadline(time.Now().Add(10 * time.Second))
+	app := newAppConn(c)
+	const size = 16 << 20 // More than the socket buffers hold.
+	written, ended := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := app.Write(make([]byte, size)); written <- err }()
+	if _, err := io.ReadFull(root, make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	go func() { ended <- app.CloseWrite() }()
+	time.Sleep(20 * time.Millisecond)
+	n, err := io.Copy(io.Discard, root)
+	if err != nil || n != size-1 || <-written != nil || <-ended != nil {
+		t.Fatalf("request was cut after %d bytes: %v", n+1, err)
 	}
 }

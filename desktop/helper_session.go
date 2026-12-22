@@ -227,6 +227,28 @@ func (host tunnelHost) tunnel(ctx context.Context, c *controlConn, v networkRequ
 	}
 }
 
+// appConn sends requests and the end of the session one after the other. A
+// kernel can send a write that races with CloseWrite after the end. The reset
+// that follows would drop the last lines of the helper.
+type appConn struct {
+	*net.TCPConn
+	mu sync.Mutex
+}
+
+func newAppConn(c *net.TCPConn) *appConn { return &appConn{TCPConn: c} }
+
+func (c *appConn) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.TCPConn.Write(b)
+}
+
+func (c *appConn) CloseWrite() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.TCPConn.CloseWrite()
+}
+
 // helperLink is the app's end of an authorized control connection.
 type helperLink struct {
 	c        net.Conn
