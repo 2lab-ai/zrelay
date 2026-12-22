@@ -30,6 +30,7 @@ import java.util.Map;
 public final class MainActivity extends RelayScreen {
     private static final int PERMISSION = 8, CONSENT = 9;
     private static final long DIM_AFTER = 20_000;
+    static String WIFI_SCREEN = Settings.ACTION_WIFI_SETTINGS;
     private final Handler clock = new Handler(Looper.getMainLooper());
     private RequestPanel requests;
     private LinearLayout troubleBox, hero, live, devices, start;
@@ -41,6 +42,7 @@ public final class MainActivity extends RelayScreen {
     private WifiHandoff.Link blockedBy = WifiHandoff.Link.CONNECTED;
     private Sheet sheet;
     private boolean resumed, launching, restarting;
+    private int freeReads;
     private long touched;
     private String shownTroubles = "", shownDevices = "", shownStart = "";
     private final Map<String, HomeState.Speed> speeds = new HashMap<>();
@@ -55,6 +57,7 @@ public final class MainActivity extends RelayScreen {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (getIntent().hasExtra("panel")) WIFI_SCREEN = Settings.Panel.ACTION_WIFI;
         Object retained = getLastNonConfigurationInstance();
         if (retained instanceof WifiHandoff) handoff = (WifiHandoff) retained;
         text(head, "zRelay", 24, ink, true, 0);
@@ -197,11 +200,37 @@ public final class MainActivity extends RelayScreen {
     // Retain only the pending tap across rotation. A cold launch never resumes a request.
     @Override public Object onRetainNonConfigurationInstance() { return handoff; }
 
+    // Android does not let ordinary apps leave another network. Its settings do, in two taps.
     private void openWifiSettings() {
-        // Android does not let ordinary apps leave another network. Its settings do.
-        if (open(new Intent(Settings.ACTION_WIFI_SETTINGS), new Intent(Settings.Panel.ACTION_WIFI)))
-            show(wifiStep().detail(korean));
+        freeReads = 0;
+        String wifi = WIFI_SCREEN;
+        if (open(new Intent(wifi), new Intent(Settings.ACTION_WIFI_SETTINGS))) show(blockedBy == WifiHandoff.Link.OFF
+                ? tr("Turn Wi-Fi on. zRelay then continues by itself.", "Wi-Fi를 켜세요. zRelay가 이어서 시작해요.")
+                : tr("Tap the connected network, then Disconnect. zRelay then continues by itself.",
+                        "연결된 네트워크를 누르고 ‘연결 해제’를 누르세요. zRelay가 이어서 시작해요."));
+        clock.removeCallbacks(watch);
+        clock.postDelayed(watch, 500);
     }
+
+    /** Follows the network while Android's settings are open, then returns and goes on without a tap. */
+    private final Runnable watch = new Runnable() {
+        @Override public void run() {
+            clock.removeCallbacks(this);
+            if (!handoff.pending() || handoff.checking()) return;
+            // Two reads in a row, so a network that is only changing does not count as gone.
+            boolean free = WifiHandoffNetwork.read(MainActivity.this, RelaySettings.load(MainActivity.this).randomWifi) == WifiHandoff.Link.FREE;
+            freeReads = free ? freeReads + 1 : 0;
+            if (freeReads >= 2 && resumed) {
+                handoff.returned(SystemClock.elapsedRealtime());
+                continueStart();
+                return;
+            }
+            // Settings opened inside this task, so this only closes what the home screen started.
+            if (freeReads == 2) startActivity(new Intent(MainActivity.this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            clock.postDelayed(this, 500);
+        }
+    };
 
     private Trouble wifiStep() { return blockedBy == WifiHandoff.Link.OFF ? Trouble.WIFI_OFF : Trouble.WIFI_JOINED; }
 
@@ -213,8 +242,7 @@ public final class MainActivity extends RelayScreen {
         WifiHandoff.Link link = allowed ? WifiHandoffNetwork.read(this, options.randomWifi) : WifiHandoff.Link.UNKNOWN;
         if (link == WifiHandoff.Link.CONNECTED || link == WifiHandoff.Link.OFF) blockedBy = link;
         switch (handoff.check(link, RelaySettings.revision(this), allowed, SystemClock.elapsedRealtime())) {
-            // The home screen explains the step first. Its button opens Android's settings.
-            case OPEN_SETTINGS: break;
+            case OPEN_SETTINGS: openWifiSettings(); break;
             case RETRY: clock.postDelayed(checkWifi, 200); break;
             case STOP:
                 if (RelayService.running == null) RelayService.trouble =
@@ -226,13 +254,6 @@ public final class MainActivity extends RelayScreen {
             default: return;
         }
         render();
-    }
-
-    // Sharing goes on by itself once the other network is gone, by whichever settings screen.
-    private void watchWifi() {
-        if (!resumed || WifiHandoffNetwork.read(this, RelaySettings.load(this).randomWifi) != WifiHandoff.Link.FREE) return;
-        handoff.returned(SystemClock.elapsedRealtime());
-        continueStart();
     }
 
     private void launch() {
@@ -273,6 +294,7 @@ public final class MainActivity extends RelayScreen {
         Trouble left = RelayService.trouble;
         // Coming back with the cause removed clears its message. Starting stays a person's choice.
         if (left != null && left.fix == Trouble.Fix.PERMISSIONS && hasWifiPermission()) RelayService.trouble = null;
+        watch.run();
         continueStart();
         clock.removeCallbacks(refresh);
         refresh.run();
@@ -326,7 +348,6 @@ public final class MainActivity extends RelayScreen {
             renderHero(phase, r);
         }
         keepOn(r, sharing && r.dims(), asked || !troubles.isEmpty());
-        if (phase == HomeState.Phase.WIFI_SETTINGS) clock.post(this::watchWifi);
     }
 
     private void renderHero(HomeState.Phase phase, RelayService r) {
@@ -367,7 +388,7 @@ public final class MainActivity extends RelayScreen {
             case WIFI_SETTINGS: main(Trouble.Fix.WIFI_SETTINGS.label(korean), v -> openWifiSettings()); break;
             default:
                 switch (fix) {
-                    case WIFI_SETTINGS: main(fix.label(korean), v -> { requestAccess(); if (handoff.pending()) openWifiSettings(); }); break;
+                    case WIFI_SETTINGS: main(fix.label(korean), v -> requestAccess()); break;
                     case PERMISSIONS: main(fix.label(korean), v -> open(appDetails())); break;
                     case SETTINGS: main(fix.label(korean), v -> openSettings()); break;
                     default: main(fix.label(korean), v -> begin());
