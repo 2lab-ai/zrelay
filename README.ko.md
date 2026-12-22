@@ -38,7 +38,7 @@ zrelay
 
 | 운영체제 | ZIP에서 열 파일 | 앱 사용 방법 |
 |---|---|---|
-| macOS 12 이상 | `zRelay.app` | [메뉴 막대 아이콘](docs/CONNECT.md#mac-status-ko)에서 중계 연결, 인터넷, 이 Mac의 Tailscale 상태와 왕복 시간을 확인하세요. 아이콘을 누르면 연결 메뉴와 상세 정보가 나옵니다. |
+| macOS 12 이상 | `zRelay.app` | [메뉴 막대](docs/CONNECT.md#mac-status-ko)에 왕복 시간이 표시되고 확인할 일이 생기면 짧은 표시로 바뀝니다. 누르면 휴대전화, 인터넷, Tailscale 상태와 연결 메뉴가 나옵니다. |
 | Windows 10 버전 2004 이상 | `zRelay.exe` | 최소화하면 알림 영역에 표시됩니다. 아이콘을 클릭해 다시 여세요. `wintun.dll`은 실행 파일과 같은 폴더에 두세요. |
 | Linux | `zrelay` | GTK 3.24 이상이 있는 데스크톱에서 실행하세요. [Linux 네트워크 요구 사항](docs/CONNECT.md#수동-연결)을 확인하세요. |
 
@@ -66,13 +66,11 @@ Mac 메뉴를 쓰려면 먼저 앱을 설치하세요. 오프라인에서 앱을
 
 **모든 앱**으로 연결하면 메뉴 막대에 휴대전화의 서명 응답 시간이 표시됩니다. 다른 기기까지의 지연을 보려면 **Tailscale 기기 선택…**에서 이름을 고르고 **ping 시작**을 누르세요. **네트워크 상세 정보…**에서 최근 10회 ICMP 측정값과 경로, 휴대전화 응답 시간을 비교할 수 있습니다. **기기 ping 중지**를 누르면 선택이 지워집니다.
 
-**네트워크 및 ping 새로 고침**을 누르면 Google과 Cloudflare에 HTTPS 요청을 보냅니다. 앱을 시작할 때 **HTTPS 자동 확인**은 꺼져 있습니다. [상태 기호 읽는 법](docs/CONNECT.md#mac-status-ko)
+**인터넷** 옆의 **확인**이나 메뉴의 **네트워크 및 ping 새로 고침**을 누르면 Google과 Cloudflare에 HTTPS 요청을 보냅니다. 앱을 시작할 때 **HTTPS 자동 확인**은 꺼져 있습니다. [표시 읽는 법](docs/CONNECT.md#mac-status-ko)
 
-웹은 열리는데 Homebrew로 설치한 Tailscale이 제어 서버에 연결하지 못하면 **Tailscale 호환 모드**를 사용하세요. 휴대폰에서 **모든 앱**을 켜고, 등록한 휴대폰이 현재 Wi-Fi의 게이트웨이인지 확인하세요.
+Homebrew Tailscale을 위해 따로 켤 설정은 없습니다. 등록한 휴대폰이 Wi-Fi 게이트웨이이면 연결 중에는 zRelay가 임시 IPv4 기본 경로가 됩니다. 이더넷 같은 다른 연결이 기본 경로를 쓰고 있으면 Tailscale이 휴대전화를 거치지 않을 수 있다고 메뉴에 표시합니다. zRelay는 Tailscale 상태만 읽습니다. 로그인하거나 재시작하거나 설정을 바꾸지 않습니다.
 
-1. 이미 연결 중이라면 메뉴 막대에서 **연결 해제**를 누르세요. 터미널에서 Connect를 실행했다면 `q`와 Enter로 종료하세요. 자동 설정을 사용 중이면 `zRelay.command`를 열고 **자동 해제**를 선택하세요.
-2. 상단 메뉴 막대의 **zRelay → Tailscale 호환 모드**를 켜고 **연결**을 누르세요. 연결 중에는 터널이 IPv4 기본 경로가 됩니다.
-3. **연결됨 · 모든 앱**이 뜨면 **Tailscale 제어 경로 검사…**를 누르세요. `SystemDial connected=true`는 제어 서버까지 TCP 연결에 성공했다는 뜻입니다. 이 검사는 Tailscale 계정을 전환하거나 데몬을 재시작하지 않습니다.
+Tailscale 제어 서버까지의 경로를 확인하려면 연결한 뒤 **Tailscale 제어 경로 검사…**를 누르세요. `SystemDial connected=true`이면 TCP 연결에 성공한 것입니다.
 
 로그인 상태는 `tailscale status`로, 다른 기기와의 통신은 [피어 연결 검사](docs/CONNECT.md#ping과-tailscale)로 따로 확인하세요.
 

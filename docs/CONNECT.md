@@ -56,7 +56,7 @@ Extract the entire ZIP. Run one copy of Connect at a time. Quit a terminal sessi
 
 | Platform | Open | Controls |
 |---|---|---|
-| macOS 12+ | `zRelay.app` | Use [Mac menu approval](#approve-mac). While disconnected, choose **Tailscale compatibility** for the temporary IPv4 default. |
+| macOS 12+ | `zRelay.app` | Use [Mac menu approval](#approve-mac). Homebrew Tailscale needs no extra setting. |
 | Windows | `zRelay.exe` | Select **Connect**. Minimize to the notification area. Click the icon to reopen the window. Keep the Wintun DLL in the same folder. |
 | Linux | `zrelay` | Use a graphical session with GTK 3.24+ and select **Connect**. Keep the helper, desktop file and icon together. |
 
@@ -76,21 +76,41 @@ The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the
 
 ## Mac menu bar
 
-From left to right, the icons show zRelay’s connection, the Internet check (globe), local Tailscale status (T) and the round-trip time in milliseconds. Click the icons for the full labels. VoiceOver reads the connection state, the current measurement and any speed warning.
+The menu bar item shows the zRelay symbol and the round-trip time in milliseconds. If something needs attention, a short mark replaces the number. Click the item for the full status. VoiceOver reads the state, every hop and its latest result.
 
-| Indicator | How to read it |
+| Next to the symbol | What it means |
 |---|---|
-| zRelay | A plain link means disconnected. A circled link means All apps is connected. A key means pairing or approval is pending. |
-| Globe and T | ✓ means connected, × means unreachable or off, ! means check the menu for details and ? means no fresh result. The app reads Homebrew Tailscale’s local status every 15 seconds. That status expires after 25 seconds. |
-| Time | With All apps connected, the default is the signed phone response time. It expires after 9 seconds. Selecting a Tailscale device switches the display to its ping. A dash means no fresh reading. A single ! flags a slow response and !! flags a very slow one. |
+| Number | The latest round trip to your phone, or to the Tailscale device you selected. One second or more is shown in `s`. |
+| `>3 s` | The current ping has been waiting for over three seconds. |
+| × | The latest check of the phone or the selected device got no reply. |
+| – | No recent result. |
+| Triangle and phone | The phone has missed two checks in a row. zRelay keeps trying. |
+| Triangle and globe | The Internet does not reply or needs sign-in. |
+| Triangle and dot grid | Tailscale is offline or the selected device stopped replying. |
+| Triangle | The connection stopped. Open the menu for the reason. |
+| Key | Approve this Mac on the phone. |
+| Three dots | zRelay is looking for the phone or connecting. |
+| Circular arrows | zRelay is reconnecting by itself. |
 
-**Check a device.** With Homebrew Tailscale running, choose **Choose a Tailscale device…**, select a name or enter its IPv4 address in `100.64.0.0/10`, then click **Start ping**. The app checks ICMP about every 5 seconds, waiting for the previous check to finish. A separate probe after a reply reports **Direct** or **DERP** with a relay region when available. The path can change between probes. A peer reply alone cannot confirm Internet access or which connection carried it.
+A dimmed symbol without a mark means that zRelay is not connected.
 
-**Read a delay.** `>3 s…` means the check is still pending. `>3 s` means a reply took over three seconds. **Network details…** shows the last ten attempts with timestamps. Average, minimum and maximum use replies only. Loss counts timed-out pings among replies and timeouts. Unknown attempts are separate. Peer results expire after 35 seconds. **Stop peer ping** and **Quit zRelay** clear the selection and history. Disconnecting the relay alone leaves the checks running.
+**Read the panel.** The top line answers whether the connection works. The largest number is the current round trip, next to the recent replies. Below it, one line runs from this Mac through **Phone**, **Internet** and **Tailscale**. Each hop shows its state, latest value and age. A red × on the line marks where the connection breaks. Rates beside **This Mac** cover zRelay traffic only.
 
-**Check Internet access.** **Refresh network and ping** contacts Google and Cloudflare with HTTPS HEAD requests and refreshes the local and selected device checks. **Automatic HTTPS checks** are off at launch. Enable them to repeat the requests every 30 seconds. Both sites must return HTTP 204 for a check mark. One success means limited access. A redirect may indicate Wi-Fi sign-in. Open **Network details…** to see both results and elapsed times. Results expire after 45 seconds. These checks may use mobile data. [Privacy policy](../PRIVACY.md)
+**If the link drops,** zRelay reconnects by itself as soon as the phone is back. The same phone needs no click and no password until you choose **Disconnect** or quit. If the phone started a new sharing session, approve this Mac there again. zRelay stops and shows the reason if the phone declines this Mac or you cancel the macOS prompt.
 
-**Compare the links.** If the phone responds quickly but the selected device is slow, check its path and compare another device. If both slow down, check the local Wi-Fi and compare phone response times with the screen on and locked. Details show routing mode, interfaces, TCP and UDP counts, pending requests, DNS activity and connection limits. **zRelay tunnel** rates use tunnel traffic. **Mac total** includes other traffic on active Wi-Fi and Ethernet interfaces.
+**Retry without a password.** While the tunnel is up, **Retry connection** builds it again and keeps the administrator’s approval. It moves to the top of the menu if the phone, the Internet, Tailscale or the selected device does not reply or is slow. **Disconnect** gives the approval back, so the next **Connect** asks for the password.
+
+**Check a device.** With Homebrew Tailscale running, choose **Choose a Tailscale device…**, select a name or enter its IPv4 address in `100.64.0.0/10`, then click **Start ping**. The app checks ICMP about every 5 seconds, waiting for the previous check to finish. A separate probe after a reply reports a direct path or **DERP** with a relay region when available. The path can change between probes. A peer reply alone cannot confirm Internet access or which connection carried it. **Stop peer ping** and **Quit zRelay** clear the selection and history. Disconnecting the relay alone leaves the checks running.
+
+**Check Internet access.** Click **Check** beside **Internet** or choose **Refresh network and ping**. zRelay contacts Google and Cloudflare with HTTPS HEAD requests. **Automatic HTTPS checks** are off at launch. Enable them to repeat the requests every 30 seconds. Both sites must return HTTP 204 for a check mark. One success is shown as **Partly working**. A redirect may indicate sign-in. These checks may use mobile data. [Privacy policy](../PRIVACY.md)
+
+**Open Network details…** for the last ten attempts with timestamps, average, minimum and maximum, timeouts, interfaces, routing, TCP and UDP connections, traffic totals and both HTTPS results. The average covers replies only. A timeout is an open column with a cross and an attempt without a result is a dot. Results disappear when they get old: phone 9 seconds, Tailscale 25, selected device 35, Internet 45. Opening `zRelay.app` again from Finder or Spotlight also opens this window.
+
+**Compare the hops.** If the phone replies quickly but the selected device is slow, check its path and compare another device. If both slow down, check the local Wi-Fi and compare phone response times with the screen on and locked.
+
+**Tailscale** uses the phone while zRelay holds the temporary IPv4 default route. zRelay requests that route for every connection and reads Tailscale’s status without changing it. If another connection such as Ethernet keeps the default, the Tailscale hop says **May not use the phone**. **Check Tailscale control path…** appears while the route is active.
+
+**On a Mac with a camera housing,** macOS can run out of room for the item. If macOS reports the item hidden, zRelay drops the number and keeps the symbol. If the symbol is hidden too, a small capsule appears directly below the housing. Turn it off with **Show below the camera if hidden**. If you see neither, open `zRelay.app` again for the details window. Its **Menu** button has every control.
 
 ## All apps
 
@@ -344,7 +364,7 @@ ZIP을 받았다면 폴더 전체의 압축을 푸세요. Connect는 한 번에 
 
 | 플랫폼 | 실행 파일 | 사용 방법 |
 |---|---|---|
-| macOS 12 이상 | `zRelay.app` | [Mac 메뉴 막대에서 연결하고 휴대폰에서 승인](#approve-mac-ko)하세요. 임시 IPv4 기본 경로가 필요하면 연결 전에 **Tailscale 호환 모드**를 켜고 연결 후 **Tailscale 제어 경로 검사…**를 누르세요. |
+| macOS 12 이상 | `zRelay.app` | [Mac 메뉴 막대에서 연결하고 휴대폰에서 승인](#approve-mac-ko)하세요. Homebrew Tailscale을 위해 따로 켤 설정은 없습니다. |
 | Windows | `zRelay.exe` | 최소화하면 알림 영역에 표시됩니다. 아이콘을 클릭해 다시 여세요. Wintun DLL을 같은 폴더에 두세요. |
 | Linux | `zrelay` | GTK 3.24 이상이 있는 데스크톱에서 실행하세요. 연결 프로그램과 아이콘, 데스크톱 파일을 함께 두세요. |
 
@@ -364,21 +384,41 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 
 ### Mac 메뉴 막대
 
-왼쪽부터 zRelay 연결, 인터넷 검사(지구본), 이 Mac의 Tailscale 상태(T), 왕복 시간(ms)이 표시됩니다. 아이콘을 누르면 각 상태를 글로 확인할 수 있습니다. VoiceOver로 연결 상태와 현재 측정값, 지연 경고를 들을 수 있습니다.
+메뉴 막대에 zRelay 기호와 왕복 시간(ms)이 표시됩니다. 확인할 일이 생기면 숫자 대신 짧은 표시가 나옵니다. 누르면 전체 상태를 볼 수 있습니다. VoiceOver로 연결 상태와 구간별 최근 결과를 들을 수 있습니다.
 
-| 표시 | 읽는 법 |
+| 기호 옆 표시 | 뜻 |
 |---|---|
-| zRelay | 고리만 보이면 연결 해제, 원 안에 고리가 있으면 모든 앱 연결 상태입니다. 열쇠는 등록이나 승인을 기다린다는 뜻입니다. |
-| 지구본과 T | ✓는 연결됨, ×는 응답 없음 또는 꺼짐, !는 상세 확인 필요, ?는 최근 결과 없음입니다. Homebrew Tailscale의 로컬 상태는 15초마다 확인하고 25초 뒤에 만료됩니다. |
-| 시간 | 모든 앱으로 연결하면 기본으로 휴대전화의 서명 응답 시간이 나옵니다. 9초 뒤에 만료됩니다. Tailscale 기기를 선택하면 해당 기기의 ping으로 바뀝니다. 대시는 최근 측정값 없음, !는 느림, !!는 매우 느림을 뜻합니다. |
+| 숫자 | 휴대전화까지의 최근 왕복 시간입니다. Tailscale 기기를 선택했다면 그 기기까지의 시간입니다. 1초 이상은 `s`로 표시합니다. |
+| `>3 s` | 지금 보낸 ping을 3초 넘게 기다리고 있습니다. |
+| × | 휴대전화나 선택한 기기가 최근 확인에 응답하지 않았습니다. |
+| – | 최근 결과가 없습니다. |
+| 삼각형과 휴대전화 | 휴대전화가 두 번 연속 응답하지 않았습니다. 계속 확인합니다. |
+| 삼각형과 지구본 | 인터넷이 응답하지 않거나 로그인이 필요합니다. |
+| 삼각형과 점 격자 | Tailscale 연결이 끊겼거나 선택한 기기가 계속 응답하지 않습니다. |
+| 삼각형 | 연결이 멈췄습니다. 메뉴에서 이유를 확인하세요. |
+| 열쇠 | 휴대폰에서 이 Mac을 승인하세요. |
+| 점 세 개 | 휴대폰을 찾거나 연결하는 중입니다. |
+| 둥근 화살표 | 자동으로 다시 연결하는 중입니다. |
 
-**기기 확인** · Homebrew Tailscale이 실행 중일 때 **Tailscale 기기 선택…**에서 이름을 고르거나 `100.64.0.0/10` 범위의 Tailscale IPv4 주소를 입력하고 **ping 시작**을 누르세요. 약 5초마다 ICMP 요청을 보냅니다. 앞선 검사가 진행 중이면 끝날 때까지 기다립니다. 응답을 받으면 경로를 별도로 확인해 **직접 연결** 또는 **DERP**와 중계 지역을 표시합니다. 두 검사 사이에 경로가 바뀔 수 있습니다. 기기 응답만으로는 인터넷 접속 여부나 사용한 회선을 알 수 없습니다.
+기호만 흐리게 보이면 연결되지 않은 상태입니다.
 
-**지연 확인** · `>3 s…`는 검사 대기 중이고 `>3 s`는 응답에 3초 넘게 걸렸다는 뜻입니다. **네트워크 상세 정보…**에서 최근 10회 측정값과 시각을 확인하세요. 평균·최소·최대는 응답이 온 경우만 계산합니다. 손실은 응답과 시간 초과를 합한 횟수 중 시간 초과 횟수입니다. 미확인은 따로 표시합니다. 기기 측정값은 35초 뒤에 만료됩니다. **기기 ping 중지**나 **zRelay 종료**를 누르면 선택과 기록이 지워집니다. 중계 연결만 해제하면 검사는 계속됩니다.
+**패널 읽기** · 맨 위 줄에서 연결이 정상인지 확인하세요. 가장 큰 숫자가 현재 왕복 시간이고 옆에 최근 응답이 나옵니다. 그 아래에는 이 Mac에서 **휴대전화**, **인터넷**, **Tailscale**로 이어지는 선이 있습니다. 구간마다 상태와 최근 값, 확인한 지 얼마나 됐는지 표시합니다. 선 위의 빨간 ×가 끊긴 곳입니다. **이 Mac** 옆의 속도는 zRelay 통신량만 나타냅니다.
 
-**인터넷 확인** · **네트워크 및 ping 새로 고침**을 누르면 Google과 Cloudflare에 HTTPS HEAD 요청을 보내고 로컬 상태와 선택한 기기 응답을 다시 확인합니다. 앱을 시작할 때 **HTTPS 자동 확인**은 꺼져 있습니다. 켜면 30초마다 요청합니다. 두 곳 모두 HTTP 204가 오면 ✓가 표시됩니다. 한 곳만 성공하면 일부 제한으로 표시하고, 리디렉션은 Wi-Fi 로그인이 필요하다는 신호일 수 있습니다. **네트워크 상세 정보…**에서 두 곳의 응답과 소요 시간을 확인하세요. 결과는 45초 뒤에 만료됩니다. 모바일 데이터를 사용할 수 있습니다. [개인정보 처리방침](../PRIVACY.md#zrelay-개인정보-처리방침)
+**연결이 끊기면** 휴대폰이 돌아오는 대로 zRelay가 자동으로 다시 연결합니다. **연결 해제**를 누르거나 앱을 종료하기 전까지 같은 휴대폰이면 버튼을 누르거나 암호를 입력할 필요가 없습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 Mac을 다시 승인하세요. 휴대폰이 연결을 거절하거나 macOS 권한 창을 취소하면 재시도를 멈추고 이유를 표시합니다.
 
-**구간 비교** · 휴대전화 응답은 빠른데 선택한 기기만 느리면 경로를 확인하고 다른 기기와 비교하세요. 둘 다 느리면 Wi-Fi를 확인하고 휴대전화 화면을 켰을 때와 잠갔을 때의 응답 시간을 비교하세요. 상세 정보에서 경로 설정, 인터페이스, TCP·UDP 연결 수, 대기 요청, DNS 사용량과 연결 한도를 볼 수 있습니다. **zRelay 터널** 속도는 터널 통신량 기준입니다. **Mac 전체**에는 사용 중인 Wi-Fi와 이더넷의 다른 통신량도 포함됩니다.
+**암호 없이 다시 시도** · 터널이 연결된 동안 **연결 다시 시도**를 누르면 관리자 승인을 유지한 채 다시 연결합니다. 휴대전화, 인터넷, Tailscale, 선택한 기기가 응답하지 않거나 느리면 메뉴 맨 위로 올라옵니다. **연결 해제**를 누르면 승인도 끝나므로 다음에 **연결**할 때 암호를 묻습니다.
+
+**기기 확인** · Homebrew Tailscale이 실행 중일 때 **Tailscale 기기 선택…**에서 이름을 고르거나 `100.64.0.0/10` 범위의 Tailscale IPv4 주소를 입력하고 **ping 시작**을 누르세요. 약 5초마다 ICMP 요청을 보냅니다. 앞선 검사가 진행 중이면 끝날 때까지 기다립니다. 응답을 받으면 경로를 별도로 확인해 직접 연결인지 **DERP**를 경유하는지 중계 지역과 함께 표시합니다. 두 검사 사이에 경로가 바뀔 수 있습니다. 기기 응답만으로는 인터넷 접속 여부나 사용한 회선을 알 수 없습니다. **기기 ping 중지**나 **zRelay 종료**를 누르면 선택과 기록이 지워집니다. 중계 연결만 해제하면 검사는 계속됩니다.
+
+**인터넷 확인** · **인터넷** 옆의 **확인**이나 메뉴의 **네트워크 및 ping 새로 고침**을 누르면 Google과 Cloudflare에 HTTPS HEAD 요청을 보냅니다. 앱을 시작할 때 **HTTPS 자동 확인**은 꺼져 있습니다. 켜면 30초마다 요청합니다. 두 곳 모두 HTTP 204가 오면 ✓가 표시됩니다. 한 곳만 성공하면 **일부만 응답**으로 표시합니다. 리디렉션은 로그인이 필요하다는 신호일 수 있습니다. 모바일 데이터를 사용할 수 있습니다. [개인정보 처리방침](../PRIVACY.md#zrelay-개인정보-처리방침)
+
+**네트워크 상세 정보…**에서 최근 10회 측정값과 시각, 평균·최소·최대, 시간 초과 횟수, 인터페이스와 경로, TCP·UDP 연결 수, 누적 통신량, 두 사이트의 HTTPS 결과를 확인하세요. 평균은 응답이 온 경우만 계산합니다. 시간 초과는 ×가 든 빈 막대로, 결과가 없는 시도는 점으로 표시합니다. 오래된 값은 사라집니다. 휴대전화는 9초, Tailscale은 25초, 선택한 기기는 35초, 인터넷은 45초입니다. Finder나 Spotlight에서 `zRelay.app`을 다시 열어도 이 창이 나옵니다.
+
+**구간 비교** · 휴대전화 응답은 빠른데 선택한 기기만 느리면 경로를 확인하고 다른 기기와 비교하세요. 둘 다 느리면 Wi-Fi를 확인하고 휴대전화 화면을 켰을 때와 잠갔을 때의 응답 시간을 비교하세요.
+
+**Tailscale**은 zRelay가 임시 IPv4 기본 경로를 유지하는 동안 휴대폰을 거칩니다. zRelay는 연결할 때마다 이 경로를 요청하고, Tailscale은 상태만 읽을 뿐 설정을 바꾸지 않습니다. 이더넷 같은 다른 연결이 기본 경로를 쓰고 있으면 Tailscale 구간에 **다른 망을 쓸 수 있음**이 표시됩니다. **Tailscale 제어 경로 검사…**는 이 경로를 쓰는 동안 메뉴에 나타납니다.
+
+**카메라 영역이 있는 Mac**에서는 메뉴 막대 자리가 부족할 수 있습니다. 항목이 가려졌다고 macOS가 알리면 숫자를 빼고 기호만 표시합니다. 기호까지 가려지면 카메라 영역 바로 아래에 작게 표시합니다. 메뉴에서 **카메라에 가리면 아래에 표시**를 꺼도 됩니다. 둘 다 보이지 않으면 `zRelay.app`을 다시 열어 상세 창의 **메뉴** 버튼을 사용하세요.
 
 ### 모든 앱
 
