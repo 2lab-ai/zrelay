@@ -96,7 +96,7 @@ func TestFocus(t *testing.T) {
 		}
 		t.Fatal(name)
 	}
-	for _, from := range []string{"not-found", "pairing", "lost-long"} {
+	for _, from := range []string{"not-found", "pairing", "lost-phone-long"} {
 		for _, h := range []uintptr{ui.entry, ui.buttons[0], ui.buttons[1], ui.buttons[2]} {
 			for _, e := range all {
 				state(from)
