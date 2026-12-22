@@ -18,6 +18,10 @@ type muxStream struct {
 	c                        *muxCarrier
 	id                       uint32
 	udp                      bool
+	from                     laptopPort
+	out                      []muxFrame // for the carrier, oldest first
+	waiting, share           int        // bytes in out, bytes left in this turn
+	listed                   bool       // in one of the carrier's lists
 	writeMu                  sync.Mutex
 	ready, readFIN, writeFIN bool
 	send, recv               int
@@ -28,6 +32,44 @@ type muxStream struct {
 	asked                    time.Time // TCP open or first DNS query
 	dns                      bool      // waiting for the first DNS reply
 	err                      error
+}
+
+type muxFrame struct {
+	b  []byte
+	at time.Time
+}
+
+func (s *muxStream) popLocked() []byte {
+	b := s.out[0].b
+	s.out[0] = muxFrame{}
+	s.out = s.out[1:]
+	s.waiting -= len(b)
+	s.c.forgetLocked(b)
+	return b
+}
+
+// expireLocked drops datagrams that waited too long, which tells their sender to
+// slow down. One packet's worth always stays, so a link that pauses delays a DNS
+// query but does not lose it.
+func (s *muxStream) expireLocked() {
+	if !s.udp {
+		return
+	}
+	now := s.c.client.now()
+	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > muxDatagramAge {
+		s.popLocked()
+	}
+}
+
+// roomLocked makes a datagram flow replace its own oldest datagram once it has
+// too many waiting, or once UDP holds half of the carrier's queue. The other
+// half is left for TCP, which has to wait instead.
+func (s *muxStream) roomLocked() {
+	s.expireLocked()
+	c := s.c
+	if len(s.out) >= muxDatagrams || len(s.out) > 0 && (c.frames >= muxQueueFrames/2 || c.queued >= muxQueueBytes/2) {
+		s.popLocked()
+	}
 }
 
 func (s *muxStream) signalLocked() {
@@ -81,8 +123,16 @@ func (s *muxStream) retireLocked(err error, reset bool) {
 	c.buffered -= s.bytes
 	s.queue = nil
 	s.bytes = 0
-	if reset && !(s.writeFIN && s.readFIN) {
-		c.queueLocked(muxReset, s.id, nil)
+	c.unclaimLocked(s.from)
+	// After an orderly close the rest is still delivered. After a reset
+	// nobody reads it.
+	if closed := s.writeFIN && s.readFIN; !closed || !reset {
+		for len(s.out) > 0 {
+			s.popLocked()
+		}
+		if reset {
+			c.queueLocked(muxReset, s.id, nil)
+		}
 	}
 	s.signalLocked()
 }
@@ -153,7 +203,7 @@ func (s *muxStream) frameLocked(typ byte, b []byte) bool {
 }
 
 func (s *muxStream) answeredLocked() {
-	now := time.Now()
+	now := s.c.client.now()
 	s.c.client.paths.add(now, now.Sub(s.asked))
 }
 
@@ -228,7 +278,9 @@ func (s *muxStream) Write(p []byte) (int, error) {
 		if !s.writeBy.IsZero() && !time.Now().Before(s.writeBy) {
 			return written, os.ErrDeadlineExceeded
 		}
-		if full := c.fullLocked(); full || !s.udp && s.send == 0 {
+		if s.udp {
+			s.roomLocked()
+		} else if full := c.fullLocked(); full || s.send == 0 {
 			if err := s.waitLocked(c.client.ctx, full, s.writeBy); err != nil {
 				return written, err
 			}
@@ -240,7 +292,7 @@ func (s *muxStream) Write(p []byte) (int, error) {
 			s.send -= n
 		}
 		if s.dns && s.asked.IsZero() {
-			s.asked = time.Now()
+			s.asked = c.client.now()
 		}
 		c.queueLocked(muxData, s.id, p[:n])
 		written += n

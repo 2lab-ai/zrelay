@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -40,6 +41,8 @@ const (
 	muxCredit       = 65536
 	muxQueueBytes   = 16 << 20 // per carrier, allocated only as data arrives
 	muxQueueFrames  = 2048
+	muxDatagrams    = 512 // waiting per UDP flow
+	muxDatagramAge  = 200 * time.Millisecond
 )
 
 var errMuxProtocol = errors.New("zRelay: invalid multiplex response")
@@ -77,13 +80,14 @@ type muxClient struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	relay   relay
+	now     func() time.Time
 	limit   int
 	next    atomic.Uint32
 	live    atomic.Int32
 	opening flowCounts
 	mu      sync.Mutex
 	lanes   [muxCarriers]muxLane
-	udpLane *muxCarrier
+	udpLane *muxCarrier // most recent choice, for diagnostics
 	sources [2][]uint16
 	paths   *pathLog      // connection times, nil outside a packet session
 	timeout time.Duration // of one open, zero selects muxOpenTimeout
@@ -101,7 +105,7 @@ func newMuxClient(ctx context.Context, r relay, capacity int) *muxClient {
 	if capacity < 16 || capacity > muxMaxFlows {
 		capacity = muxMaxFlows
 	}
-	return &muxClient{ctx: ctx, cancel: cancel, relay: r, limit: capacity}
+	return &muxClient{ctx: ctx, cancel: cancel, relay: r, now: time.Now, limit: capacity}
 }
 
 func (m *muxClient) Close() error {
@@ -116,9 +120,74 @@ func (m *muxClient) Close() error {
 	return nil
 }
 
+// laptopPort is a UDP port that an app uses. Zero stands for TCP, and for UDP
+// on a phone that opens a new socket for every flow.
+type laptopPort struct {
+	ipv6 bool
+	port uint16
+}
+
+// The phone gives each laptop port one socket per carrier. A port therefore
+// stays on a carrier while any of its flows is live there: moving would change
+// the source port that its peers see.
+func (m *muxClient) homeLocked(from laptopPort) *muxCarrier {
+	for i := range m.lanes {
+		if c := m.lanes[i].carrier; c != nil {
+			c.mu.Lock()
+			ok := c.err == nil && c.ports[from] > 0
+			c.mu.Unlock()
+			if ok {
+				return c
+			}
+		}
+	}
+	return nil
+}
+
+// Claim the port before its stream exists, so that two first flows of one
+// port cannot end up on different carriers.
+func (m *muxClient) claimLocked(c *muxCarrier, from laptopPort) {
+	if from.port == 0 {
+		return
+	}
+	c.mu.Lock()
+	if c.ports == nil {
+		c.ports = make(map[laptopPort]int)
+	}
+	c.ports[from]++
+	c.mu.Unlock()
+	m.udpLane = c
+}
+
+func (c *muxCarrier) unclaimLocked(from laptopPort) {
+	if from.port == 0 {
+		return
+	}
+	if c.ports[from]--; c.ports[from] == 0 {
+		delete(c.ports, from)
+	}
+}
+
+func (m *muxClient) dialLocked(lane *muxLane) {
+	if lane.dialing != nil {
+		return
+	}
+	lane.dialing = make(chan struct{})
+	go func() {
+		c, err := m.dial()
+		m.mu.Lock()
+		lane.carrier, lane.err = c, err
+		lane.retryAt = m.now().Add(250 * time.Millisecond)
+		close(lane.dialing)
+		lane.dialing = nil
+		m.mu.Unlock()
+	}()
+}
+
 // One in-flight dial per lane. An individual canceled open cannot kill the
 // carrier being established for other users of the same tunnel.
-func (m *muxClient) carrier(ctx context.Context, source bool) (*muxCarrier, error) {
+func (m *muxClient) carrier(ctx context.Context, from laptopPort) (*muxCarrier, error) {
+	source := from.port != 0
 	// Grow only with demand so a small session does not occupy four of
 	// the phone's shared carrier permits.
 	lane := &m.lanes[muxCarriers-1]
@@ -136,14 +205,9 @@ func (m *muxClient) carrier(ctx context.Context, source bool) (*muxCarrier, erro
 			m.mu.Unlock()
 			return nil, m.ctx.Err()
 		}
-		// Keep a 503 fallback pinned even after the retry delay expires.
-		// Switching live carriers would change the phone's UDP source port.
-		if source && m.udpLane != nil {
-			c := m.udpLane
-			select {
-			case <-c.done:
-				m.udpLane = nil
-			default:
+		if source {
+			if c := m.homeLocked(from); c != nil {
+				m.claimLocked(c, from)
 				m.mu.Unlock()
 				return c, nil
 			}
@@ -153,48 +217,38 @@ func (m *muxClient) carrier(ctx context.Context, source bool) (*muxCarrier, erro
 			case <-c.done:
 				lane.carrier = nil
 			default:
-				if source {
-					m.udpLane = c
-				}
+				m.claimLocked(c, from)
 				m.mu.Unlock()
 				return c, nil
 			}
 		}
-		if lane.err != nil && time.Now().Before(lane.retryAt) {
-			err := lane.err
-			// Only a rejected carrier allocation is safe to redirect: no
-			// stream has been opened and no application data was transmitted.
-			if err == errRelayBusy {
-				for i := range m.lanes {
-					if c := m.lanes[i].carrier; c != nil {
-						c.mu.Lock()
-						ok := c.err == nil && !c.fullLocked() && c.lastID < math.MaxInt32
-						c.mu.Unlock()
-						if ok {
-							if source {
-								m.udpLane = c
-							}
-							m.mu.Unlock()
-							return c, nil
+		early := m.now().Before(lane.retryAt)
+		// Only a rejected carrier allocation is safe to redirect: no
+		// stream has been opened and no application data was transmitted.
+		// Asking the phone again must not hold up the flow either.
+		if lane.err == errRelayBusy {
+			for i := range m.lanes {
+				if c := m.lanes[i].carrier; c != nil {
+					c.mu.Lock()
+					ok := c.err == nil && c.lastID < math.MaxInt32
+					c.mu.Unlock()
+					if ok {
+						if !early {
+							m.dialLocked(lane)
 						}
+						m.claimLocked(c, from)
+						m.mu.Unlock()
+						return c, nil
 					}
 				}
 			}
+		}
+		if lane.err != nil && early {
+			err := lane.err
 			m.mu.Unlock()
 			return nil, err
 		}
-		if lane.dialing == nil {
-			lane.dialing = make(chan struct{})
-			go func() {
-				c, err := m.dial()
-				m.mu.Lock()
-				lane.carrier, lane.err = c, err
-				lane.retryAt = time.Now().Add(250 * time.Millisecond)
-				close(lane.dialing)
-				lane.dialing = nil
-				m.mu.Unlock()
-			}()
-		}
+		m.dialLocked(lane)
 		done := lane.dialing
 		m.mu.Unlock()
 		select {
@@ -245,7 +299,7 @@ func (m *muxClient) dial() (*muxCarrier, error) {
 	if err = conn.SetDeadline(time.Time{}); err != nil {
 		return nil, err
 	}
-	c := &muxCarrier{client: m, udpSource: m.relay.udpSource && offersUDPSource(res.Header), conn: conn, stopHook: stop, streams: make(map[uint32]*muxStream), wake: make(chan struct{}, 1), done: make(chan struct{})}
+	c := &muxCarrier{client: m, udpSource: m.relay.udpSource && offersUDPSource(res.Header), conn: conn, stopHook: stop, room: unsentGate(conn), streams: make(map[uint32]*muxStream), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	ok = true
 	go c.readLoop(in)
 	go c.writeLoop()
@@ -326,8 +380,11 @@ func (m *muxClient) openStream(ctx context.Context, dest string, udp bool, sourc
 	limit := cmp.Or(m.timeout, muxOpenTimeout)
 	ctx, cancel := context.WithTimeoutCause(ctx, limit, errMuxTimeout)
 	defer cancel()
-	source := udp && sourcePort != 0 && m.relay.udpSource
-	c, err := m.carrier(ctx, source)
+	var from laptopPort
+	if udp && m.relay.udpSource {
+		from = laptopPort{sourceIPv6, sourcePort}
+	}
+	c, err := m.carrier(ctx, from)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +393,7 @@ func (m *muxClient) openStream(ctx context.Context, dest string, udp bool, sourc
 		typ = muxOpenUDP
 	}
 	payload := binary.BigEndian.AppendUint16(addr.Addr().AsSlice(), addr.Port())
-	if source && c.udpSource {
+	if from.port != 0 && c.udpSource {
 		typ = muxOpenUDPSource
 		payload = binary.BigEndian.AppendUint16(payload, m.udpToken(sourceIPv6, sourcePort))
 	}
@@ -345,21 +402,25 @@ func (m *muxClient) openStream(ctx context.Context, dest string, udp bool, sourc
 		c.mu.Unlock()
 		return nil, c.err
 	}
-	if c.lastID == math.MaxInt32 || c.fullLocked() {
-		c.mu.Unlock()
-		return nil, errRelayBusy
-	}
-	if m.live.Add(1) > int32(m.limit) {
+	// A local backlog is no reason to refuse: the open passes it, and
+	// muxMaxOpening bounds how many can wait. Refusing here would also look
+	// like a busy phone and hold back flows on every other carrier.
+	busy := c.lastID == math.MaxInt32
+	if !busy && m.live.Add(1) > int32(m.limit) {
 		m.live.Add(-1)
+		busy = true
+	}
+	if busy {
+		c.unclaimLocked(from)
 		c.mu.Unlock()
 		return nil, errRelayBusy
 	}
 	// Registration and queue insertion share the same lock so concurrent
 	// dials cannot reorder stream IDs on the wire.
 	c.lastID++
-	s := &muxStream{c: c, id: c.lastID, udp: udp, send: muxCredit, recv: muxCredit}
+	s := &muxStream{c: c, id: c.lastID, udp: udp, from: from, send: muxCredit, recv: muxCredit}
 	if !udp {
-		s.asked = time.Now()
+		s.asked = m.now()
 	} else {
 		s.dns = addr.Port() == 53
 	}
@@ -397,11 +458,15 @@ type muxCarrier struct {
 	mu               sync.Mutex
 	lastID           uint32
 	streams          map[uint32]*muxStream
-	out              [][]byte
+	ports            map[laptopPort]int // live flows per laptop port
+	urgent           [][]byte           // opens and control frames
+	fresh, waiting   []*muxStream       // streams with data, see takeLocked
+	room             func(int) error    // waits until the kernel has fewer unsent bytes
 	wake             chan struct{}
 	windows          map[uint32][]byte
 	space            chan struct{}
-	queued, buffered int
+	queued, buffered int // bytes
+	frames           int
 	done             chan struct{}
 	err              error
 }
@@ -427,13 +492,14 @@ func (c *muxCarrier) stop(err error) {
 }
 
 func (c *muxCarrier) fullLocked() bool {
-	return len(c.out) >= muxQueueFrames-muxMaxOpening || c.queued >= muxQueueBytes
+	return c.frames >= muxQueueFrames-muxMaxOpening || c.queued >= muxQueueBytes
 }
 
-// DATA and OPEN stop at fullLocked. From then on each live stream can
-// contribute only one pending WINDOW, one FIN and one RESET. This bounds
-// excess control frames by 3*limit, even with thousands of simultaneous
-// closes, without allocating that much storage for a small session.
+// TCP data stops at fullLocked, and UDP well before it. From then on each live
+// stream can contribute only its OPEN, one datagram, one pending WINDOW, one
+// FIN and one RESET. This bounds the excess, even with thousands of
+// simultaneous closes, without allocating that much storage for a small
+// session.
 func (c *muxCarrier) queueLocked(typ byte, id uint32, p []byte) {
 	if typ == muxWindow {
 		if pending := c.windows[id]; pending != nil {
@@ -453,22 +519,106 @@ func (c *muxCarrier) queueLocked(typ byte, id uint32, p []byte) {
 		c.windows[id] = frame[7:]
 	}
 	c.queued += len(frame)
-	c.out = append(c.out, frame)
+	c.frames++
+	// Data keeps its order within a stream, and FIN follows the data. All
+	// other frames may overtake it.
+	if s := c.streams[id]; s != nil && (typ == muxData || typ == muxFin && len(s.out) > 0) {
+		s.out = append(s.out, muxFrame{frame, c.client.now()})
+		s.waiting += len(frame)
+		if !s.listed {
+			s.listed, s.share = true, muxTCPFrame
+			c.fresh = append(c.fresh, s)
+		}
+	} else {
+		c.urgent = append(c.urgent, frame)
+	}
 	select {
 	case c.wake <- struct{}{}:
 	default:
 	}
 }
 
+func (c *muxCarrier) forgetLocked(b []byte) {
+	c.queued -= len(b)
+	c.frames--
+	if c.space != nil && !c.fullLocked() {
+		close(c.space)
+		c.space = nil
+	}
+}
+
+// takeLocked picks the next frame. Streams take turns of about one TCP frame
+// each. A stream that had nothing waiting gets its first turn at once, so a
+// DNS query passes any bulk transfer. It then joins the others at the back,
+// even with nothing left to send, so no number of small flows can shut out a
+// large one. This is the scheduler of fq_codel (RFC 8290) without its hashing.
+func (c *muxCarrier) takeLocked() []byte {
+	if len(c.urgent) > 0 {
+		b := c.urgent[0]
+		c.urgent[0] = nil
+		c.urgent = c.urgent[1:]
+		if b[0] == muxWindow {
+			delete(c.windows, binary.BigEndian.Uint32(b[1:]))
+		}
+		c.forgetLocked(b)
+		return b
+	}
+	for {
+		list := &c.fresh
+		if len(*list) == 0 {
+			list = &c.waiting
+		}
+		if len(*list) == 0 {
+			return nil
+		}
+		s := (*list)[0]
+		if s.share > 0 {
+			s.expireLocked()
+			if len(s.out) > 0 {
+				b := s.popLocked()
+				s.share -= len(b)
+				return b
+			}
+		}
+		(*list)[0] = nil
+		*list = (*list)[1:]
+		switch {
+		case s.share <= 0:
+			s.share += muxTCPFrame
+			c.waiting = append(c.waiting, s)
+		case list == &c.fresh && len(c.waiting) > 0:
+			c.waiting = append(c.waiting, s)
+		default:
+			s.listed = false
+		}
+	}
+}
+
+// prepare waits a moment for the kernel to send most of what it has, so that
+// the next frame is chosen as late as possible. A kernel that needs longer is
+// slow, not dead: only a write that makes no progress ends the carrier.
+func (c *muxCarrier) prepare(limit int) error {
+	if c.room != nil {
+		if err := c.conn.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+			return err
+		}
+		if err := c.room(limit); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+			return err
+		}
+	}
+	return c.conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
+}
+
 func (c *muxCarrier) writeLoop() {
 	out := bufio.NewWriterSize(c.conn, 32<<10)
+	pace, batch := sendPace{limit: paceStart}, 0
 	for {
 		c.mu.Lock()
 		if c.err != nil {
 			c.mu.Unlock()
 			return
 		}
-		if len(c.out) == 0 {
+		if c.frames == 0 {
 			c.mu.Unlock()
 			select {
 			case <-c.done:
@@ -477,32 +627,29 @@ func (c *muxCarrier) writeLoop() {
 				continue
 			}
 		}
-		b := c.out[0]
-		c.out[0] = nil
-		c.out = c.out[1:]
-		if b[0] == muxWindow {
-			delete(c.windows, binary.BigEndian.Uint32(b[1:]))
-		}
-		c.queued -= len(b)
-		if c.space != nil && !c.fullLocked() {
-			close(c.space)
-			c.space = nil
-		}
-		flush := len(c.out) == 0
 		c.mu.Unlock()
-		if err := c.conn.SetWriteDeadline(time.Now().Add(15 * time.Second)); err != nil {
-			c.stop(err)
-			return
+		if batch == 0 {
+			if err := c.prepare(pace.limit); err != nil {
+				c.stop(err)
+				return
+			}
 		}
+		c.mu.Lock()
+		b := c.takeLocked()
+		batch += len(b)
+		idle := c.frames == 0
+		c.mu.Unlock()
 		if _, err := out.Write(b); err != nil {
 			c.stop(err)
 			return
 		}
-		if flush {
+		if idle || batch >= muxTCPFrame {
 			if err := out.Flush(); err != nil {
 				c.stop(err)
 				return
 			}
+			pace.sent(c.client.now(), batch, idle)
+			batch = 0
 		}
 	}
 }
