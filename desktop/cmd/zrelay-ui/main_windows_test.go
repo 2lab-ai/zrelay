@@ -1,90 +1,237 @@
 package main
 
 import (
-	"bufio"
-	"fmt"
-	"os"
-	"os/exec"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
-// A child process with the same stdio contract. It never touches a phone or routes.
-func TestUIChild(t *testing.T) {
-	if os.Getenv("ZRELAY_GUI_FIXTURE") != "enabled" {
-		return
+// openWindow creates the real window without a tray or an engine.
+func openWindow(t *testing.T, l locale) {
+	t.Helper()
+	runtime.LockOSThread()
+	prepare()
+	ui = window{testing: true, l: l}
+	if !ui.create() {
+		t.Fatal("the window was not created")
 	}
-	lines := bufio.NewScanner(os.Stdin)
-	fmt.Println("diagnostic output to ignore")
-	fmt.Println("@zrelay\tpairing\t")
-	for _, step := range []struct{ command, reply string }{
-		{"0123456789AB", "error\t잠시 후 재시도"},
-		{"r", "tunnel\t192.168.49.1"},
-		{"q", "disconnected\t"},
-	} {
-		if !lines.Scan() || lines.Text() != step.command {
-			t.Fatal("unexpected command")
-		}
-		fmt.Println("@zrelay\t" + step.reply)
-	}
+	user("ShowWindow", ui.hwnd, 4) // without activation
+	t.Cleanup(func() {
+		user("DestroyWindow", ui.hwnd)
+		runtime.UnlockOSThread()
+	})
 }
 
 func TestNativeControls(t *testing.T) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	ui = window{testing: true, locale: "ko"}
-	if !ui.create() || !ui.selfTest() {
+	openWindow(t, "ko")
+	if !ui.selfTest() {
 		t.Fatal("window self-test failed")
 	}
-	defer user("DestroyWindow", ui.hwnd)
-	const request = "AABB-CCDD-EEFF · 192.168.49.101"
-	ui.render(status{"approval", request})
-	if getText(ui.phone) != request {
-		t.Fatal("the Connect code and PC address must be visible without a phone label")
+	// The resource object that also gives zRelay.exe its icon.
+	if user("LoadImageW", ui.instance, 1, 1, 32, 32, 0) == 0 {
+		t.Fatal("the program has no icon")
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestUIChild$")
-	cmd.Env = append(os.Environ(), "ZRELAY_GUI_FIXTURE=enabled")
-	events := make(chan status, 10)
-	in, err := launch(cmd, func(s status) { events <- s })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
+	in, next := run(t, child("script"), func() {})
 	ui.stdin = in
+	ui.s.begin(time.Now())
 	read := func(state string) {
 		t.Helper()
-		select {
-		case s := <-events:
-			if s.state != state {
-				t.Fatalf("got %q, want %q", s.state, state)
-			}
-			ui.receive(s)
-		case <-time.After(10 * time.Second):
-			t.Fatal("no response")
-		}
+		ui.receive(next(state))
 	}
-	read("pairing")
-	setText(ui.code, "q")
-	ui.command(idAction)
-	if ui.current.state != "invalid" {
-		t.Fatal("accepted a command as a pairing code")
+	// A press arrives as the control sends it.
+	press := func(slot uintptr) {
+		user("SendMessageW", ui.hwnd, 0x111, idButton+slot, ui.buttons[slot])
 	}
-	setText(ui.code, "0123-4567-89ab")
-	ui.command(idAction)
-	read("error")
-	if getText(ui.detail) != "잠시 후 재시도" {
+	read(phasePairing)
+	if user("GetFocus") != ui.entry {
+		t.Fatal("the code entry must have the focus")
+	}
+	if got := user("SendMessageW", ui.hwnd, 0x400, 0, 0); got != 0x534b0000|idButton {
+		t.Fatalf("Enter must pair, got %#x", got)
+	}
+	setText(ui.entry, "q")
+	press(0)
+	if ui.s.phase != phaseInvalid || !strings.EqualFold(getText(ui.entry), "q") {
+		t.Fatal("a command must not pass for a pairing code, and the text stays for a correction")
+	}
+	setText(ui.entry, "0123-4567-89ab")
+	press(0)
+	if user("SendMessageW", ui.hwnd, 0x400, 0, 0) != 0 {
+		t.Fatal("Enter must not cancel the search")
+	}
+	read(phaseError)
+	if getText(ui.labels[labelNote]) != "잠시 후 재시도" || getText(ui.entry) != "" {
 		t.Fatal("lost the localized error")
 	}
-	ui.command(idAction)
-	read("tunnel")
-	ui.command(idPrimary)
-	read("disconnected")
-	if !ui.stopping || ui.current.state != "stopping" {
+	press(0)
+	read(phaseTunnel)
+	if user("GetWindowLongPtrW", ui.buttons[0], ^uintptr(15))&0x10000000 != 0 {
+		t.Fatal("a working connection offers Disconnect only")
+	}
+	press(1)
+	read(phaseLost)
+	if ui.s.phase != phaseStopping {
 		t.Fatal("failed to wait for the child")
 	}
-	read("exited")
-	if ui.stdin != nil || ui.stopping || getText(ui.primary) != "연결" {
+	read(phaseExited)
+	if ui.stdin != nil || ui.s.phase != phaseIdle || getText(ui.buttons[0]) != "연결(&C)" {
 		t.Fatal("disconnect failed")
+	}
+}
+
+// The keyboard stays on a control that is there, and never moves to Cancel by
+// itself.
+func TestFocus(t *testing.T) {
+	openWindow(t, "en")
+	all := examples("en")
+	state := func(name string) {
+		for _, e := range all {
+			if e.name == name {
+				put(e)
+				return
+			}
+		}
+		t.Fatal(name)
+	}
+	for _, from := range []string{"not-found", "pairing", "lost-long"} {
+		for _, h := range []uintptr{ui.entry, ui.buttons[0], ui.buttons[1], ui.buttons[2]} {
+			for _, e := range all {
+				state(from)
+				if !ui.has(h) {
+					break
+				}
+				user("SetFocus", h)
+				put(e)
+				now := user("GetFocus")
+				if now != ui.hwnd && !ui.has(now) || now == ui.buttons[1] && h != ui.buttons[1] {
+					t.Fatalf("%s after %s: the focus moved from %#x to %#x", e.name, from, h, now)
+				}
+				if got := user("SendMessageW", ui.hwnd, 0x400, 0, 0); now == ui.hwnd && got != 0 && got != 0x534b0000|idButton {
+					t.Fatalf("%s: Enter does %#x", e.name, got)
+				}
+			}
+		}
+	}
+	// Another window is active while the state changes.
+	for _, c := range []struct {
+		name string
+		want uintptr
+	}{{"pairing", ui.entry}, {"not-found", ui.buttons[2]}, {"denied", ui.buttons[0]}, {"lost-phone", ui.hwnd}} {
+		state("not-found")
+		user("SetFocus", ui.buttons[2])
+		user("SendMessageW", ui.hwnd, 0x06, 0, 0) // WM_ACTIVATE
+		user("SetFocus", 0)
+		state(c.name)
+		user("SetFocus", 0)
+		user("SendMessageW", ui.hwnd, 0x06, 1, 0)
+		if got := user("GetFocus"); got != c.want {
+			t.Errorf("%s: the window came back with the focus on %#x, not on %#x", c.name, got, c.want)
+		}
+	}
+}
+
+// A code that does not match stays for a correction, selected as a whole.
+func TestCodeStays(t *testing.T) {
+	openWindow(t, "en")
+	ui.s.begin(ui.now())
+	for i, c := range []struct{ answer, kept string }{{phaseInvalid, "0123456789AB"}, {phasePairing, "0123456789AB"}, {phaseApproval, ""}} {
+		ui.receive(status{phasePairing, ""})
+		setText(ui.entry, "0123456789AB")
+		ui.s.code(pairingCode(getText(ui.entry)), ui.now())
+		ui.refresh()
+		ui.receive(status{c.answer, ""})
+		if got := getText(ui.entry); got != c.kept {
+			t.Errorf("%d: %q after %s", i, got, c.answer)
+		}
+		if selected := user("SendMessageW", ui.entry, 0xb0, 0, 0); c.kept != "" && selected != 12<<16 { // EM_GETSEL
+			t.Errorf("%d: selected %#x", i, selected)
+		}
+	}
+}
+
+// A second start opens the window of the first.
+func TestOneWindow(t *testing.T) {
+	openWindow(t, "en")
+	if !alone() {
+		t.Skip("zRelay is running")
+	}
+	show(ui.hwnd, false)
+	if alone() {
+		t.Fatal("two windows")
+	}
+	pump()
+	if !visible(ui.hwnd) {
+		t.Fatal("the window did not open")
+	}
+}
+
+// A screen reader gets the name of a control from its text, and the name of
+// the entry from the label before it.
+func TestNames(t *testing.T) {
+	for _, l := range []locale{"en", "ko"} {
+		openWindow(t, l)
+		for _, e := range examples(l) {
+			put(e)
+			for i, h := range ui.labels {
+				if ui.has(h) && getText(h) != ui.scene.labels[i].text {
+					t.Errorf("%s %s: label %d says %q", e.name, l, i, getText(h))
+				}
+			}
+			for _, b := range ui.view.buttons {
+				if got := getText(ui.buttons[b.slot()]); got != b.label {
+					t.Errorf("%s %s: a button is called %q, not %q", e.name, l, got, b.label)
+				}
+			}
+			if ui.view.entry && (user("GetWindow", ui.entry, 3) != ui.labels[labelEntry] || getText(ui.labels[labelEntry]) != ui.view.entryLabel) {
+				t.Errorf("%s %s: the entry has no name", e.name, l)
+			}
+		}
+		user("DestroyWindow", ui.hwnd)
+	}
+}
+
+// States, themes and scales come and go without a trace in the limited
+// resources of the system.
+func TestResourcesAreFreed(t *testing.T) {
+	openWindow(t, "en")
+	count := func() (n [2]uintptr) { // GDI objects, then windows, icons and menus
+		for i := range n {
+			n[i] = user("GetGuiResources", uintptr(windows.CurrentProcess()), uintptr(i))
+		}
+		return n
+	}
+	var some []example
+	for i, e := range examples("en") {
+		if i%6 == 0 {
+			some = append(some, e)
+		}
+	}
+	round := func() {
+		for _, name := range []string{"light", "contrast", "dark"} {
+			for _, dpi := range []int{192, 96} {
+				setLook(looks("en")[name], dpi)
+				for _, e := range some {
+					put(e)
+					user("UpdateWindow", ui.hwnd)
+				}
+			}
+		}
+		for size := 16; size <= 32; size += 8 {
+			user("DestroyIcon", trayIcon(size, good).icon())
+		}
+		pump()
+	}
+	round()
+	before := count()
+	for range 3 {
+		round()
+	}
+	for i, n := range count() {
+		if n > before[i]+4 {
+			t.Errorf("resource %d grew from %d to %d", i, before[i], n)
+		}
 	}
 }

@@ -4,229 +4,361 @@ package main
 import (
 	"io"
 	"os"
+	"reflect"
 	"runtime"
+	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-var (
-	user32 = windows.NewLazySystemDLL("user32.dll")
-	gdi32  = windows.NewLazySystemDLL("gdi32.dll")
-	kernel = windows.NewLazySystemDLL("kernel32.dll")
-	notify = windows.NewLazySystemDLL("shell32.dll").NewProc("Shell_NotifyIconW")
-	ui     window
-)
-
-//go:uintptrescapes
-func user(name string, args ...uintptr) uintptr {
-	r, _, _ := user32.NewProc(name).Call(args...)
-	return r
-}
-
-func wide(text string) *uint16 {
-	s, _ := windows.UTF16PtrFromString(text)
-	return s
-}
-
-func setText(hwnd uintptr, text string) {
-	user("SetWindowTextW", hwnd, uintptr(unsafe.Pointer(wide(text))))
-}
-
-func getText(hwnd uintptr) string {
-	var s [256]uint16
-	user("GetWindowTextW", hwnd, uintptr(unsafe.Pointer(&s[0])), uintptr(len(s)))
-	return windows.UTF16ToString(s[:])
-}
-
-func show(hwnd uintptr, visible bool) {
-	if visible {
-		user("ShowWindow", hwnd, 5)
-	} else {
-		user("ShowWindow", hwnd, 0)
-	}
-}
-
-func enable(hwnd uintptr, enabled bool) {
-	if enabled {
-		user("EnableWindow", hwnd, 1)
-	} else {
-		user("EnableWindow", hwnd, 0)
-	}
-}
-
 const (
-	wmTray    = 0x8001
-	wmEngine  = 0x8002
-	idPrimary = 100
-	idAction  = 101
-	idHide    = 102
+	className   = "zRelayConnectWindow"
+	windowStyle = 0x02ca0000 // caption, system menu, minimize, clip children
+
+	wmTray   = 0x8001
+	wmEngine = 0x8002
+	wmReveal = 0x8003 // from a second start of the app
+
+	idEntry  = 90
+	idButton = 100 // and one for each further slot
+	timerID  = 1
 )
 
-type windowClass struct {
-	style                         uint32
-	proc                          uintptr
-	classExtra, windowExtra       int32
-	instance, icon, cursor, brush uintptr
-	menu, name                    *uint16
-}
-
-type message struct {
-	hwnd    uintptr
-	id      uint32
-	w, l    uintptr
-	time    uint32
-	x, y    int32
-	private uint32
-}
-
-type trayIcon struct {
-	size                uint32
-	hwnd                uintptr
-	id, flags, callback uint32
-	icon                uintptr
-	tip                 [128]uint16
-	state, mask         uint32
-	info                [256]uint16
-	timeout             uint32
-	title               [64]uint16
-	infoFlags           uint32
-	guid                windows.GUID
-	balloon             uintptr
-}
+var (
+	ui         window
+	registered bool
+)
 
 type window struct {
-	locale
-	hwnd, instance, icon, dpi                         uintptr
-	title, detail, code, phone, action, hide, primary uintptr
-	taskbarCreated                                    uintptr
-	tray, stopping, closing, testing                  bool
-	events                                            chan status
-	stdin                                             io.WriteCloser
-	current                                           status
+	l        locale
+	s        session
+	now      func() time.Time
+	hwnd     uintptr
+	instance uintptr
+	testing  bool // no tray, no system look, no activation
+
+	look   look
+	dpi    int
+	scale  float64
+	pen    *pen
+	brush  [inkCount]uintptr
+	icons  [2]uintptr
+	view   view
+	scene  scene
+	canvas canvas
+
+	labels  [labelCount]uintptr
+	entry   uintptr
+	buttons [3]uintptr
+	placed  map[uintptr]label // what each control shows
+	oldProc uintptr           // of the buttons
+	hot     uintptr           // the button under the pointer
+	focus   uintptr           // kept while another window is active
+	sizing  bool
+
+	tray           tray
+	taskbarCreated uintptr
+	events         chan status
+	stdin          io.WriteCloser
 }
 
-// Draw the app's white z and two endpoints at notification icon size.
-func makeIcon(instance uintptr) uintptr {
-	var mask [32]uint32
-	var rgba [32 * 32]uint32
-	for i := range rgba {
-		x, y := i%32, i/32
-		rgba[i] = 0xff101010
-		dot := func(cx, cy int) bool { return (x-cx)*(x-cx)+(y-cy)*(y-cy) <= 7 }
-		if x >= 7 && x <= 24 && y >= 7 && y <= 24 && (y <= 9 || y >= 22 || (x+y >= 29 && x+y <= 33)) || dot(8, 8) || dot(23, 23) {
-			rgba[i] = 0xffffffff
-		}
-	}
-	return user("CreateIcon", instance, 32, 32, 1, 32, uintptr(unsafe.Pointer(&mask)), uintptr(unsafe.Pointer(&rgba)))
-}
-
-func (w *window) trayUpdate(action uintptr, title string) {
-	if w.testing {
-		return
-	}
-	data := trayIcon{hwnd: w.hwnd, id: 1, flags: 7, callback: wmTray, icon: w.icon}
-	data.size = uint32(unsafe.Sizeof(data))
-	tip, _ := windows.UTF16FromString("zRelay · " + title)
-	copy(data.tip[:], tip)
-	ok, _, _ := notify.Call(action, uintptr(unsafe.Pointer(&data)))
-	w.tray = ok != 0 && action != 2
-	enable(w.hide, w.tray)
-}
-
-func (w *window) px(n uintptr) uintptr { return (n*w.dpi + 48) / 96 }
-
-func (w *window) font(size, weight uintptr) uintptr {
-	font, _, _ := gdi32.NewProc("CreateFontW").Call(-w.px(size), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Segoe UI"))))
-	return font
-}
-
-func (w *window) control(class, label string, style, id, x, y, width, height, font uintptr) uintptr {
-	handle := user("CreateWindowExW", 0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(label))),
-		0x50000000|style, w.px(x), w.px(y), w.px(width), w.px(height), w.hwnd, id, w.instance, 0)
-	user("SendMessageW", handle, 0x30, font, 1) // WM_SETFONT
-	return handle
+func (w *window) control(class string, style, id uintptr) uintptr {
+	return user("CreateWindowExW", 0, uintptr(unsafe.Pointer(wide(class))), 0, 0x40000000|style, 0, 0, 0, 0, w.hwnd, id, w.instance, 0)
 }
 
 func (w *window) create() bool {
 	w.events = make(chan status, 32)
-	w.instance, _, _ = kernel.NewProc("GetModuleHandleW").Call(0)
-	w.icon = makeIcon(w.instance)
-	w.taskbarCreated = user("RegisterWindowMessageW", uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
-	class := windowClass{proc: windows.NewCallback(windowProc), instance: w.instance, icon: w.icon, cursor: user("LoadCursorW", 0, 32512),
-		brush: 6, name: wide("zRelayConnectWindow")}
-	if user("RegisterClassW", uintptr(unsafe.Pointer(&class))) == 0 {
-		return false
+	if w.now == nil {
+		w.now = time.Now
 	}
-	w.dpi = user("GetDpiForSystem")
-	// Fixed client size. Windows scales the system-aware process on other monitors.
-	const style = 0x00ca0000 // caption, system menu and minimize
-	rect := [4]int32{0, 0, int32(w.px(416)), int32(w.px(270))}
-	user("AdjustWindowRect", uintptr(unsafe.Pointer(&rect)), style, 0)
-	width, height := uintptr(rect[2]-rect[0]), uintptr(rect[3]-rect[1])
-	x := (user("GetSystemMetrics", 0) - width) / 2
-	y := (user("GetSystemMetrics", 1) - height) / 2
-	w.hwnd = user("CreateWindowExW", 0, uintptr(unsafe.Pointer(class.name)), uintptr(unsafe.Pointer(wide("zRelay"))),
-		style, x, y, width, height, 0, 0, w.instance, 0)
+	w.s.phase = phaseIdle
+	w.instance, _, _ = kernel.NewProc("GetModuleHandleW").Call(0)
+	w.taskbarCreated = user("RegisterWindowMessageW", uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
+	if !registered {
+		class := windowClass{proc: windows.NewCallback(windowProc), instance: w.instance, cursor: user("LoadCursorW", 0, 32512), name: wide(className)}
+		if registered = user("RegisterClassW", uintptr(unsafe.Pointer(&class))) != 0; !registered {
+			return false
+		}
+	}
+	w.hwnd = user("CreateWindowExW", 0, uintptr(unsafe.Pointer(wide(className))), uintptr(unsafe.Pointer(wide("zRelay"))),
+		windowStyle, 0, 0, sceneWidth, sceneHeight, 0, 0, w.instance, 0)
 	if w.hwnd == 0 {
 		return false
 	}
-	normal, bold := w.font(15, 400), w.font(15, 600)
-	const tab = 0x10000
-	const plain = 0x80 // SS_NOPREFIX
-	w.title = w.control("STATIC", "", plain, 0, 24, 20, 368, 40, w.font(27, 600))
-	w.detail = w.control("STATIC", "", plain, 0, 24, 68, 368, 76, normal)
-	w.phone = w.control("STATIC", "", plain, 0, 24, 151, 368, 32, bold)
-	w.code = w.control("EDIT", "", tab|0x800000|0x80|0x20, 0, 24, 145, 241, 35, w.font(21, 400))
-	user("SendMessageW", w.code, 0xc5, 32, 0) // EM_SETLIMITTEXT
-	w.action = w.control("BUTTON", "", tab, idAction, 277, 145, 115, 35, bold)
-	w.hide = w.control("BUTTON", w.text("Hide to tray", "트레이로 숨기기"), tab, idHide, 24, 206, 171, 40, normal)
-	w.primary = w.control("BUTTON", "", tab|1, idPrimary, 207, 206, 185, 40, bold)
-	if w.code == 0 || w.title == 0 || w.phone == 0 || w.detail == 0 || w.action == 0 || w.hide == 0 || w.primary == 0 {
-		return false
+	// The controls come in reading order. The label right before the entry
+	// gives it its name for a screen reader.
+	w.placed = map[uintptr]label{}
+	const plainText, alignRight, tab = 0x80, 0x2, 0x10000
+	hook := windows.NewCallback(buttonProc)
+	for i := range w.labels {
+		style := uintptr(plainText)
+		switch {
+		case i == labelEntry:
+			style = 0
+		case i == labelClock, i >= labelHops && (i-labelHops)%3 == 2:
+			style |= alignRight
+		}
+		w.labels[i] = w.control("STATIC", style, 0)
+		if i == labelEntry {
+			w.entry = w.control("EDIT", tab|0x80|0x8, idEntry) // scroll, upper case
+			user("SendMessageW", w.entry, 0xc5, 32, 0)         // EM_SETLIMITTEXT
+		}
 	}
-	w.render(status{})
+	for i := range w.buttons {
+		w.buttons[i] = w.control("BUTTON", tab|0xb, uintptr(idButton+i)) // owner-drawn
+		w.oldProc = user("SetWindowLongPtrW", w.buttons[i], ^uintptr(3), hook)
+	}
+	for _, h := range append(append(w.labels[:], w.buttons[:]...), w.entry) {
+		if h == 0 {
+			return false
+		}
+	}
+	dpi := int(user("GetDpiForWindow", w.hwnd))
+	w.restyle(systemLook(dpi), dpi)
+	area := w.workArea()
+	user("SetWindowPos", w.hwnd, 0, uintptr(area.x+(area.w-w.scene.w)/2), uintptr(area.y+(area.h-w.scene.h)/3), 0, 0, 0x15)
 	return true
 }
 
-func (w *window) render(s status) {
-	w.current = s
-	title, detail := w.describe(s)
-	setText(w.title, title)
-	setText(w.detail, detail)
-	phone := ""
-	switch s.state {
-	case "approval":
-		phone = s.detail
-	case "connecting", "browser", "tunnel":
-		phone = w.text("Phone   ", "휴대전화   ") + s.detail
+func (w *window) workArea() rect {
+	info := monitorInfo{}
+	info.size = uint32(unsafe.Sizeof(info))
+	if user("GetMonitorInfoW", user("MonitorFromWindow", w.hwnd, 2), uintptr(unsafe.Pointer(&info))) == 0 {
+		return rect{0, 0, 1024, 720}
 	}
-	pair := s.state == "pairing" || s.state == "invalid"
-	show(w.phone, phone != "")
-	setText(w.phone, phone)
-	show(w.code, pair)
-	if pair {
-		setText(w.action, w.text("Pair", "등록"))
-		user("SetFocus", w.code)
-	} else {
-		setText(w.code, "")
-		setText(w.action, w.text("Retry", "다시 시도"))
+	return rect{int(info.work[0]), int(info.work[1]), int(info.work[2] - info.work[0]), int(info.work[3] - info.work[1])}
+}
+
+// frame returns the size of the window around a client area.
+func (w *window) frame(width, height int) (int, int) {
+	r := [4]int32{0, 0, int32(width), int32(height)}
+	user("AdjustWindowRectExForDpi", uintptr(unsafe.Pointer(&r)), windowStyle, 0, 0, uintptr(w.dpi))
+	return int(r[2] - r[0]), int(r[3] - r[1])
+}
+
+// restyle applies the colors, fonts and scale of the system.
+func (w *window) restyle(l look, dpi int) {
+	w.look, w.dpi = l, dpi
+	w.scale = float64(dpi) / 96 * l.text
+	if !w.testing {
+		// Very large text on a small screen must not push the buttons off it.
+		area := w.workArea()
+		width, height := w.frame(0, 0)
+		w.scale = min(w.scale, float64(area.w-width)/sceneWidth, float64(area.h-height)/(sceneHeight+20))
 	}
-	show(w.action, pair || s.state == "error")
-	if w.stdin == nil {
-		setText(w.primary, w.text("Connect", "연결"))
-	} else {
-		setText(w.primary, w.text("Disconnect", "연결 해제"))
+	old := w.pen
+	w.pen = newPen(l, w.scale)
+	for i := range w.brush {
+		gdi("DeleteObject", w.brush[i])
+		w.brush[i] = 0
 	}
-	enable(w.primary, !w.stopping)
-	if w.tray {
-		w.trayUpdate(1, title)
-	} else {
-		w.trayUpdate(0, title)
+	for i, metric := range [2]uintptr{49, 11} { // small and large icon
+		size := int(user("GetSystemMetricsForDpi", metric, uintptr(dpi)))
+		previous := w.icons[i]
+		w.icons[i] = appIcon(size).icon()
+		user("SendMessageW", w.hwnd, 0x80, uintptr(i), w.icons[i]) // WM_SETICON
+		user("DestroyIcon", previous)
 	}
-	if !w.tray && !w.testing && user("IsWindowVisible", w.hwnd) == 0 {
-		show(w.hwnd, true)
+	dark := int32(0)
+	if l.dark {
+		dark = 1
 	}
+	dwm.NewProc("DwmSetWindowAttribute").Call(w.hwnd, 20, uintptr(unsafe.Pointer(&dark)), 4)
+	w.view, w.scene = view{}, scene{}
+	for h := range w.placed {
+		w.placed[h] = label{font: -1}
+	}
+	w.refresh()
+	if old != nil {
+		old.close() // A hidden control gets a new font before it shows.
+	}
+}
+
+// refresh shows the session as it is now. It touches only what changed.
+func (w *window) refresh() {
+	v := w.s.view(w.l, w.now())
+	s := arrange(v, w.pen, w.scale)
+	old, before := w.view, w.scene
+	if reflect.DeepEqual(v, old) && reflect.DeepEqual(s, before) {
+		return
+	}
+	focused := user("GetFocus")
+	w.view, w.scene = v, s
+	w.resize()
+	for i, h := range w.labels {
+		w.place(h, s.labels[i])
+	}
+	w.place(w.entry, label{rect: s.entry, font: fontEntry})
+	if !v.entry && !w.s.entered && getText(w.entry) != "" {
+		setText(w.entry, "") // It stays for a correction until its phone answers.
+	}
+	var used [3]bool
+	for i, b := range v.buttons {
+		used[b.slot()] = true
+		w.place(w.buttons[b.slot()], label{rect: s.buttons[i], font: fontText, text: b.label})
+	}
+	for i, h := range w.buttons {
+		if !used[i] {
+			w.place(h, label{})
+		}
+	}
+	// A clock or a rate changes every second. The drawing around it does not.
+	if s.w != before.w || s.h != before.h || s.footer != before.footer || s.field != before.field || !reflect.DeepEqual(s.shapes, before.shapes) {
+		w.repaint()
+	}
+	if v.entry && !old.entry || focused != 0 && focused != w.hwnd && !w.has(focused) {
+		w.focusMain()
+	}
+	if v.title != old.title {
+		user("NotifyWinEvent", 0x8019, w.labels[labelTitle], ^uintptr(3), 0) // a live region changed, client area
+	}
+	w.trayUpdate()
+}
+
+// has is true for a control that the current state shows, also while the whole
+// window is hidden.
+func (w *window) has(h uintptr) bool { return w.placed[h].w > 0 }
+
+// focusMain gives the keyboard to the entry or the main action. It never
+// moves to Cancel, where the next key would stop everything.
+func (w *window) focusMain() {
+	w.focus = w.hwnd
+	if w.view.entry {
+		w.focus = w.entry
+	} else if w.has(w.buttons[0]) {
+		w.focus = w.buttons[0]
+	}
+	user("SetFocus", w.focus)
+}
+
+// place changes a control if it has to look different. One without a size is
+// hidden. The entry keeps what a person typed.
+func (w *window) place(h uintptr, l label) {
+	old := w.placed[h]
+	if l == old {
+		return
+	}
+	w.placed[h] = l
+	if l.w == 0 {
+		if h == w.hot {
+			w.hot = 0 // The pointer does not leave a hidden button.
+		}
+		show(h, false)
+		return
+	}
+	if h != w.entry && l.text != old.text {
+		setText(h, l.text)
+	}
+	if l.font != old.font || old.w == 0 {
+		user("SendMessageW", h, 0x30, w.pen.fonts[l.font], 0) // WM_SETFONT
+	}
+	if l.rect != old.rect {
+		user("SetWindowPos", h, 0, uintptr(l.x), uintptr(l.y), uintptr(l.w), uintptr(l.h), 0x54) // keep order, no activation, show
+	}
+	user("InvalidateRect", h, 0, 1)
+}
+
+func (w *window) slotOf(h uintptr) int {
+	for i, b := range w.buttons {
+		if h == b && h != 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+func (w *window) resize() {
+	if w.sizing || w.scene.w == 0 || user("IsIconic", w.hwnd) != 0 {
+		return
+	}
+	w.sizing = true
+	defer func() { w.sizing = false }()
+	width, height := w.frame(w.scene.w, w.scene.h)
+	// The second pass corrects a frame that differs from the calculated one.
+	for range 2 {
+		var client [4]int32
+		user("GetClientRect", w.hwnd, uintptr(unsafe.Pointer(&client)))
+		if int(client[2]) == w.scene.w && int(client[3]) == w.scene.h {
+			break
+		}
+		user("SetWindowPos", w.hwnd, 0, 0, 0, uintptr(width), uintptr(height), 0x16)
+		user("GetClientRect", w.hwnd, uintptr(unsafe.Pointer(&client)))
+		width += w.scene.w - int(client[2])
+		height += w.scene.h - int(client[3])
+	}
+	// Longer text makes the window higher. Its buttons stay on the screen.
+	var at [4]int32
+	user("GetWindowRect", w.hwnd, uintptr(unsafe.Pointer(&at)))
+	if area := w.workArea(); !w.testing && int(at[3]) > area.bottom() && int(at[1]) > area.y {
+		top := max(area.y, int(at[1])-(int(at[3])-area.bottom()))
+		user("SetWindowPos", w.hwnd, 0, uintptr(at[0]), uintptr(top), 0, 0, 0x15)
+	}
+}
+
+func (w *window) repaint() {
+	w.canvas = w.scene.paint(w.look.palette, user("GetFocus") == w.entry, w.scale)
+	user("InvalidateRect", w.hwnd, 0, 0)
+}
+
+func (w *window) paper(i ink) uintptr {
+	if w.brush[i] == 0 {
+		w.brush[i] = gdi("CreateSolidBrush", uintptr(swap(w.look.palette[i])))
+	}
+	return w.brush[i]
+}
+
+// color prepares a control's own drawing and returns the brush behind it.
+func (w *window) color(dc, control uintptr) uintptr {
+	text, paper := inkText, paperField
+	for i, h := range w.labels {
+		if h == control {
+			text, paper = w.scene.labels[i].ink, w.scene.labels[i].paper
+		}
+	}
+	gdi("SetTextColor", dc, uintptr(swap(w.look.palette[text])))
+	gdi("SetBkColor", dc, uintptr(swap(w.look.palette[paper])))
+	return w.paper(paper)
+}
+
+func (w *window) drawButton(d drawItem) {
+	const pressed, focused, noKeys, noFocus = 0x1, 0x10, 0x100, 0x200
+	c := newCanvas(int(d.area[2]-d.area[0]), int(d.area[3]-d.area[1]))
+	text := c.button(w.look.palette, buttonLook{
+		primary: d.id == idButton,
+		hot:     d.hwnd == w.hot,
+		pressed: d.state&pressed != 0,
+		focused: d.state&focused != 0 && d.state&noFocus == 0,
+	}, w.scale)
+	c.show(d.dc, int(d.area[0]), int(d.area[1]))
+	gdi("SetBkMode", d.dc, 1)
+	gdi("SetTextColor", d.dc, uintptr(swap(text)))
+	old := gdi("SelectObject", d.dc, w.pen.fonts[fontText])
+	format := uintptr(0x25) // one line, centered both ways
+	if d.state&noKeys != 0 {
+		format |= 0x100000 // Hide the underline until Alt is pressed.
+	}
+	user("DrawTextW", d.dc, uintptr(unsafe.Pointer(wide(getText(d.hwnd)))), ^uintptr(0), uintptr(unsafe.Pointer(&d.area)), format)
+	gdi("SelectObject", d.dc, old)
+}
+
+// buttonProc only adds the state under the pointer to a standard button.
+func buttonProc(hwnd, msg, wp, lp uintptr) uintptr {
+	switch msg {
+	case 0x200: // WM_MOUSEMOVE
+		if ui.hot != hwnd {
+			ui.hot = hwnd
+			track := trackMouse{flags: 2, hwnd: hwnd}
+			track.size = uint32(unsafe.Sizeof(track))
+			user("TrackMouseEvent", uintptr(unsafe.Pointer(&track)))
+			user("InvalidateRect", hwnd, 0, 0)
+		}
+	case 0x2a3: // WM_MOUSELEAVE
+		ui.hot = 0
+		user("InvalidateRect", hwnd, 0, 0)
+	}
+	return user("CallWindowProcW", ui.oldProc, hwnd, msg, wp, lp)
 }
 
 func (w *window) report(s status) {
@@ -234,137 +366,265 @@ func (w *window) report(s status) {
 	user("PostMessageW", w.hwnd, wmEngine, 0, 0)
 }
 
-func (w *window) reveal() {
-	user("ShowWindow", w.hwnd, 9) // SW_RESTORE
-	user("SetForegroundWindow", w.hwnd)
-}
-
 func (w *window) receive(s status) {
-	if s.state == "exited" || s.state == "failed" {
+	switch s.state {
+	case phaseMissing, phaseFailed, phaseExited:
 		w.stdin = nil
-		w.stopping = false
-		if s.state == "exited" && w.closing && w.current.state != "fatal" {
+		user("KillTimer", w.hwnd, timerID)
+		if w.s.end(s.state, w.now()) {
 			user("DestroyWindow", w.hwnd)
 			return
 		}
-		w.closing = false
-		// Preserve errors from the engine, including cleanup failures.
-		if w.current.state == "fatal" {
-			s = w.current
-		}
-		if !w.testing && (s.state == "failed" || s.state == "fatal") {
-			w.reveal()
-		}
-	} else if w.stopping && s.state != "fatal" {
-		return
+	default:
+		w.s.event(s, w.now())
 	}
-	w.render(s)
+	w.refresh()
+	if s.state == phaseInvalid || s.state == phasePairing {
+		w.selectCode()
+	}
+}
+
+func (w *window) selectCode() {
+	user("SetFocus", w.entry)
+	user("SendMessageW", w.entry, 0xb1, 0, ^uintptr(0)) // EM_SETSEL
+}
+
+func (w *window) start(clear bool) {
+	in, err := connect(string(w.l), clear, w.report)
+	w.s.begin(w.now())
+	if err != nil {
+		w.s.end(phaseMissing, w.now())
+	} else {
+		w.stdin = in
+		user("SetTimer", w.hwnd, timerID, 1000, 0)
+	}
+	w.refresh()
+}
+
+func (w *window) send(line string) {
+	// A failed write means that the engine is gone. Its exit is reported.
+	io.WriteString(w.stdin, line+"\n")
 }
 
 func (w *window) stop() {
-	if w.stdin == nil || w.stopping {
+	if w.stdin == nil || w.s.ending() {
 		return
 	}
-	w.stopping = true
-	w.render(status{state: "stopping"})
-	io.WriteString(w.stdin, "q\n")
+	w.send("q")
 	w.stdin.Close()
+	w.s.stop(w.now())
+	w.refresh()
 }
 
-func (w *window) command(id uintptr) {
-	if w.stopping {
+func (w *window) quit() {
+	if w.stdin == nil {
+		user("DestroyWindow", w.hwnd)
 		return
 	}
-	switch id {
-	case idPrimary:
-		if w.stdin != nil {
-			w.stop()
-			return
-		}
-		in, err := connect(string(w.locale), w.report)
-		if err != nil {
-			w.render(status{state: "missing"})
-			return
-		}
-		w.stdin = in
-		w.render(status{state: "searching"})
-	case idAction:
+	w.s.quitting = true
+	w.stop()
+	w.refresh()
+}
+
+// do runs an action that the window or the tray offers right now.
+func (w *window) do(a action) {
+	switch a {
+	case actOpen:
+		w.reveal()
+		return
+	case actQuit:
+		w.quit()
+		return
+	}
+	if !w.view.offers(a) {
+		return
+	}
+	switch a {
+	case actForget:
+		w.start(true)
+		return
+	case actConnect, actRetry:
 		if w.stdin == nil {
+			w.start(false)
 			return
 		}
-		var line string
-		switch w.current.state {
-		case "pairing", "invalid":
-			line = pairingCode(getText(w.code))
-			setText(w.code, "")
-			if line == "" {
-				w.render(status{state: "invalid"})
-				return
-			}
-		case "error":
-			line = "r"
-		default:
-			return
+		w.send("r")
+		w.s.retry(w.now())
+	case actOther:
+		w.send("pair")
+		w.s.retry(w.now())
+	case actPair:
+		code := pairingCode(getText(w.entry))
+		if code != "" {
+			w.send(code)
 		}
-		io.WriteString(w.stdin, line+"\n")
-		w.render(status{state: "searching"})
-		user("SetFocus", w.primary)
-	case idHide:
-		if w.tray {
-			show(w.hwnd, false)
+		w.s.code(code, w.now())
+	case actStop:
+		w.stop()
+	}
+	w.refresh()
+	if w.s.phase == phaseInvalid {
+		w.selectCode()
+	}
+}
+
+func (w *window) reveal() {
+	show(w.hwnd, true)
+	if user("IsIconic", w.hwnd) != 0 {
+		user("ShowWindow", w.hwnd, 9) // SW_RESTORE
+	}
+	user("SetForegroundWindow", w.hwnd)
+}
+
+// hide leaves the connection to the tray.
+func (w *window) hide() bool {
+	if !w.tray.shown {
+		return false
+	}
+	show(w.hwnd, false)
+	w.trayHint()
+	return true
+}
+
+func (w *window) tick() {
+	if w.s.quitting && w.now().Sub(w.s.since) >= quitPatience {
+		// The engine restores the settings without this window too.
+		user("DestroyWindow", w.hwnd)
+		return
+	}
+	w.refresh()
+}
+
+// defaultID answers what Enter does: the button that has the focus, otherwise
+// the main action. Cancel is never the answer by itself.
+func (w *window) defaultID() uintptr {
+	const exists = 0x534b0000
+	if i := w.slotOf(user("GetFocus")); i >= 0 {
+		return exists | uintptr(idButton+i)
+	}
+	for _, b := range w.view.buttons {
+		if b.primary {
+			return exists | idButton
 		}
 	}
+	return 0
 }
 
 func windowProc(hwnd, msg, wp, lp uintptr) uintptr {
+	w := &ui
+	if w.hwnd != hwnd {
+		return user("DefWindowProcW", hwnd, msg, wp, lp)
+	}
 	switch msg {
 	case 0x111: // WM_COMMAND
-		if wp>>16 == 0 {
-			ui.command(wp)
+		id, code := int(wp&0xffff), wp>>16&0xffff
+		if id == idEntry && (code == 0x100 || code == 0x200) { // focus came or went
+			w.repaint()
+		}
+		if slot := id - idButton; code == 0 && slot >= 0 && slot < len(w.buttons) {
+			for _, b := range w.view.buttons {
+				if b.slot() == slot {
+					w.do(b.action)
+					break
+				}
+			}
 		}
 		return 0
+	case 0x400: // DM_GETDEFID
+		return w.defaultID()
+	case 0x0f: // WM_PAINT
+		var p paintInfo
+		w.canvas.show(user("BeginPaint", hwnd, uintptr(unsafe.Pointer(&p))), 0, 0)
+		user("EndPaint", hwnd, uintptr(unsafe.Pointer(&p)))
+		return 0
+	case 0x318: // WM_PRINTCLIENT
+		w.canvas.show(wp, 0, 0)
+		return 0
+	case 0x14: // WM_ERASEBKGND
+		return 1
+	case 0x133, 0x138: // WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC
+		return w.color(wp, lp)
+	case 0x135: // WM_CTLCOLORBTN
+		return w.paper(paperBar)
+	case 0x2b: // WM_DRAWITEM
+		w.drawButton(**(**drawItem)(unsafe.Pointer(&lp)))
+		return 1
+	case 0x113: // WM_TIMER
+		w.tick()
+		return 0
+	case 0x24: // WM_GETMINMAXINFO
+		// The layout decides the size, also for one larger than the screen.
+		limits := *(**[10]int32)(unsafe.Pointer(&lp))
+		limits[8], limits[9] = 32767, 32767
+		return 0
+	case 0x05: // WM_SIZE
+		if wp == 0 {
+			w.resize()
+		}
+		return 0
+	case 0x06: // WM_ACTIVATE
+		if wp&0xffff == 0 {
+			w.focus = user("GetFocus")
+		} else if w.focus != 0 {
+			if w.focus == hwnd || w.has(w.focus) {
+				user("SetFocus", w.focus)
+			} else {
+				w.focusMain() // It is gone since then.
+			}
+			return 0
+		}
+	case 0x2e0: // WM_DPICHANGED
+		dpi, at := int(wp&0xffff), **(**[4]int32)(unsafe.Pointer(&lp))
+		user("SetWindowPos", hwnd, 0, uintptr(at[0]), uintptr(at[1]), 0, 0, 0x15)
+		l := w.look
+		if !w.testing {
+			l = systemLook(dpi)
+		}
+		w.restyle(l, dpi)
+		return 0
+	case 0x1a, 0x31a, 0x15: // WM_SETTINGCHANGE, WM_THEMECHANGED, WM_SYSCOLORCHANGE
+		if l := systemLook(w.dpi); !w.testing && l != w.look {
+			w.restyle(l, w.dpi)
+		}
+	case 0x7e: // WM_DISPLAYCHANGE. Large text fits a larger or smaller screen.
+		if !w.testing {
+			w.restyle(w.look, w.dpi)
+		}
 	case 0x10: // WM_CLOSE
-		if ui.stdin != nil {
-			ui.closing = true
-			ui.stop()
-		} else {
+		if w.stdin == nil {
 			user("DestroyWindow", hwnd)
+		} else if !w.hide() {
+			w.quit()
 		}
 		return 0
-	case 0x2: // WM_DESTROY
-		if ui.tray {
-			ui.trayUpdate(2, "")
-		}
+	case 0x02: // WM_DESTROY
+		w.trayRemove()
 		user("PostQuitMessage", 0)
 		return 0
 	case 0x112: // WM_SYSCOMMAND
-		if wp&0xfff0 == 0xf020 && ui.tray {
-			ui.command(idHide)
+		if wp&0xfff0 == 0xf020 && w.hide() { // SC_MINIMIZE
 			return 0
 		}
-	case 0x138: // WM_CTLCOLORSTATIC
-		gdi32.NewProc("SetBkColor").Call(wp, user("GetSysColor", 5))
-		gdi32.NewProc("SetTextColor").Call(wp, user("GetSysColor", 8))
-		return user("GetSysColorBrush", 5)
 	case wmTray:
-		if lp == 0x202 || lp == 0x205 || lp == 0x401 { // left, right or keyboard activation
-			ui.reveal()
-		}
+		w.trayEvent(wp, lp)
+		return 0
+	case wmReveal:
+		w.reveal()
 		return 0
 	case wmEngine:
-		select {
-		case s := <-ui.events:
-			ui.receive(s)
-		default:
-		}
-		return 0
-	default:
-		if ui.taskbarCreated != 0 && msg == ui.taskbarCreated && !ui.testing {
-			title, _ := ui.describe(ui.current)
-			ui.trayUpdate(0, title)
-			if !ui.tray {
-				ui.reveal()
+		for {
+			select {
+			case s := <-w.events:
+				w.receive(s)
+				continue
+			default:
 			}
+			return 0
+		}
+	default:
+		if msg == w.taskbarCreated && msg != 0 {
+			w.tray.shown = false
+			w.trayUpdate()
 			return 0
 		}
 	}
@@ -373,25 +633,9 @@ func windowProc(hwnd, msg, wp, lp uintptr) uintptr {
 
 func (w *window) loop() {
 	show(w.hwnd, true)
-	user("SetFocus", w.primary)
-	for {
-		var m message
-		if int32(user("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) <= 0 {
-			return
-		}
-		if m.id == 0x100 && m.w == 13 { // Enter
-			if m.l&(1<<30) == 0 {
-				switch m.hwnd {
-				case w.code, w.action:
-					w.command(idAction)
-				case w.hide:
-					w.command(idHide)
-				default:
-					w.command(idPrimary)
-				}
-			}
-			continue
-		}
+	w.focusMain()
+	var m message
+	for int32(user("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
 		if user("IsDialogMessageW", w.hwnd, uintptr(unsafe.Pointer(&m))) == 0 {
 			user("TranslateMessage", uintptr(unsafe.Pointer(&m)))
 			user("DispatchMessageW", uintptr(unsafe.Pointer(&m)))
@@ -401,27 +645,74 @@ func (w *window) loop() {
 
 // Exercise actual native controls on a hidden window without starting a tunnel.
 func (w *window) selfTest() bool {
-	w.render(status{state: "pairing"})
-	setText(w.code, "0123-4567-89ab")
-	if pairingCode(getText(w.code)) != "0123456789AB" || w.icon == 0 {
+	now := w.now()
+	w.s.begin(now)
+	w.s.event(status{phasePairing, ""}, now)
+	w.refresh()
+	setText(w.entry, "0123-4567-89ab")
+	if pairingCode(getText(w.entry)) != "0123456789AB" || w.icons[0] == 0 || w.icons[1] == 0 {
 		return false
 	}
-	w.render(status{"tunnel", "192.168.49.1"})
-	return getText(w.title) == w.text("All apps connected", "모든 앱 연결됨") && getText(w.code) == "" &&
-		getText(w.phone) == w.text("Phone   ", "휴대전화   ")+"192.168.49.1"
+	w.s.event(status{phaseTunnel, "192.168.49.1"}, now)
+	w.refresh()
+	title := getText(w.labels[labelTitle])
+	return title == w.l.text("Connected · All apps", "연결됨 · 모든 앱") && getText(w.entry) == "" &&
+		getText(w.labels[labelHops+3*hopPhone]) == w.l.text("Phone", "휴대폰") &&
+		strings.Contains(getText(w.buttons[1]), "&D")
+}
+
+// prepare selects per-monitor scaling before the first window exists.
+func prepare() {
+	if v2 := user32.NewProc("SetProcessDpiAwarenessContext"); v2.Find() == nil {
+		if ok, _, _ := v2.Call(^uintptr(3)); ok != 0 {
+			return
+		}
+	}
+	user("SetProcessDPIAware")
+}
+
+// alone is false if the app already runs for this person. Its window opens
+// then, also if it is still starting.
+func alone() bool {
+	// Windows gives the name back when the program ends.
+	_, err := windows.CreateMutex(nil, false, wide(`Local\`+className))
+	if err != windows.ERROR_ALREADY_EXISTS {
+		return true
+	}
+	for range 40 {
+		if revealOther() {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return true
+}
+
+func revealOther() bool {
+	other := user("FindWindowW", uintptr(unsafe.Pointer(wide(className))), 0)
+	if other == 0 {
+		return false
+	}
+	var process uint32
+	user("GetWindowThreadProcessId", other, uintptr(unsafe.Pointer(&process)))
+	user("AllowSetForegroundWindow", uintptr(process))
+	return user("PostMessageW", other, wmReveal, 0, 0) != 0
 }
 
 func main() {
 	runtime.LockOSThread()
-	user("SetProcessDPIAware")
+	prepare()
 	ui.testing = len(os.Args) == 2 && os.Args[1] == "--self-test"
-	ui.locale = "en"
+	ui.l = "en"
 	if id, _, _ := kernel.NewProc("GetUserDefaultUILanguage").Call(); id&0x3ff == 0x12 {
-		ui.locale = "ko"
+		ui.l = "ko"
+	}
+	if !ui.testing && !alone() {
+		return
 	}
 	if !ui.create() {
 		if !ui.testing {
-			text := ui.text("Could not open the zRelay window.", "zRelay 창을 열 수 없습니다.")
+			text := ui.l.text("Could not open the zRelay window.", "zRelay 창을 열 수 없습니다.")
 			user("MessageBoxW", 0, uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("zRelay"))), 0x10)
 		}
 		os.Exit(1)
