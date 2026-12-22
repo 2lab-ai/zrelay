@@ -165,7 +165,7 @@ func (macDriver) preflight(address string) error {
 	network := net.IPNet{IP: ip, Mask: net.IPMask(m)}
 	prefix, _ := network.Mask.Size()
 	if prefix < 16 || !network.Contains(net.ParseIP(host)) {
-		return errors.New(msg("Connect to the phone over Wi-Fi and retry.", "Wi-Fi 서비스에 휴대전화를 연결한 뒤 다시 시도하세요"))
+		return errors.New(msg("Connect to the phone over Wi-Fi and retry.", "Wi-Fi 서비스에 휴대폰을 연결한 뒤 다시 시도하세요"))
 	}
 	out, err = wifiSetting("-getproxyautodiscovery")
 	if err != nil || out != "Auto Proxy Discovery: Off" {

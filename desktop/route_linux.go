@@ -51,7 +51,7 @@ func linuxUsesStub(conf string) bool {
 // on that device, so even process death drops the routes and per-link DNS.
 func setupRoutes(name string, p phone) (func() error, error) {
 	if name != "zrelay0" || !networks().contains(p) {
-		return nil, osError{"Check the phone's Wi-Fi connection.", "휴대전화 Wi-Fi 연결을 확인하세요."}
+		return nil, osError{"Check the phone's Wi-Fi connection.", "휴대폰 Wi-Fi 연결을 확인하세요."}
 	}
 	wifi, err := net.InterfaceByIndex(p.link.index)
 	if err != nil {

@@ -28,7 +28,7 @@ type webResult struct {
 func (r webResult) summary() string {
 	switch {
 	case !r.verified:
-		return msg("Skipped. Could not verify the same phone, session and Wi-Fi link.", "동일한 휴대전화, 세션, Wi-Fi 연결을 확인할 수 없어 건너뛰었습니다.")
+		return msg("Skipped. Could not verify the same phone, session and Wi-Fi link.", "동일한 휴대폰, 세션, Wi-Fi 연결을 확인할 수 없어 건너뛰었습니다.")
 	case r.connect == 0:
 		return msg("No proxy CONNECT response.", "프록시 CONNECT 응답 없음")
 	case r.connect != http.StatusOK:

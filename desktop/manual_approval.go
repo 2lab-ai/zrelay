@@ -47,13 +47,13 @@ func (g *interactiveTunnel) connect(ctx context.Context, p phone, events helperE
 	switch {
 	case errors.Is(err, errMacDenied):
 		return nil, errors.New(msg("The phone blocked this computer. Unblock the matching IP and try again.",
-			"휴대전화에서 이 컴퓨터를 차단했습니다. 일치하는 IP를 차단 해제하고 다시 시도하세요."))
+			"휴대폰에서 이 컴퓨터를 차단했습니다. 일치하는 IP를 차단 해제하고 다시 시도하세요."))
 	case errors.Is(err, errMacUpdate):
 		return nil, errors.New(msg("Update zRelay on your phone to use signed Connect approval.",
-			"Connect 서명 승인을 사용하려면 휴대전화의 zRelay를 업데이트하세요."))
+			"Connect 서명 승인을 사용하려면 휴대폰의 zRelay를 업데이트하세요."))
 	case errors.Is(err, errMacKey), errors.Is(err, errMacProof):
 		return nil, errors.New(msg("Could not verify Connect. If this IP has an earlier approval, block it and unblock it on the phone before retrying.",
-			"Connect 승인을 확인하지 못했습니다. 이 IP에 이전 승인이 남아 있으면 휴대전화에서 차단한 뒤 차단 해제하고 다시 시도하세요."))
+			"Connect 승인을 확인하지 못했습니다. 이 IP에 이전 승인이 남아 있으면 휴대폰에서 차단한 뒤 차단 해제하고 다시 시도하세요."))
 	case err != nil:
 		return nil, err
 	case !ok:

@@ -23,7 +23,7 @@ const macKeyFile = "mac-p256.der"
 
 var (
 	errMacOnce   = errors.New("session-only IP approval")
-	errMacDenied = errors.New(msg("The phone declined this Mac.", "휴대전화에서 이 Mac의 연결을 거절했습니다."))
+	errMacDenied = errors.New(msg("The phone declined this Mac.", "휴대폰에서 이 Mac의 연결을 거절했습니다."))
 	errMacProof  = errors.New(msg("Could not verify this Mac.", "이 Mac을 확인할 수 없습니다."))
 	errMacKey    = errors.New(msg("Check this Mac’s private device key.", "이 Mac의 기기 키를 확인하세요."))
 )

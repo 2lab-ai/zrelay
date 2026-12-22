@@ -157,7 +157,7 @@ func rollbackProxy(d proxyDriver, dir, expected string) error {
 		}
 	}
 	if first != nil {
-		return fmt.Errorf(msg("Check system settings or try -restore again (%w)", "시스템 설정을 확인하거나 -restore를 재시도하세요: %w"), first)
+		return fmt.Errorf(msg("Check system settings or try -restore again (%w)", "시스템 설정을 확인하거나 -restore를 다시 실행하세요: %w"), first)
 	}
 	// networksetup may keep the last server/port visible after disabling.
 	return os.Rename(filename, filepath.Join(dir, previousFile))

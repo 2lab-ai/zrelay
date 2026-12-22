@@ -72,7 +72,7 @@ func tunnelApproved(ctx context.Context, p phone, proof proofResult) bool {
 	return approved && ctx.Err() == nil
 }
 
-var fullUnavailable = osError{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대전화 연결과 노트북 승인을 확인하세요."}
+var fullUnavailable = osError{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대폰 연결과 노트북 승인을 확인하세요."}
 var adminNeeded = osError{"Administrator access is required for All apps.", "모든 앱 연결에는 관리자 권한이 필요합니다."}
 
 // Only the interactive Mac client registers this option. The phone cannot
@@ -268,7 +268,7 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				ready = true
 				notify(true)
 				if macPrimaryRequested && link == nil {
-					fmt.Println(msg("Temporary IPv4 default active · phone reachable over Wi-Fi", "임시 IPv4 기본 경로 적용 완료 · 휴대전화 Wi-Fi 경로 확인"))
+					fmt.Println(msg("Temporary IPv4 default active · phone reachable over Wi-Fi", "임시 IPv4 기본 경로 적용 완료 · 휴대폰 Wi-Fi 경로 확인"))
 				}
 				fmt.Println(msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping"))
 			case line == "stopped\n":
@@ -406,7 +406,7 @@ type tunnelOptions struct {
 const missLimit = 4
 
 // errPhoneSilent means no answer. fullUnavailable means a negative one.
-var errPhoneSilent = osError{"Lost contact with the phone. Trying again.", "휴대전화와 연결이 끊겼습니다. 다시 시도하고 있습니다."}
+var errPhoneSilent = osError{"Lost contact with the phone. Trying again.", "휴대폰과 연결이 끊겼습니다. 다시 시도하고 있습니다."}
 
 func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control *controlConn, o tunnelOptions) (result error) {
 	if o.primary && host.primary == nil {

@@ -50,7 +50,7 @@ var desktopUI bool
 
 var allAppsRequired = errors.New(msg(
 	"Turn on All apps on the phone. Internet sharing cannot start in browser-only mode.",
-	"휴대전화에서 모든 앱을 켜세요. 브라우저 전용 모드에서는 인터넷 공유를 시작할 수 없습니다."))
+	"휴대폰에서 모든 앱을 켜세요. 브라우저 전용 모드에서는 인터넷 공유를 시작할 수 없습니다."))
 
 func main() {
 	if err := run(); err != nil {
@@ -72,7 +72,7 @@ func readPin(path string) (string, error) {
 	}
 	value := strings.TrimSpace(string(data))
 	if _, err = hex.DecodeString(value); len(value) != 64 || err != nil {
-		return "", errors.New(msg("The paired phone record is damaged. Use -forget to clear it and pair again.", "저장한 휴대전화 정보가 손상됐습니다. -forget 으로 지우고 다시 연결하세요."))
+		return "", errors.New(msg("The paired phone record is damaged. Use -forget to clear it and pair again.", "저장한 휴대폰 정보가 손상됐습니다. -forget 으로 지우고 다시 연결하세요."))
 	}
 	return strings.ToUpper(value), nil
 }
@@ -223,19 +223,19 @@ func run() error {
 	}
 	flag.BoolVar(&desktopUI, "ui", false, msg("Send status events to the desktop app", "데스크톱 앱에 상태 전송"))
 	lang := flag.String("lang", "en", msg("Language: en or ko", "언어: en 또는 ko"))
-	manual := flag.String("host", "", msg("Use the phone's private IPv4 address instead of automatic discovery", "자동 탐색이 안 될 때 휴대전화에 표시된 사설 IPv4 주소만 지정"))
+	manual := flag.String("host", "", msg("Use the phone's private IPv4 address instead of automatic discovery", "자동 탐색이 안 될 때 휴대폰에 표시된 사설 IPv4 주소만 지정"))
 	system := flag.Bool("system", false, msg("Use the system proxy after confirmation", "시스템 프록시 사용 (사용자 확인 필요)"))
 	restore := flag.Bool("restore", false, msg("Recover system proxy settings after an interrupted session", "비정상 종료 뒤 이전 시스템 프록시 복구"))
-	forget := flag.Bool("forget", false, msg("Forget the paired phone", "저장한 휴대전화 등록 해제"))
-	login := flag.String("autostart", "", msg("Login helper: enable, status, stop, reconnect or disable", "로그인 자동 연결: enable 등록, status 상태, stop 중지, reconnect 재연결, disable 해제"))
+	forget := flag.Bool("forget", false, msg("Forget the paired phone", "저장한 휴대폰 등록 해제"))
+	login := flag.String("autostart", "", msg("Login helper: enable, status, stop, reconnect or disable", "로그인 자동 연결: enable 등록, status 상태, stop 중지, reconnect 다시 연결, disable 해제"))
 	duration := flag.String("check", "", msg("Check signed local replies for 5s–60m, e.g. -check 2m", "서명된 로컬 응답을 5초~60분 동안 확인합니다. 예: -check 2m"))
 	target := flag.String("check-url", "", msg("With -check, download once via the proxy (public HTTPS only, up to 8 MiB body, data charges may apply)", "-check와 함께 프록시로 한 번 다운로드합니다. 공개 HTTPS만 지원, 본문 최대 8 MiB, 데이터 요금 발생 가능"))
 	web := flag.String("check-web", "", msg("With -check, send HTTPS HEAD via the proxy at start, 2m if applicable and end (data charges may apply)", "-check와 함께 시작, 2분(해당 시), 종료 시 프록시를 통해 HTTPS HEAD 전송. 데이터 요금 발생 가능"))
 	var forward relayOptions
-	flag.StringVar(&forward.addr, "relay", "", msg("Manual forwarding via the phone's private IPv4:port (no pairing)", "휴대전화의 사설 IPv4:포트로 직접 전달 (페어링 없음)"))
+	flag.StringVar(&forward.addr, "relay", "", msg("Manual forwarding via the phone's private IPv4:port (no pairing)", "휴대폰의 사설 IPv4:포트로 직접 전달 (페어링 없음)"))
 	flag.StringVar(&forward.tcp, "tcp", "", msg("With -relay, forward local TCP, e.g. 2222=example.org:22", "-relay와 함께 로컬 TCP 포트 전달, 예: 2222=example.org:22"))
 	flag.StringVar(&forward.udp, "udp", "", msg("With -relay, forward local UDP, e.g. 1053=1.1.1.1:53", "-relay와 함께 로컬 UDP 포트 전달, 예: 1053=1.1.1.1:53"))
-	flag.StringVar(&forward.ping, "ping", "", msg("With -relay, ask the phone for one ICMP Echo, e.g. -ping example.org", "-relay와 함께 휴대전화에서 ICMP Echo 한 번 전송, 예: -ping example.org"))
+	flag.StringVar(&forward.ping, "ping", "", msg("With -relay, ask the phone for one ICMP Echo, e.g. -ping example.org", "-relay와 함께 휴대폰에서 ICMP Echo 한 번 전송, 예: -ping example.org"))
 	flag.Parse()
 	if macPrimaryRequested || desktopUI {
 		failedPrimaryOption := false
@@ -271,7 +271,7 @@ func run() error {
 	if *manual != "" {
 		host = net.ParseIP(*manual)
 		if !private4(host) || host.String() != *manual {
-			return errors.New(msg("Enter the private IPv4 address shown by the phone after -host.", "-host 뒤에 휴대전화에 표시된 사설 IPv4 주소만 입력하세요."))
+			return errors.New(msg("Enter the private IPv4 address shown by the phone after -host.", "-host 뒤에 휴대폰에 표시된 사설 IPv4 주소만 입력하세요."))
 		}
 	}
 	diagnostic, downloadSet, webSet := false, false, false
@@ -318,7 +318,7 @@ func run() error {
 		if err = forgetPairing(path); err != nil {
 			return err
 		}
-		fmt.Println(msg("Phone registration cleared.", "저장된 휴대전화 등록을 해제했습니다."))
+		fmt.Println(msg("Phone registration cleared.", "저장된 휴대폰 등록을 해제했습니다."))
 		return nil
 	}
 	pin, err := readPin(path)
@@ -357,13 +357,13 @@ func run() error {
 			}
 		}
 	} else if macPrimaryRequested {
-		fmt.Println(msg("Turn on All apps on your phone. The tunnel temporarily becomes the IPv4 default.", "휴대전화에서 모든 앱을 켜세요. 연결 중에는 터널을 IPv4 기본 경로로 지정합니다."))
+		fmt.Println(msg("Turn on All apps on your phone. The tunnel temporarily becomes the IPv4 default.", "휴대폰에서 모든 앱을 켜세요. 연결 중에는 터널을 IPv4 기본 경로로 지정합니다."))
 	} else {
-		fmt.Println(msg("Use All apps on your phone to connect the laptop, or leave it off for a separate browser.", "휴대전화에서 모든 앱을 켜면 노트북 전체에, 끄면 전용 브라우저에 적용됩니다."))
+		fmt.Println(msg("Use All apps on your phone to connect the laptop, or leave it off for a separate browser.", "휴대폰에서 모든 앱을 켜면 노트북 전체에, 끄면 전용 브라우저에 적용됩니다."))
 	}
-	fmt.Println(msg("Start Wi-Fi on the phone and connect this laptop. Stay connected even if it says “No internet”.", "휴대전화에서 Wi-Fi를 열고 노트북을 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요."))
+	fmt.Println(msg("Start Wi-Fi on the phone and connect this laptop. Stay connected even if it says “No internet”.", "휴대폰에서 Wi-Fi를 열고 노트북을 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요."))
 	if pin == "" && !desktopUI {
-		fmt.Println(msg("To pair once, enter the 12-character code shown on the phone and press Enter.", "최초 연결을 위해 휴대전화에 표시된 12자리 연결 코드를 입력한 후 Enter를 누르세요."))
+		fmt.Println(msg("To pair once, enter the 12-character code shown on the phone and press Enter.", "최초 연결을 위해 휴대폰에 표시된 12자리 연결 코드를 입력한 후 Enter를 누르세요."))
 	}
 	replies := make(chan observation, 16)
 	m := &monitor{links: networks, wake: make(chan struct{}, 1)}
@@ -391,7 +391,7 @@ func run() error {
 	manualTunnel := interactiveTunnel{register: register, approve: requestConnectApproval, launch: launchTunnel}
 	connect := func(ctx context.Context, p phone, system bool) (func() error, error) {
 		if macPrimaryRequested && !p.full {
-			return nil, errors.New(msg("Turn on All apps on the phone.", "휴대전화에서 모든 앱을 켜세요."))
+			return nil, errors.New(msg("Turn on All apps on the phone.", "휴대폰에서 모든 앱을 켜세요."))
 		}
 		if useAllApps(p, system, unattended) {
 			return manualTunnel.connect(ctx, p, m.ui.helperEvent(p))
@@ -479,7 +479,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				lastTry = time.Time{}
 				m.rediscover()
 				m.ui.emit("pairing", "")
-				fmt.Println(msg("Previous phone registration cleared. Enter the new phone's pairing code.", "이전 휴대전화 등록을 해제했습니다. 새 휴대전화의 연결 코드를 입력하세요."))
+				fmt.Println(msg("Previous phone registration cleared. Enter the new phone's pairing code.", "이전 휴대폰 등록을 해제했습니다. 새 휴대폰의 연결 코드를 입력하세요."))
 			case "q":
 				return nil
 			case "r":
@@ -508,7 +508,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				} else {
 					m.rediscover()
 					m.ui.emit("searching", "")
-					fmt.Println(msg("Waiting for a reply from your phone…", "휴대전화 응답을 확인 중입니다."))
+					fmt.Println(msg("Waiting for a reply from your phone…", "휴대폰 응답을 확인 중입니다."))
 				}
 			}
 		case now := <-ticks:
@@ -527,7 +527,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 			}
 			if !hint && now.Sub(started) >= 15*time.Second && active.close == nil {
-				fmt.Println(msg("Check Wi-Fi and automatic connection on the phone. You can also restart with -host and the phone's IP.", "연결이 안 되면 휴대전화의 자동 연결 설정과 노트북 Wi-Fi를 확인하세요. -host 옵션에 휴대전화 IP를 지정해 다시 실행할 수도 있습니다."))
+				fmt.Println(msg("Check Wi-Fi and automatic connection on the phone. You can also restart with -host and the phone's IP.", "연결이 안 되면 휴대폰의 자동 연결 설정과 노트북 Wi-Fi를 확인하세요. -host 옵션에 휴대폰 IP를 지정해 다시 실행할 수도 있습니다."))
 				hint = true
 			}
 			if active.close != nil && (active.expired(now, system) || !m.links().contains(active.phone)) {
@@ -565,7 +565,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				if q.pin[:12] != entered {
 					if !warned {
 						m.ui.emit("invalid", "")
-						fmt.Println(msg("No matching phone found. Check the code and re-enter it.", "입력한 코드와 일치하는 휴대전화를 찾지 못했습니다. 확인 후 다시 입력하세요."))
+						fmt.Println(msg("No matching phone found. Check the code and re-enter it.", "입력한 코드와 일치하는 휴대폰을 찾지 못했습니다. 확인 후 다시 입력하세요."))
 						warned = true
 					}
 					continue
@@ -575,12 +575,12 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 				pin = q.pin
 				entered = ""
-				fmt.Println(msg("Phone paired. This computer will recognize it automatically while zRelay Connect is running.", "휴대전화를 등록했습니다. 다음부터 이 휴대전화에 자동으로 연결됩니다."))
+				fmt.Println(msg("Phone paired. This computer will recognize it automatically while zRelay Connect is running.", "휴대폰을 등록했습니다. 다음부터 이 휴대폰에 자동으로 연결됩니다."))
 				loginHint()
 			}
 			if pin != q.pin {
 				if !warned {
-					fmt.Println(msg("Ignoring a different phone. If you changed phones, quit and run with -forget to pair again.", "다른 휴대전화의 응답은 무시합니다. 기기를 바꿨다면 종료 후 -forget 으로 등록을 해제하세요."))
+					fmt.Println(msg("Ignoring a different phone. If you changed phones, quit and run with -forget to pair again.", "다른 휴대폰의 응답은 무시합니다. 기기를 바꿨다면 종료 후 -forget 으로 등록을 해제하세요."))
 					warned = true
 				}
 				continue
@@ -622,7 +622,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 						m.ui.emit("approval", wait.detail)
 						if m.ui == nil {
 							fmt.Println(msg("Check the Connect code and this computer’s IP on the phone, then tap Allow once.",
-								"휴대전화에서 Connect 기기 코드와 이 컴퓨터의 IP를 대조한 뒤 한 번 승인을 누르세요."), wait.detail)
+								"휴대폰에서 Connect 기기 코드와 이 컴퓨터의 IP를 대조한 뒤 한 번 승인을 누르세요."), wait.detail)
 						}
 					}
 					pending = q.phone
@@ -657,7 +657,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 			m.update(&active)
 			if !useAllApps(q.phone, system, m.login != nil) {
 				m.ui.emit("browser", q.host)
-				fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대전화에서 이 노트북의 IP를 확인하고 승인하세요."))
+				fmt.Println(msg("Proxy ready. Check this laptop's IP on the phone before approving it.", "프록시 설정 완료. 휴대폰에서 이 노트북의 IP를 확인하고 승인하세요."))
 			}
 			fmt.Println(msg("Device approval page", "기기 승인 페이지"), q.origin())
 			if m.login == nil {

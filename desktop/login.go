@@ -219,7 +219,7 @@ func (l loginConfig) command() string {
 }
 
 func needPairing() error {
-	return errors.New(msg("Run Connect normally to pair your phone first.", "Connect를 일반 모드로 실행해 먼저 휴대전화를 등록하세요."))
+	return errors.New(msg("Run Connect normally to pair your phone first.", "Connect를 일반 모드로 실행해 먼저 휴대폰을 등록하세요."))
 }
 
 // Use a separate management lock so an install and uninstall cannot race.
@@ -240,7 +240,7 @@ func (l loginConfig) manage(action, lang string) error {
 		if action == "stop" {
 			fmt.Println(msg("Login helper stopped for this login.", "이번 로그인에서 자동 연결을 종료했습니다."))
 		} else {
-			fmt.Println(msg("Requested reconnection.", "재연결을 요청했습니다."))
+			fmt.Println(msg("Requested reconnection.", "다시 연결하도록 요청했습니다."))
 		}
 		return nil
 	case "enable":
@@ -271,7 +271,7 @@ func (l loginConfig) manage(action, lang string) error {
 		if err = l.signal("stop"); err != nil {
 			return err
 		}
-		fmt.Println(msg("Login startup removed. Your phone pairing was kept.", "자동 시작을 해제했습니다. 휴대전화 등록 정보는 유지됩니다."))
+		fmt.Println(msg("Login startup removed. Your phone pairing was kept.", "자동 시작을 해제했습니다. 휴대폰 등록 정보는 유지됩니다."))
 	case "status":
 		active, err := l.running()
 		if err != nil {

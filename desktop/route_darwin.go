@@ -27,7 +27,7 @@ const (
 
 var (
 	macUTUN     = regexp.MustCompile(`^utun(0|[1-9][0-9]{0,8})$`)
-	macConflict = osError{"Check the phone's Wi-Fi link and other VPN routes.", "휴대전화 Wi-Fi 연결과 다른 VPN 경로를 확인하세요."}
+	macConflict = osError{"Check the phone's Wi-Fi link and other VPN routes.", "휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요."}
 	macDNSError = osError{"Could not activate temporary DNS on macOS.", "macOS에서 임시 DNS를 적용할 수 없습니다."}
 )
 

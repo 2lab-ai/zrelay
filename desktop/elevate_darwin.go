@@ -29,15 +29,15 @@ func runElevated(exe, port, hash string) error {
 }
 
 func requestAdmin(ctx context.Context, exe, port, hash string, changed, keep bool) error {
-	prompt := msg("Connect all apps via your paired phone. Temporarily change network routes and DNS (Cloudflare).", "등록한 휴대전화로 모든 앱을 연결합니다. 네트워크 경로와 DNS(Cloudflare)를 일시적으로 변경합니다.")
+	prompt := msg("Connect all apps via your paired phone. Temporarily change network routes and DNS (Cloudflare).", "등록한 휴대폰으로 모든 앱을 연결합니다. 네트워크 경로와 DNS(Cloudflare)를 일시적으로 변경합니다.")
 	if macPrimaryRequested {
-		prompt = msg("Temporarily make the phone tunnel the IPv4 default and use Cloudflare DNS.", "연결 중 휴대전화 터널을 IPv4 기본 경로로 지정하고 Cloudflare DNS를 사용합니다.")
+		prompt = msg("Temporarily make the phone tunnel the IPv4 default and use Cloudflare DNS.", "연결 중 휴대폰 터널을 IPv4 기본 경로로 지정하고 Cloudflare DNS를 사용합니다.")
 	}
 	if keep {
-		prompt += msg(" This also covers reconnecting to this phone until you disconnect.", " 연결을 해제할 때까지 이 휴대전화에 다시 연결할 때도 적용됩니다.")
+		prompt += msg(" This also covers reconnecting to this phone until you disconnect.", " 연결을 해제할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다.")
 	}
 	if changed {
-		prompt = msg("Phone identity changed. Allow only to replace the saved phone. ", "휴대전화 식별자가 바뀌었습니다. 저장한 휴대전화를 교체하려는 경우에만 허용하세요. ") + prompt
+		prompt = msg("Phone identity changed. Allow only to replace the saved phone. ", "휴대폰 식별자가 바뀌었습니다. 저장한 휴대폰을 교체하려는 경우에만 허용하세요. ") + prompt
 	}
 	return exec.CommandContext(ctx, "/usr/bin/osascript", "-e", adminScript, "--", exe, port, hash, "zRelay · "+prompt).Run()
 }

@@ -105,7 +105,7 @@ func pinnedPhone(ctx context.Context, pin string, host net.IP) (phone, error) {
 	for {
 		select {
 		case <-ctx.Done():
-			return phone{}, errors.New(msg("No signed reply from your paired phone. Check Wi-Fi and discovery.", "등록한 휴대전화의 서명 응답이 없습니다. Wi-Fi 및 자동 탐색을 확인하세요."))
+			return phone{}, errors.New(msg("No signed reply from your paired phone. Check Wi-Fi and discovery.", "등록한 휴대폰의 서명 응답이 없습니다. Wi-Fi 및 자동 탐색을 확인하세요."))
 		case q := <-replies:
 			if q.pin == pin && !elapsed(time.Now(), q.at, 3*time.Second) && networks().contains(q.phone) {
 				return q.phone, nil
@@ -184,7 +184,7 @@ func runDiagnostic(ctx context.Context, path, duration, raw, web string, host ne
 	if err != nil {
 		return err
 	}
-	fmt.Println(msg("Paired phone verified. Lock its screen now. Sampling every 3 seconds.", "등록한 휴대전화를 확인했습니다. 지금 화면을 잠그세요. 3초마다 검사합니다."))
+	fmt.Println(msg("Paired phone verified. Lock its screen now. Sampling every 3 seconds.", "등록한 휴대폰을 확인했습니다. 지금 화면을 잠그세요. 3초마다 검사합니다."))
 	// Keep the final web checkpoint alive after local sampling ends.
 	var webDone <-chan bool
 	if endpoint != nil {
@@ -223,7 +223,7 @@ func runDiagnostic(ctx context.Context, path, duration, raw, web string, host ne
 	if transfer != nil {
 		r := <-transfer
 		if !r.ok {
-			return errors.New(msg("Download incomplete. Check phone approval, file URL and internet access.", "다운로드를 마치지 못했습니다. 휴대전화 승인, 파일 주소 및 인터넷 연결을 확인하세요."))
+			return errors.New(msg("Download incomplete. Check phone approval, file URL and internet access.", "다운로드를 마치지 못했습니다. 휴대폰 승인, 파일 주소 및 인터넷 연결을 확인하세요."))
 		}
 		fmt.Printf("HTTPS · %d bytes · %v · %.2f Mbit/s\n", r.bytes, r.duration.Round(time.Millisecond), float64(r.bytes)*8e-6/r.duration.Seconds())
 	}

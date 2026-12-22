@@ -15,7 +15,7 @@ const macPeer = "198.18.0.2"
 
 var macPrimaryError = osError{
 	"Could not confirm the temporary default route. Check that the phone’s Wi-Fi is this Mac’s default network.",
-	"임시 기본 경로를 확인하지 못했습니다. 휴대전화 Wi-Fi가 이 Mac의 기본 네트워크인지 확인하세요.",
+	"임시 기본 경로를 확인하지 못했습니다. 휴대폰 Wi-Fi가 이 Mac의 기본 네트워크인지 확인하세요.",
 }
 var macRestoreError = osError{
 	"Could not confirm removal of the temporary default route. Check the active network in macOS.",

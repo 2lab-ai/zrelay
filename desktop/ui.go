@@ -67,7 +67,7 @@ func menuFailureDetail(line string, fallback error) error {
 	case "failure admin":
 		return adminNeeded
 	case "failure approval":
-		return osError{"Phone approval or connection lost. Check Wi-Fi and allow this Mac again.", "휴대전화 승인 또는 연결이 끊겼습니다. Wi-Fi를 확인한 뒤 이 Mac을 다시 승인하세요."}
+		return osError{"Phone approval or connection lost. Check Wi-Fi and allow this Mac again.", "휴대폰 승인 또는 연결이 끊겼습니다. Wi-Fi를 확인한 뒤 이 Mac을 다시 승인하세요."}
 	case "failure link":
 		return errPhoneSilent
 	case "failure rollback":
@@ -75,7 +75,7 @@ func menuFailureDetail(line string, fallback error) error {
 	case "failure dns":
 		return osError{"Could not set temporary DNS. Check VPN and DNS settings.", "임시 DNS를 설정하지 못했습니다. VPN과 DNS 설정을 확인하세요."}
 	case "failure routes":
-		return osError{"Check the phone’s Wi-Fi link and other VPN routes.", "휴대전화 Wi-Fi 연결과 다른 VPN 경로를 확인하세요."}
+		return osError{"Check the phone’s Wi-Fi link and other VPN routes.", "휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요."}
 	default:
 		return fallback
 	}

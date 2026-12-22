@@ -48,7 +48,7 @@ type relay struct {
 }
 
 func phoneRelay(addr string, links linkTable) (relay, error) {
-	invalid := errors.New(msg("Use the phone's private IPv4:port on this Wi-Fi.", "이 Wi-Fi에 연결된 휴대전화의 사설 IPv4:포트를 입력하세요."))
+	invalid := errors.New(msg("Use the phone's private IPv4:port on this Wi-Fi.", "이 Wi-Fi에 연결된 휴대폰의 사설 IPv4:포트를 입력하세요."))
 	a, err := netip.ParseAddrPort(addr)
 	if err != nil || !a.Addr().Is4() || !a.Addr().IsPrivate() || a.Port() < 1024 || a.Port() == discoveryPort || a.String() != addr {
 		return relay{}, invalid
@@ -105,7 +105,7 @@ func (o relayOptions) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf(msg("ICMP Echo reply · phone RTT %.3f ms\n", "ICMP Echo 응답 · 휴대전화 기준 왕복 시간 %.3f ms\n"), float64(rtt)/float64(time.Millisecond))
+		fmt.Printf(msg("ICMP Echo reply · phone RTT %.3f ms\n", "ICMP Echo 응답 · 휴대폰 기준 왕복 시간 %.3f ms\n"), float64(rtt)/float64(time.Millisecond))
 		return nil
 	}
 	port, dest, err := mapping(o.tcp + o.udp)
@@ -171,7 +171,7 @@ func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TC
 	case 503:
 		return errRelayBusy
 	case 504:
-		return errors.New(msg("HTTP 504: the phone timed out waiting for a reply.", "HTTP 504: 휴대전화의 응답 대기 시간이 지났습니다."))
+		return errors.New(msg("HTTP 504: the phone timed out waiting for a reply.", "HTTP 504: 휴대폰의 응답 대기 시간이 지났습니다."))
 	default:
 		return fmt.Errorf("zRelay HTTP %d", resp.StatusCode)
 	}

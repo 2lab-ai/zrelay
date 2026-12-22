@@ -28,7 +28,7 @@ relay_interface() {
 }
 
 printf 'zRelay · %s\n' "$(message 'Tailscale connection check' 'Tailscale 연결 검사')"
-iface=$(relay_interface) || finish 1 'The temporary default route is missing. This usually means that the Mac’s default gateway is not the phone, for example because Ethernet is active. Disconnect the other network, connect zRelay and try again.' '임시 기본 경로가 없습니다. 이더넷이 켜져 있는 등 Mac의 기본 게이트웨이가 휴대전화가 아닐 때 주로 생깁니다. 다른 네트워크를 끊고 zRelay로 연결한 뒤 다시 실행하세요.'
+iface=$(relay_interface) || finish 1 'The temporary default route is missing. This usually means that the Mac’s default gateway is not the phone, for example because Ethernet is active. Disconnect the other network, connect zRelay and try again.' '임시 기본 경로가 없습니다. 이더넷이 켜져 있는 등 Mac의 기본 게이트웨이가 휴대폰이 아닐 때 주로 생깁니다. 다른 네트워크를 끊고 zRelay로 연결한 뒤 다시 실행하세요.'
 printf '%s  %s → 198.18.0.2\n' "$(message 'Default' '기본 경로')" "$iface"
 cli=/opt/homebrew/bin/tailscale
 if [[ $(/usr/bin/uname -m) == x86_64 && -x /usr/local/opt/tailscale/bin/tailscale ]]; then

@@ -148,13 +148,13 @@ func renderFixtures() {
 private func healthStates() -> [(String, StatusReadout)] {
     let now = Date(timeIntervalSince1970: 43_260)
     let approval = text("Mac 12CD-3456-78EF · 192.168.49.212 · Check both on the phone and allow.",
-                        "Mac 12CD-3456-78EF · 192.168.49.212 · 휴대전화에서 두 값을 확인하고 승인하세요.")
+                        "Mac 12CD-3456-78EF · 192.168.49.212 · 휴대폰에서 두 값을 확인하고 승인하세요.")
     let search = text("Join the Wi-Fi shown on your phone. Check Local Network access if the phone is missing.",
-                      "휴대전화에 표시된 Wi-Fi에 연결하세요. 찾지 못하면 로컬 네트워크 권한을 확인하세요.")
+                      "휴대폰에 표시된 Wi-Fi에 연결하세요. 찾지 못하면 로컬 네트워크 권한을 확인하세요.")
     let missing = text("Phone not found. Turn on All apps, restart sharing and check Wi-Fi and Local Network permission.",
-                       "휴대전화를 찾지 못했습니다. 모든 앱을 켜고 공유를 다시 시작한 뒤 Wi-Fi와 로컬 네트워크 권한을 확인하세요.")
-    let refused = text("The phone declined this Mac.", "휴대전화에서 이 Mac의 연결을 거절했습니다.")
-    let unanswered = text("No approval yet. Open zRelay on your phone.", "아직 승인되지 않았습니다. 휴대전화에서 zRelay를 여세요.")
+                       "휴대폰을 찾지 못했습니다. 모든 앱을 켜고 공유를 다시 시작한 뒤 Wi-Fi와 로컬 네트워크 권한을 확인하세요.")
+    let refused = text("The phone declined this Mac.", "휴대폰에서 이 Mac의 연결을 거절했습니다.")
+    let unanswered = text("No approval yet. Open zRelay on your phone.", "아직 승인되지 않았습니다. 휴대폰에서 zRelay를 여세요.")
 
     func network(_ internet: NetworkState, _ tailscale: NetworkState, codes: [(Int, Int)] = [(204, 81), (204, 63)]) -> NetworkSnapshot {
         var net = NetworkSnapshot()
@@ -261,7 +261,7 @@ private func healthStates() -> [(String, StatusReadout)] {
         ("not-found", pairing(.searching, missing)),
         ("joining", pairing(.joining)),
         ("approval", pairing(.approval, approval)),
-        ("new-phone", pairing(.approval, text("Phone identity changed. ", "휴대전화 식별자가 바뀌었습니다. ") + approval)),
+        ("new-phone", pairing(.approval, text("Phone identity changed. ", "휴대폰 식별자가 바뀌었습니다. ") + approval)),
         ("password", pairing(.connecting, "192.168.49.1", step: 2)),
         ("retrying", pairing(.connecting, "192.168.49.1", prompt: .possible, step: 2)),
         ("join-failed", pairing(.error, JoinError.joinFailed.message)),

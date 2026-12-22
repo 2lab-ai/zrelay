@@ -153,8 +153,8 @@ enum Phase: String {
         switch self {
         case .idle: return text("Not connected", "연결 안 됨")
         case .joining: return text("Joining Wi-Fi…", "Wi-Fi 연결 중…")
-        case .searching: return text("Looking for your phone…", "휴대전화 찾는 중…")
-        case .approval: return text("Approve on your phone", "휴대전화 승인 대기 중")
+        case .searching: return text("Looking for your phone…", "휴대폰 찾는 중…")
+        case .approval: return text("Approve on your phone", "휴대폰 승인 대기 중")
         case .connecting: return text("Connecting…", "연결 중…")
         case .tunnel: return text("Connected · All apps", "연결됨 · 모든 앱")
         case .browser: return text("Browser proxy ready", "브라우저 프록시 준비됨")
@@ -167,17 +167,17 @@ enum Phase: String {
     func guidance(_ detail: String, prompt: Session.Prompt) -> String {
         switch self {
         case .idle:
-            return text("Choose Connect to find your phone.", "연결을 누르면 휴대전화를 찾습니다.")
+            return text("Choose Connect to find your phone.", "연결을 누르면 휴대폰을 찾습니다.")
         case .disconnected:
             return detail.isEmpty ? text("zRelay tries again by itself.", "자동으로 다시 시도합니다.") : detail
         case .searching:
             return detail.isEmpty ? text("On a different network? Scan the Wi-Fi QR code on your phone.",
-                                         "다른 네트워크에 있다면 휴대전화의 Wi-Fi QR 코드를 스캔하세요.") : detail
+                                         "다른 네트워크에 있다면 휴대폰의 Wi-Fi QR 코드를 스캔하세요.") : detail
         case .joining:
-            return text("Checking the Wi-Fi network from your phone.", "휴대전화에서 읽은 Wi-Fi를 확인하고 있습니다.")
+            return text("Checking the Wi-Fi network from your phone.", "휴대폰에서 읽은 Wi-Fi를 확인하고 있습니다.")
         case .approval:
             return detail.isEmpty ? text("Match this Mac’s key and IP on your phone before allowing the connection.",
-                                         "휴대전화에서 이 Mac의 키와 IP를 대조한 뒤 연결을 허용하세요.") : detail
+                                         "휴대폰에서 이 Mac의 키와 IP를 대조한 뒤 연결을 허용하세요.") : detail
         case .connecting:
             switch prompt {
             case .expected:
@@ -188,12 +188,12 @@ enum Phase: String {
                             "네트워크를 설정하고 있습니다. macOS가 권한을 물으면 시스템 창에서 허용하세요.")
             case .unneeded:
                 return text("Restoring the connection. The same phone needs no password.",
-                            "연결을 복구하고 있습니다. 같은 휴대전화라면 암호를 묻지 않습니다.")
+                            "연결을 복구하고 있습니다. 같은 휴대폰이라면 암호를 묻지 않습니다.")
             }
         case .browser:
-            return text("Check approval on your phone.", "휴대전화에서 승인 여부를 확인하세요.")
+            return text("Check approval on your phone.", "휴대폰에서 승인 여부를 확인하세요.")
         case .tunnel:
-            return text("All apps use the phone’s connection.", "모든 앱이 휴대전화 인터넷을 사용합니다.")
+            return text("All apps use the phone’s connection.", "모든 앱이 휴대폰 인터넷을 사용합니다.")
         case .stopping:
             return text("Restoring your network settings.", "네트워크 설정을 되돌리고 있습니다.")
         case .error, .fatal:
@@ -1033,10 +1033,10 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let prompt = NSAlert()
         prompt.icon = NSImage(systemSymbolName: "key", accessibilityDescription: nil)
         prompt.messageText = invalid ? text("Enter exactly six digits", "숫자 6자리를 입력하세요") :
-            text("Confirm the phone", "휴대전화 확인")
+            text("Confirm the phone", "휴대폰 확인")
         prompt.informativeText = text(
             "Use the code in zRelay on your phone. It changes every 30 seconds. You still need to approve this Mac on the phone.",
-            "휴대전화의 zRelay에 표시된 코드를 입력하세요. 30초마다 바뀝니다. 휴대전화에서 이 Mac을 승인해야 연결됩니다.")
+            "휴대폰의 zRelay에 표시된 코드를 입력하세요. 30초마다 바뀝니다. 휴대폰에서 이 Mac을 승인해야 연결됩니다.")
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 265, height: 26))
         field.placeholderString = text("Six digits", "숫자 6자리")
         field.setAccessibilityLabel(field.placeholderString)
@@ -1187,7 +1187,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             display(phase, "Phone identity changed. Mac 12CD-3456-78EF · 192.168.49.212 · Check both on the phone and allow.")
             precondition(!codeItem.isHidden && !scanItem.isHidden && !retryItem.isHidden && retryItem.isEnabled,
                          "Recovery and fallback must remain available")
-            precondition(shown(text("Phone", "휴대전화")), "Keep the hops visible while pairing")
+            precondition(shown(text("Phone", "휴대폰")), "Keep the hops visible while pairing")
             if phase == .approval {
                 precondition(shown("12CD-3456-78EF") && shown("192.168.49.212") &&
                              panel.labels.contains { $0.stringValue.hasPrefix("Phone identity changed.") },

@@ -205,7 +205,7 @@ struct StatusReadout {
 
     var readingSource: Phrase {
         peer.selected ? Phrase(text("To ", ""), name: peer.name, text("", "까지 왕복")) :
-            Phrase(text("To your phone", "휴대전화까지 왕복"))
+            Phrase(text("To your phone", "휴대폰까지 왕복"))
     }
 
     // MARK: hops
@@ -214,7 +214,7 @@ struct StatusReadout {
 
     private var phoneHop: Hop {
         func hop(_ state: HopState, _ word: String) -> Hop {
-            Hop(symbol: Self.phoneSymbol, title: Phrase(text("Phone", "휴대전화")), state: state, word: Phrase(word))
+            Hop(symbol: Self.phoneSymbol, title: Phrase(text("Phone", "휴대폰")), state: state, word: Phrase(word))
         }
         func retry() -> Hop {
             var row = hop(.waiting, text("Reconnecting", "다시 연결 중"))
@@ -390,7 +390,7 @@ struct StatusReadout {
     var title: String {
         if recovering && phase != .approval { return Self.reconnecting }
         switch issue {
-        case .phoneSilent: return text("Phone is not replying", "휴대전화 응답 없음")
+        case .phoneSilent: return text("Phone is not replying", "휴대폰 응답 없음")
         case .noReport: return text("Checking the connection…", "연결 확인 중…")
         case .internetDown: return text("Internet is not replying", "인터넷 응답 없음")
         case .signIn: return text("Internet needs sign-in", "인터넷 로그인 필요")
@@ -404,7 +404,7 @@ struct StatusReadout {
     var note: String {
         if let request = approval {
             return [request.notice, text("Allow it on the phone only if both values match.",
-                                         "휴대전화에 같은 값이 보일 때만 승인하세요.")]
+                                         "휴대폰에 같은 값이 보일 때만 승인하세요.")]
                 .filter { !$0.isEmpty }.joined(separator: " ")
         }
         if recovering && phase != .approval {
@@ -415,7 +415,7 @@ struct StatusReadout {
             // Later the reason helps more than the promise.
             if phase == .connecting { return phase.guidance("", prompt: prompt) }
             return detail.isEmpty ? text("If it takes long, check sharing and Wi-Fi on the phone.",
-                                         "오래 걸리면 휴대전화의 공유와 Wi-Fi를 확인하세요.") : detail
+                                         "오래 걸리면 휴대폰의 공유와 Wi-Fi를 확인하세요.") : detail
         }
         guard connected else { return phase.guidance(detail, prompt: prompt) }
         // Retry keeps the administrator's approval while the tunnel is up. It
@@ -424,21 +424,21 @@ struct StatusReadout {
         switch issue {
         case .phoneSilent:
             return text("zRelay keeps trying. If it takes long, check the phone or retry.",
-                        "계속 확인하고 있습니다. 길어지면 휴대전화를 확인하거나 다시 시도하세요.") + free
+                        "계속 확인하고 있습니다. 길어지면 휴대폰을 확인하거나 다시 시도하세요.") + free
         case .noReport:
             return text("No status for a few seconds. zRelay checks this by itself.",
                         "몇 초째 연결 상태가 오지 않습니다. zRelay가 스스로 확인합니다.")
         case .internetDown:
             return text("Check mobile data on the phone, then retry.",
-                        "휴대전화의 모바일 데이터를 확인한 뒤 다시 시도하세요.") + free
+                        "휴대폰의 모바일 데이터를 확인한 뒤 다시 시도하세요.") + free
         case .signIn:
             return text("Check on the phone whether its network asks you to sign in.",
-                        "휴대전화 네트워크에 로그인이 필요한지 확인하세요.")
+                        "휴대폰 네트워크에 로그인이 필요한지 확인하세요.")
         case .tailscaleDown:
             if network.tailscale == .needsLogin { return text("Sign in to Tailscale on this Mac.", "이 Mac에서 Tailscale에 로그인하세요.") }
             if network.tailscale == .stopped { return text("Turn on Tailscale on this Mac.", "이 Mac에서 Tailscale을 켜세요.") }
             return (network.internet == .online ? text("Internet works. ", "인터넷은 정상입니다. ") :
-                    text("The phone is connected. ", "휴대전화는 연결됐습니다. ")) +
+                    text("The phone is connected. ", "휴대폰은 연결됐습니다. ")) +
                 text("Retry if Tailscale stays offline.", "계속 끊겨 있으면 다시 시도하세요.") + free
         case .deviceSilent:
             return text("Check that the other device is on, or retry.",
@@ -448,13 +448,13 @@ struct StatusReadout {
                         "응답을 기다리고 있습니다. 다시 시도해도 됩니다.") + free
         case .bypass:
             return text("Tailscale may not use the phone. Check for Ethernet or another connection.",
-                        "Tailscale이 휴대전화를 거치지 않을 수 있습니다. 이더넷 같은 다른 연결을 확인하세요.")
+                        "Tailscale이 휴대폰을 거치지 않을 수 있습니다. 이더넷 같은 다른 연결을 확인하세요.")
         case .crowded:
             return text("Near the connection limit. Pause apps that use a lot of traffic.",
                         "연결 수가 한도에 가깝습니다. 통신량이 많은 앱을 잠시 멈추세요.")
         case .phoneSlow:
             return text("Check the distance and the phone’s power saving, or retry.",
-                        "거리와 휴대전화 절전 설정을 확인하거나 다시 시도하세요.") + free
+                        "거리와 휴대폰 절전 설정을 확인하거나 다시 시도하세요.") + free
         case .deviceSlow:
             if peer.relay != nil {
                 return text("Tailscale uses a relay server, which adds delay. You can retry.",
@@ -466,7 +466,7 @@ struct StatusReadout {
             return text("Only one of Google and Cloudflare replied.", "Google과 Cloudflare 중 한 곳만 응답했습니다.")
         case .login: return text("Tailscale needs you to sign in.", "Tailscale 로그인이 필요합니다.")
         case nil:
-            return text("All apps use the phone’s connection.", "모든 앱이 휴대전화 인터넷을 사용합니다.")
+            return text("All apps use the phone’s connection.", "모든 앱이 휴대폰 인터넷을 사용합니다.")
         }
     }
 
@@ -489,7 +489,7 @@ struct StatusReadout {
         case none
     }
 
-    static let steps = [text("Find phone", "휴대전화 찾기"), text("Approve", "휴대전화 승인"),
+    static let steps = [text("Find phone", "휴대폰 찾기"), text("Approve", "휴대폰 승인"),
                         text("Set up network", "네트워크 설정")]
 
     var hero: Hero {
@@ -1112,7 +1112,7 @@ final class NetworkPanel {
         for (heading, names) in [
             (text("Replies", "응답 기록"), [text("Average / min / max", "평균 / 최소 / 최대"), text("Timed out", "시간 초과"),
                                         text("Method", "측정 방법")]),
-            (text("Connection", "연결"), [text("Phone address", "휴대전화 주소"), text("Interfaces", "인터페이스"),
+            (text("Connection", "연결"), [text("Phone address", "휴대폰 주소"), text("Interfaces", "인터페이스"),
                                        text("IPv4 default route", "IPv4 기본 경로"), text("Transport", "전송 방식"),
                                        text("Open connections", "연결 수"), text("In progress", "처리 중")]),
             (text("Traffic", "통신량"), [text("Through zRelay, total", "zRelay 누적"), text("Whole Mac, now", "Mac 전체 속도")]),
@@ -1338,7 +1338,7 @@ final class NetworkPanel {
             var flows = "\(row.active) / \(row.limit)"
             if let tcp = row.tcp, let udp = row.udp { flows += " · TCP \(tcp) · UDP \(udp)" }
             connection += [(row.iface.isEmpty ? "–" : row.iface) + " → " + (row.link.isEmpty ? "–" : row.link),
-                           row.primary ? text("Through the phone", "휴대전화 경유") : text("Another connection", "다른 연결 사용"),
+                           row.primary ? text("Through the phone", "휴대폰 경유") : text("Another connection", "다른 연결 사용"),
                            mux, value.crowded ? text("Near limit · ", "한도 임박 · ") + flows : flows,
                            text("Opening \(row.pending) · DNS \(row.dns) · Delayed \(row.busy)",
                                 "대기 \(row.pending) · DNS \(row.dns) · 지연 누적 \(row.busy)회")]

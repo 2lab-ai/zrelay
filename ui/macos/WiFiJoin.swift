@@ -90,7 +90,7 @@ enum JoinError: Error {
                         "시스템 설정 → 개인정보 보호 및 보안 → 카메라에서 zRelay를 허용한 뒤 다시 스캔하세요.")
         case .invalidQR:
             return text("Show the Wi-Fi QR code in zRelay on your phone. Only protected Wi-Fi is supported.",
-                        "휴대전화의 zRelay에서 Wi-Fi QR 코드를 보여 주세요. 암호화된 Wi-Fi만 지원합니다.")
+                        "휴대폰의 zRelay에서 Wi-Fi QR 코드를 보여 주세요. 암호화된 Wi-Fi만 지원합니다.")
         case .location:
             return text("To verify the Wi-Fi name, allow zRelay in System Settings → Privacy & Security → Location Services, then scan again.",
                         "Wi-Fi 이름을 확인하려면 시스템 설정 → 개인정보 보호 및 보안 → 위치 서비스에서 zRelay를 허용한 뒤 다시 스캔하세요.")
@@ -98,10 +98,10 @@ enum JoinError: Error {
             return text("Turn on Wi-Fi on this Mac and scan again.", "이 Mac에서 Wi-Fi를 켜고 다시 스캔하세요.")
         case .unavailable:
             return text("Could not find the protected Wi-Fi network. Keep sharing on the phone and scan again.",
-                        "암호화된 Wi-Fi를 찾지 못했습니다. 휴대전화에서 공유를 켠 상태로 다시 스캔하세요.")
+                        "암호화된 Wi-Fi를 찾지 못했습니다. 휴대폰에서 공유를 켠 상태로 다시 스캔하세요.")
         case .joinFailed:
             return text("Could not verify the Wi-Fi connection. Check sharing on the phone and scan the current QR code.",
-                        "Wi-Fi 연결을 확인하지 못했습니다. 휴대전화에서 공유 상태를 확인하고 현재 QR 코드를 다시 스캔하세요.")
+                        "Wi-Fi 연결을 확인하지 못했습니다. 휴대폰에서 공유 상태를 확인하고 현재 QR 코드를 다시 스캔하세요.")
         case .timeout:
             return text("Connect did not respond. Disconnect and reconnect before scanning again.",
                         "Connect가 응답하지 않습니다. 연결을 해제하고 다시 연결한 뒤 스캔하세요.")
@@ -201,7 +201,7 @@ final class QRScanner: NSObject, NSWindowDelegate {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 318))
         let instructions = NSTextField(wrappingLabelWithString: text(
             "Show the Wi-Fi QR code from zRelay on your phone. The camera stops after one minute.",
-            "휴대전화에서 zRelay의 Wi-Fi QR 코드를 보여 주세요. 카메라는 1분 뒤에 꺼집니다."))
+            "휴대폰에서 zRelay의 Wi-Fi QR 코드를 보여 주세요. 카메라는 1분 뒤에 꺼집니다."))
         instructions.frame = NSRect(x: 18, y: 260, width: 364, height: 42)
         view.addSubview(instructions)
         let preview = NSView(frame: NSRect(x: 20, y: 52, width: 360, height: 202))
