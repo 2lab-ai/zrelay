@@ -18,6 +18,10 @@ type muxStream struct {
 	c                        *muxCarrier
 	id                       uint32
 	udp                      bool
+	from                     laptopPort
+	out                      []muxFrame // for the carrier, oldest first
+	waiting, share           int        // bytes in out, bytes left in this turn
+	listed                   bool       // in one of the carrier's lists
 	writeMu                  sync.Mutex
 	ready, readFIN, writeFIN bool
 	send, recv               int
@@ -28,6 +32,70 @@ type muxStream struct {
 	asked                    time.Time // TCP open or first DNS query
 	dns                      bool      // waiting for the first DNS reply
 	err                      error
+}
+
+type muxFrame struct {
+	b  []byte
+	at time.Time
+}
+
+func (s *muxStream) loadLocked() *muxLoad {
+	if s.udp {
+		return &s.c.udp
+	}
+	return &s.c.tcp
+}
+
+func (s *muxStream) popLocked() []byte {
+	b := s.out[0].b
+	s.out[0] = muxFrame{}
+	s.out = s.out[1:]
+	s.waiting -= len(b)
+	load := s.loadLocked()
+	load.frames--
+	load.bytes -= len(b)
+	s.c.forgetLocked(b)
+	return b
+}
+
+// expireLocked drops datagrams that waited too long, which tells their sender to
+// slow down. One packet's worth always stays, so a link that pauses delays a DNS
+// query but does not lose it.
+func (s *muxStream) expireLocked() {
+	if !s.udp {
+		return
+	}
+	now := s.c.client.now()
+	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > muxDatagramAge {
+		s.popLocked()
+	}
+}
+
+// admitLocked makes room for a datagram frame of n bytes and reports whether it
+// may be queued.
+//
+//   - A flow with muxDatagrams waiting gives up its oldest one.
+//   - Once the carrier's queue is half full, so does a flow with several
+//     datagrams and more than one packet's worth waiting. A pair of queries
+//     therefore stays whole.
+//   - Once the carrier has no room, the longest UDP queue gives up its oldest
+//     datagram, provided that the queue is longer than one packet or that the
+//     datagram is old. Otherwise the new datagram is lost.
+func (s *muxStream) admitLocked(n int) bool {
+	s.expireLocked()
+	c := s.c
+	half := c.tcp.frames+c.udp.frames >= muxQueueFrames/2 || c.tcp.bytes+c.udp.bytes >= muxQueueBytes/2
+	if len(s.out) >= muxDatagrams || half && len(s.out) > 1 && s.waiting > tunnelMTU {
+		s.popLocked()
+	}
+	for c.noRoomLocked(c.udp, n) {
+		longest := c.longestLocked()
+		if longest == nil || longest.waiting <= tunnelMTU && c.client.now().Sub(longest.out[0].at) <= muxDatagramAge {
+			return false
+		}
+		longest.popLocked()
+	}
+	return true
 }
 
 func (s *muxStream) signalLocked() {
@@ -81,8 +149,16 @@ func (s *muxStream) retireLocked(err error, reset bool) {
 	c.buffered -= s.bytes
 	s.queue = nil
 	s.bytes = 0
-	if reset && !(s.writeFIN && s.readFIN) {
-		c.queueLocked(muxReset, s.id, nil)
+	c.unclaimLocked(s.from)
+	// After an orderly close the rest is still delivered. After a reset
+	// nobody reads it.
+	if closed := s.writeFIN && s.readFIN; !closed || !reset {
+		for len(s.out) > 0 {
+			s.popLocked()
+		}
+		if reset {
+			c.queueLocked(muxReset, s.id, nil)
+		}
 	}
 	s.signalLocked()
 }
@@ -153,7 +229,7 @@ func (s *muxStream) frameLocked(typ byte, b []byte) bool {
 }
 
 func (s *muxStream) answeredLocked() {
-	now := time.Now()
+	now := s.c.client.now()
 	s.c.client.paths.add(now, now.Sub(s.asked))
 }
 
@@ -228,7 +304,14 @@ func (s *muxStream) Write(p []byte) (int, error) {
 		if !s.writeBy.IsZero() && !time.Now().Before(s.writeBy) {
 			return written, os.ErrDeadlineExceeded
 		}
-		if full := c.fullLocked(); full || !s.udp && s.send == 0 {
+		if s.dns && s.asked.IsZero() {
+			s.asked = c.client.now()
+		}
+		if s.udp {
+			if !s.admitLocked(muxHeader + len(p)) {
+				return len(p), nil // Lost, as on any crowded link.
+			}
+		} else if full := c.fullLocked(); full || s.send == 0 {
 			if err := s.waitLocked(c.client.ctx, full, s.writeBy); err != nil {
 				return written, err
 			}
@@ -238,9 +321,6 @@ func (s *muxStream) Write(p []byte) (int, error) {
 		if !s.udp {
 			n = min(len(p), s.send, muxTCPFrame)
 			s.send -= n
-		}
-		if s.dns && s.asked.IsZero() {
-			s.asked = time.Now()
 		}
 		c.queueLocked(muxData, s.id, p[:n])
 		written += n
