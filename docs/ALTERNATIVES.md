@@ -4,7 +4,7 @@ Use Android’s ordinary hotspot if it suits your needs. zRelay lets you approve
 
 | Goal | zRelay option |
 |---|---|
-| Connect apps without per-port settings | [All apps](CONNECT.md#all-apps) temporarily routes outbound public TCP, UDP and ICMP Echo through the phone. Each connection needs administrator approval. |
+| Connect apps without per-port settings | [All apps](CONNECT.md#all-apps) temporarily routes outbound public TCP, UDP and ICMP Echo through the phone. It needs administrator approval on the laptop. |
 | Reconnect a Mac on Wi-Fi | [Register the Mac](CONNECT.md#mac-wi-fi) once and approve the macOS prompt on each connection. |
 | Use a browser without changing system routes | Use a dedicated browser window, PAC or manual web proxy settings. |
 | Use one SSH or UDP service | [Local port forwarding](CONNECT.md#port-forwarding) maps a loopback port to a public destination. |

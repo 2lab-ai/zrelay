@@ -265,8 +265,8 @@ public final class MainActivity extends RelayScreen {
                 "직접 입력할 경우\n"+protocols(o)+"에 서버 "+host+", 포트 "+o.port+" 값을 지정하세요.\n\n"+
                 "다른 휴대폰에서는 ‘다른 휴대폰 · Wi-Fi QR’의 QR을 스캔하세요. 해당 Wi-Fi에 프록시 서버와 포트 또는 PAC 주소를 저장한 뒤 웹사이트를 여세요. 공유하는 쪽에서 IP가 일치하는 요청에 ‘웹 승인’을 누르세요. 프록시를 따르는 앱에서만 웹을 쓸 수 있습니다. 사용 후 원래 설정으로 복원하세요.";
         if(o.allApps())tip+=tr(
-                "\n\nAll apps\nAll apps is on by default. Run Connect without options, approve the matching device code and IP on the phone and allow administrator access on each connection. Background login does not request this permission. Windows needs Wintun. Linux needs systemd-resolved.",
-                "\n\n모든 앱\n모든 앱은 기본으로 켜져 있습니다. Connect를 옵션 없이 실행하고 휴대전화에서 기기 코드와 IP를 대조해 승인한 뒤 연결할 때마다 관리자 권한을 허용하세요. 로그인 시 백그라운드 실행에서는 관리자 권한을 요청하지 않습니다. Windows에는 Wintun, Linux에는 systemd-resolved가 필요합니다.");
+                "\n\nAll apps\nAll apps is on by default. Run Connect without options, approve the matching device code and IP on the phone and allow administrator access on the laptop. Background login does not request this permission. Windows needs Wintun. Linux needs systemd-resolved.",
+                "\n\n모든 앱\n모든 앱은 기본으로 켜져 있습니다. Connect를 옵션 없이 실행하고 휴대전화에서 기기 코드와 IP를 대조해 승인한 뒤 노트북에서 관리자 권한을 허용하세요. 로그인 시 백그라운드 실행에서는 관리자 권한을 요청하지 않습니다. Windows에는 Wintun, Linux에는 systemd-resolved가 필요합니다.");
         if(o.extended)tip+=tr(
                 "\n\nTCP, UDP and ping\nRun Connect with -relay "+host+":"+o.port+" and one of -tcp, -udp or -ping. For manual forwarding, turn off Auto proxy discovery, keep TCP, UDP and ping on, save and restart. Open the setup page on the laptop. For the matching IP, choose Manual laptop access → Allow all ports before granting web access.",
                 "\n\nTCP·UDP와 ping\nConnect 실행 시 -relay "+host+":"+o.port+" 뒤에 -tcp, -udp, -ping 중 하나를 지정하세요. 수동 전달은 프록시 자동 검색을 끄고 TCP·UDP와 ping을 켠 뒤 저장하고 공유를 다시 시작하세요. 노트북에서 안내 페이지를 열고 웹 승인 전에 IP를 대조해 노트북 수동 승인 → 모든 포트 허용을 누르세요.");
@@ -516,7 +516,7 @@ public final class MainActivity extends RelayScreen {
                 steps+="\n\n2   Open the setup address on your laptop. Approve its IP here and download Connect directly from this phone.";
                 steps+="\n\n3   Verify the ZIP and run Connect. Enter the 12-character phone code on first pairing. Use Allow web for a dedicated browser.";
                 if(full){
-                    steps+="\n\n4   Allow administrator access on the laptop each time. Connect routes public TCP, UDP and ping (ICMP Echo) automatically. It sets Cloudflare DNS (1.1.1.1 and 1.0.0.1).";
+                    steps+="\n\n4   Allow administrator access on the laptop. Connect routes public TCP, UDP and ping (ICMP Echo) automatically. It sets Cloudflare DNS (1.1.1.1 and 1.0.0.1).";
                     steps+="\n\nOn Mac, open zRelay.command and choose Set up automatically. Match the Mac device code and IP here, then tap Remember this Mac to skip phone approval on future connections.\n\nWindows needs Wintun. Linux needs systemd-resolved. On those systems, run Connect after login.";
                 }else{
                     if(o.openPage)steps+=" The setup page opens automatically.";
@@ -534,7 +534,7 @@ public final class MainActivity extends RelayScreen {
                 steps+="\n\n2   노트북에서 접속 주소를 여세요. 여기서 노트북 IP를 승인하고 노트북에서 Connect를 받으세요.";
                 steps+="\n\n3   ZIP을 검증한 뒤 압축을 풀고 Connect를 실행하세요. 처음 등록할 때 휴대전화의 12자리 코드를 입력하세요. 전용 브라우저는 웹 승인을 사용하세요.";
                 if(full){
-                    steps+="\n\n4   연결할 때마다 노트북에서 관리자 권한을 허용하세요. Connect가 공인 주소로 향하는 TCP·UDP와 ping(ICMP Echo)을 자동으로 중계하고 Cloudflare DNS(1.1.1.1 및 1.0.0.1)를 설정합니다.";
+                    steps+="\n\n4   노트북에서 관리자 권한을 허용하세요. Connect가 공인 주소로 향하는 TCP·UDP와 ping(ICMP Echo)을 자동으로 중계하고 Cloudflare DNS(1.1.1.1 및 1.0.0.1)를 설정합니다.";
                     steps+="\n\nMac에서는 zRelay.command를 열고 ‘자동 설정’을 선택하세요. 여기서 Mac 기기 코드와 IP가 일치하는지 확인한 뒤 ‘이 Mac 기억’을 누르면 다음부터 휴대전화 승인을 생략할 수 있어요.\n\nWindows에는 Wintun, Linux에는 systemd-resolved가 필요합니다. 두 운영체제에서는 로그인 후 Connect를 직접 실행하세요.";
                 }else{
                     if(o.openPage)steps+=" 연결 안내가 자동으로 열립니다.";
