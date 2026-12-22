@@ -267,7 +267,7 @@ func TestMuxCrowdedCarrierKeepsPairs(t *testing.T) {
 			l.write(s, datagram(i, 1300))
 		}
 	}
-	lookup, handshake, steady := l.stream(true), l.stream(true), l.stream(true)
+	lookup, handshake, steady, large := l.stream(true), l.stream(true), l.stream(true), l.stream(true)
 	l.write(lookup, []byte("A"))
 	l.write(lookup, []byte("AAAA"))
 	l.write(handshake, datagram(0, 1250))
@@ -275,6 +275,8 @@ func TestMuxCrowdedCarrierKeepsPairs(t *testing.T) {
 	for i := range 50 {
 		l.write(steady, datagram(i, 1250))
 	}
+	l.write(large, datagram(0, 4000)) // arrived in fragments
+	l.write(large, datagram(1, 4000))
 	if n := l.queuedOf(lookup); n != 2 {
 		t.Errorf("%d of 2 lookups kept", n)
 	}
@@ -283,6 +285,9 @@ func TestMuxCrowdedCarrierKeepsPairs(t *testing.T) {
 	}
 	if n := l.queuedOf(steady); n != 2 {
 		t.Errorf("a steady flow has %d datagrams waiting", n)
+	}
+	if n := l.queuedOf(large); n != 2 {
+		t.Errorf("%d of 2 large datagrams kept", n)
 	}
 }
 

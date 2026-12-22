@@ -75,8 +75,9 @@ func (s *muxStream) expireLocked() {
 // may be queued.
 //
 //   - A flow with muxDatagrams waiting gives up its oldest one.
-//   - Once the carrier's queue is half full, so does a flow with more than one
-//     packet's worth waiting. A pair of queries therefore stays whole.
+//   - Once the carrier's queue is half full, so does a flow with several
+//     datagrams and more than one packet's worth waiting. A pair of queries
+//     therefore stays whole.
 //   - Once the carrier has no room, the longest UDP queue gives up its oldest
 //     datagram, provided that the queue is longer than one packet or that the
 //     datagram is old. Otherwise the new datagram is lost.
@@ -84,7 +85,7 @@ func (s *muxStream) admitLocked(n int) bool {
 	s.expireLocked()
 	c := s.c
 	half := c.tcp.frames+c.udp.frames >= muxQueueFrames/2 || c.tcp.bytes+c.udp.bytes >= muxQueueBytes/2
-	if len(s.out) >= muxDatagrams || half && s.waiting > tunnelMTU {
+	if len(s.out) >= muxDatagrams || half && len(s.out) > 1 && s.waiting > tunnelMTU {
 		s.popLocked()
 	}
 	for c.noRoomLocked(c.udp, n) {
