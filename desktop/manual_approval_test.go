@@ -41,7 +41,16 @@ func TestInteractiveTunnelSignedApproval(t *testing.T) {
 			calls = append(calls, "proof")
 			return allowed, failure
 		},
-		launch: func(_ context.Context, got phone, _ helperEvents) (func() error, error) {
+		prove: func(_ context.Context, got phone) proofResult {
+			if !allowed || p != got {
+				t.Fatal("checked the approval too early")
+			}
+			return approvalProof
+		},
+		launch: func(_ context.Context, got phone, events helperEvents) (func() error, error) {
+			if events.keep == nil || events.lost == nil || events.failed == nil {
+				t.Fatal("a signed approval did not keep the helper")
+			}
 			if !allowed || failure != nil || p != got {
 				t.Fatal("launched before signed approval")
 			}
@@ -88,6 +97,9 @@ func TestInteractiveTunnelSignedApproval(t *testing.T) {
 	}
 	if err = stop(); err != nil {
 		t.Fatal(err)
+	}
+	if err = g.end(); err != nil || g.slot.helper != nil {
+		t.Fatal("helper outlived the session", err)
 	}
 }
 
