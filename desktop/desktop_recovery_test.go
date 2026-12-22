@@ -111,10 +111,39 @@ func (d *desktopTest) up() {
 // back resumes after the longest wait.
 func (d *desktopTest) back() {
 	d.t.Helper()
+	link, rows := d.link.Load(), uint64(0)
+	if link != nil {
+		rows = link.reports.Load()
+	}
 	d.advance(retryMost)
 	d.send(d.p)
 	d.want("connecting", d.p.host)
 	d.want("tunnel", d.p.host)
+	// Take the first row of this tunnel, so that checked counts its own.
+	if now := d.link.Load(); now != link {
+		d.rows(1)
+	} else if link != nil {
+		d.rows(rows + 1)
+	}
+}
+
+// rows waits for link statistics at the control connection.
+func (d *desktopTest) rows(n uint64) {
+	d.t.Helper()
+	for end := time.Now().Add(5 * time.Second); d.link.Load().reports.Load() < n; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			d.t.Fatal("missing link statistics")
+		}
+	}
+}
+
+// checked returns after the helper has finished one check. The answer of the
+// phone can change then without counting for that check.
+func (d *desktopTest) checked() {
+	d.t.Helper()
+	n := d.link.Load().reports.Load()
+	d.helperTick()
+	d.rows(n + 1)
 }
 
 func (d *desktopTest) prompts(n int32) {
@@ -168,10 +197,10 @@ func TestDesktopKeepsTheTunnelThroughMissedReplies(t *testing.T) {
 	d.up()
 	d.sys.answer.Store(int64(invalidProof))
 	for range missLimit - 1 {
-		d.helperTick()
+		d.checked()
 	}
 	d.sys.answer.Store(int64(approvalProof))
-	d.helperTick()
+	d.checked()
 	d.quiet()
 	if d.sys.routes.Load() != 1 || d.sys.opened.Load() != 1 {
 		t.Fatal("missed replies ended the tunnel")
@@ -192,7 +221,7 @@ func TestDesktopRecoversWithoutPromptOrClick(t *testing.T) {
 			<-d.stats
 		}
 		for shown, end := false, time.Now().Add(5*time.Second); !shown; {
-			d.helperTick()
+			d.checked()
 			select {
 			case <-d.stats:
 				shown = true
@@ -367,6 +396,7 @@ func TestDesktopStopsWhenTheHelperCrashes(t *testing.T) {
 			return err
 		}
 		fmt.Fprintln(c, "ready")
+		fmt.Fprintln(c, linkStatsPrefix+sampleStats)
 		<-crash
 		return nil
 	}
@@ -507,7 +537,7 @@ func TestDesktopSurvivesSleep(t *testing.T) {
 		d.send(time.Now().Round(0).Add(8 * time.Hour))
 	}
 	d.send(d.p)
-	d.helperTick()
+	d.checked()
 	d.quiet()
 	if d.sys.opened.Load() != 1 || d.sys.routes.Load() != 1 {
 		t.Fatal("sleep ended a good tunnel")
@@ -645,22 +675,13 @@ func TestDesktopRecoversAfterSharingRestarts(t *testing.T) {
 func TestDesktopNoticesASilentHelper(t *testing.T) {
 	d := newDesktopTest(t)
 	d.up()
-	wait := func(rows uint64) {
-		t.Helper()
-		for end := time.Now().Add(5 * time.Second); d.link.Load().reports.Load() != rows; time.Sleep(time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatal("missing link statistics")
-			}
-		}
-	}
-	wait(1)
 	seconds := int(helperSilence / time.Second)
 	for i := range 2 {
 		for range seconds - 1 {
 			d.send(time.Now())
 		}
 		d.helperTick()
-		wait(uint64(i) + 2)
+		d.rows(uint64(i) + 2)
 	}
 	d.quiet()
 	for range seconds + 1 {
