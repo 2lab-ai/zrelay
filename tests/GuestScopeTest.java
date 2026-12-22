@@ -21,10 +21,14 @@ public final class GuestScopeTest implements AutoCloseable {
     private final AtomicInteger dials = new AtomicInteger(), proofs = new AtomicInteger();
     private volatile long now;
     private volatile Runnable duringDial;
+    private volatile Exception dialFailure;
     private volatile InetSocketAddress udpPeer;
     private final String local;
 
     private GuestScopeTest(boolean http, boolean https, boolean allApps, int waitMillis) throws Exception {
+        this(http, https, allApps, waitMillis, false);
+    }
+    private GuestScopeTest(boolean http, boolean https, boolean allApps, int waitMillis, boolean korean) throws Exception {
         Inet4Address loop = (Inet4Address) InetAddress.getByName(IP);
         policy = new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.49.1"),
                 24, () -> now, 1, waitMillis);
@@ -45,8 +49,10 @@ public final class GuestScopeTest implements AutoCloseable {
             assert h.equals("site.invalid");
             Runnable change = duringDial;
             if (change != null) change.run();
+            if (dialFailure instanceof IOException) throw (IOException)dialFailure;
+            if (dialFailure != null) throw (RuntimeException)dialFailure;
             return new Socket(loop, origin.getLocalPort());
-        }, http, https, false, 16, null, ConnectDownloads.NONE, true, (h, p) -> {
+        }, http, https, korean, 16, null, ConnectDownloads.NONE, true, (h, p) -> {
             dials.incrementAndGet();
             if (udpPeer == null) throw new IOException("unexpected UDP");
             return new LocalProxy.UdpEndpoint(new DatagramSocket(0, loop), udpPeer);
@@ -131,6 +137,120 @@ public final class GuestScopeTest implements AutoCloseable {
             assert client.getInputStream().read() == 43;
         }
     }
+    /** Every refusal a browser can show names one place, says what happened and gives one next step. */
+    private void refused(boolean ko, String wire, int code, String hop, String hopKo, String detail) throws IOException {
+        String text = response(wire, code);
+        String[] parts = text.split("\r\n\r\n", 2);
+        for (String field : new String[]{"Connection: close", "Cache-Control: no-store", "X-Content-Type-Options: nosniff",
+                "X-Frame-Options: DENY", "Content-Type: text/plain; charset=utf-8",
+                "Content-Length: " + parts[1].getBytes(StandardCharsets.UTF_8).length})
+            assert parts[0].contains("\r\n" + field) : field + " missing in " + parts[0];
+        assert !parts[0].contains("X-ZRelay-") : parts[0];
+        String[] lines = parts[1].split("\n");
+        assert lines[0].equals("zRelay") && lines[1].isEmpty() && lines[2].equals(ko ? hopKo : hop) : parts[1];
+        assert !lines[3].isEmpty() && lines[4].isEmpty() && lines[5].startsWith("→ ") : parts[1];
+        assert parts[1].indexOf('→') == parts[1].lastIndexOf('→') && parts[1].contains(detail) : parts[1];
+        assert ko == lines[3].matches(".*\\p{IsHangul}.*") && ko == lines[5].matches(".*\\p{IsHangul}.*") : parts[1];
+        assert !parts[1].contains("휴대전화") && !parts[1].contains("게스트") && !parts[1].contains("중계") : parts[1];
+    }
+    private static void refusals(boolean ko) throws Exception {
+        String[] approval = {"Approval", "승인"}, limit = {"Data limit", "데이터 한도"}, phone = {"Sharing phone", "공유하는 휴대폰"};
+        try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0, ko)) {
+            f.refused(ko, GET, 403, approval[0], approval[1], IP);
+            f.refused(ko, GET, 403, approval[0], approval[1], "http://" + IP + ":" + f.proxy.port() + "/guest");
+            assert f.policy.approve(IP, null);
+            f.refused(ko, tunnel("CONNECT", 22), 403, approval[0], approval[1], "zRelay Connect");
+            f.refused(ko, GET.replace("site.invalid/", "site.invalid:81/"), 400, "Request", "요청", "443");
+            Object[][] failures = {
+                {new LocalProxy.DialFailure(LocalProxy.Problem.OFFLINE), "Mobile data", "모바일 데이터"},
+                {new LocalProxy.DialFailure(LocalProxy.Problem.DNS), "Website address", "웹사이트 주소"},
+                {new UnknownHostException("site.invalid"), "Website address", "웹사이트 주소"},
+                {new LocalProxy.DialFailure(LocalProxy.Problem.ADDRESS), "Website address", "웹사이트 주소"},
+                {new LocalProxy.DialFailure(LocalProxy.Problem.CONNECT), "Website", "웹사이트"},
+                {new SocketTimeoutException(), "Website", "웹사이트"},
+                {new IllegalStateException(), "Website", "웹사이트"}};
+            for (Object[] failure : failures) {
+                f.dialFailure = (Exception)failure[0];
+                f.refused(ko, GET, 502, (String)failure[1], (String)failure[2], "");
+            }
+            f.dialFailure = null;
+            Field slots = LocalProxy.class.getDeclaredField("forwards");
+            slots.setAccessible(true);
+            java.util.concurrent.Semaphore busy = (java.util.concurrent.Semaphore)slots.get(f.proxy);
+            int free = busy.drainPermits(), dialed = f.dials.get();
+            f.refused(ko, GET, 503, phone[0], phone[1], ko ? "동시 연결이 가득" : "All connections are in use");
+            assert free == 16 && f.dials.get() == dialed;
+            busy.release(free);
+            String counts = f.response("GET /diagnostics" + f.local, 200);
+            for (String line : ko ? new String[]{"요청 8 · TCP 0 · 응답 0", "동시 연결 한도 1", "인터넷 연결 없음 1", "DNS 2", "허용 주소 없음 1", "TCP 연결 실패 3"}
+                    : new String[]{"Requests 8 · TCP 0 · Reply 0", "At capacity 1", "Offline 1", "DNS 2", "Address 1", "TCP fail 3"})
+                assert counts.contains(line) : counts;
+            Thread silent = new Thread(() -> {
+                try (Socket o = f.origin.accept()) { header(o); } catch (IOException e) { throw new AssertionError(e); }
+            });
+            silent.start();
+            f.refused(ko, GET, 502, "Website", "웹사이트", "");
+            silent.join(3000);
+            // The limit runs out inside an upload. The site's reply then has no budget left.
+            String upload = GET.replace("GET ", "POST ").replace("\r\n\r\n", "\r\nContent-Length: 5\r\n\r\nabcde");
+            int header = "POST /page HTTP/1.1\r\nHost: site.invalid\r\nConnection: close\r\nContent-Length: 5\r\n\r\n".length();
+            f.meter.reserve((int)f.meter.remaining() - header - 2);
+            Thread late = new Thread(() -> {
+                try (Socket o = f.origin.accept()) {
+                    header(o);
+                    o.getOutputStream().write("HTTP/1.1 204 No Content\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                    o.shutdownOutput();
+                    while (o.getInputStream().read() != -1) { }
+                } catch (IOException reset) { }
+            });
+            late.start();
+            f.refused(ko, upload, 502, limit[0], limit[1], "zRelay");
+            late.join(3000);
+            f.refused(ko, GET, 403, limit[0], limit[1], "zRelay");
+            assert f.policy.set(IP, false);
+        }
+        try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0, ko)) {
+            f.response("GET /guest" + f.local, 200);
+            assert f.policy.approve(IP, null);
+            f.meter.reserve((int)f.meter.remaining() - 5);
+            f.refused(ko, GET, 403, limit[0], limit[1], "zRelay");
+        }
+        try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0, ko)) {
+            f.response("GET /guest" + f.local, 200);
+            assert f.policy.set(IP, false);
+            int dialed = f.dials.get();
+            f.refused(ko, GET, 403, approval[0], approval[1], IP);
+            f.refused(ko, HTTPS, 403, approval[0], approval[1], ko ? "차단" : "Unblock");
+            assert f.dials.get() == dialed;
+        }
+        for (boolean http : new boolean[]{false, true})
+            try (GuestScopeTest f = new GuestScopeTest(http, !http, true, 0, ko)) {
+                f.refused(ko, http ? HTTPS : GET, 403, phone[0], phone[1], http ? "HTTPS" : "HTTP");
+                assert f.dials.get() == 0;
+            }
+    }
+    /** The page learns from its own request whether this device uses the proxy. Nothing else changes. */
+    private void proxyMarker() throws Exception {
+        String full = "GET http://" + IP + ":" + proxy.port() + "/guest" + local;
+        String head = response(full.replace("GET ", "HEAD "), 200);
+        assert policy.snapshot().isEmpty() && head.equals(response("HEAD /guest" + local, 200));
+        assert response("GET /guest" + local, 200).contains("data-view=\"proxy\" data-proxy=\"no\"");
+        long request = row().requestId;
+        assert response(full, 200).contains("data-view=\"wait\" data-proxy=\"yes\"");
+        assert row().requestId == request && row().needsApproval() && dials.get() == 0 : "Reading the page asked again";
+        assert policy.approve(IP, null);
+        assert response("GET /guest" + local, 200).contains("data-view=\"left\" data-proxy=\"no\"");
+        assert response(full, 200).contains("data-view=\"open\" data-proxy=\"yes\"");
+        assert response("GET /" + local, 200).contains("data-view=\"approved\"");
+        // The page may read itself while a grant lasts. That never makes the grant last longer.
+        now += 59_999;
+        assert response(full, 200).contains("data-state=\"approved\"");
+        now++;
+        assert response(full, 200).contains("data-state=\"pending\"") && !meter.active(IP);
+        assert policy.expire().size() == 1 && policy.identify(IP, "verified", false) && policy.approve(IP, "verified");
+        assert response("GET /" + local, 200).contains("data-view=\"full\"");
+        assert response("GET /status" + local, 200).endsWith("approved");
+    }
     private NetworkPolicy.Client row() {
         assert policy.snapshot().size() == 1;
         return policy.snapshot().get(0);
@@ -142,7 +262,7 @@ public final class GuestScopeTest implements AutoCloseable {
         response("GET /guest" + local.replace(IP, "wrong.invalid"), 400);
         assert policy.snapshot().isEmpty();
         String page = response("GET /guest" + local, 200);
-        assert page.contains("data-state=\"pending\"") && page.contains(IP) && page.contains("/proxy.pac");
+        assert page.contains("data-state=\"pending\"") && page.contains(IP) && page.contains("proxy.pac");
         assert !page.contains("/connect/") && row().needsApproval();
         assert policy.approve(IP, null) && meter.active(IP) && !meter.full(IP);
         assert response("GET /guest" + local, 200).contains("data-state=\"approved\"");
@@ -321,6 +441,9 @@ public final class GuestScopeTest implements AutoCloseable {
             return;
         }
         try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0)) { f.webAndFull(); }
+        try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0)) { f.proxyMarker(); }
+        refusals(false);
+        refusals(true);
         for (String wire : new String[]{GET, HEAD, HTTPS})
             try (GuestScopeTest f = new GuestScopeTest(true, true, true, 10_000)) { f.firstRequest(wire); }
         try (GuestScopeTest f = new GuestScopeTest(true, true, true, 10_000)) { f.limitedWait(); }
@@ -349,5 +472,6 @@ public final class GuestScopeTest implements AutoCloseable {
             assert f.row().needsApproval() && f.dials.get() == 0;
         }
         System.out.println("GuestScope PASS: first GET/HEAD/CONNECT resume, bounded wait, WEB, FULL, stale IP, meter, expiry and revoke");
+        System.out.println("GuestScope PASS: proxy marker, 2 languages of refusal texts with hop, next step and headers");
     }
 }

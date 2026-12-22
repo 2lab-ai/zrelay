@@ -47,11 +47,9 @@ final class RelayPage {
     }
 
     private static String bind(String page, String host, int port) {
-        // A word joiner keeps the network name on one line without another font glyph.
-        return page.replace("Wi-Fi", "Wi-\u2060Fi").replace("@host", escape(host)).replace("@port", Integer.toString(port));
+        // A word joiner keeps these names on one line without another font glyph.
+        return page.replace("Wi-Fi", "Wi-\u2060Fi").replace("SHA-256", "SHA-\u2060256").replace("@host", escape(host)).replace("@port", Integer.toString(port));
     }
-
-    String html(String client, LocalProxy.State state) { return html(client, state, false); }
 
     /** full is true only when this laptop holds the wider All apps grant. */
     String html(String client, LocalProxy.State state, boolean full) {
@@ -59,8 +57,6 @@ final class RelayPage {
         String view = full && allApps && state == LocalProxy.State.APPROVED ? "full" : name;
         return fill(template, LAPTOP_STEPS, client, name, view, false);
     }
-
-    String guestHtml(String client, LocalProxy.State state) { return guestHtml(client, state, false); }
 
     /** proxied reports how this request itself arrived. A browser sends the full URL only to its proxy. */
     String guestHtml(String client, LocalProxy.State state, boolean proxied) {
@@ -122,12 +118,13 @@ final class RelayPage {
             + "const app = document.getElementById('app'), live = document.getElementById('live');\n"
             + "const counters = document.getElementById('counters'), steps = document.getElementById('steps');\n"
             + "const guest = app.dataset.page === 'guest', words = app.dataset.words.split('|');\n"
-            // The user agent only sorts instructions. Every choice stays on the page.
+            // The user agent stays on this device. It sorts the instructions and picks the page for a phone.
             + "const ua = navigator.userAgent, mac = /Macintosh/.test(ua);\n"
             + "const os = /iPhone|iPad|iPod/.test(ua) || (mac && navigator.maxTouchPoints > 1) ? 'iphone'"
             + " : /Android/.test(ua) ? 'android' : /Windows NT/.test(ua) ? 'windows' : mac ? 'macos'"
             + " : /Linux/.test(ua) && !/CrOS/.test(ua) ? 'linux' : '';\n"
-            + "app.dataset.os = os;\n"
+            // Connect does not run on a phone. Take it straight to its own steps.
+            + "if (!guest && ['android', 'iphone'].includes(os)) location.replace('/guest');\n"
             + "for (const list of document.querySelectorAll('[data-pick]')) {\n"
             + "  const mine = os && list.querySelector('[data-os=' + os + ']');\n"
             + "  if (mine) list.prepend(mine);\n"
@@ -136,22 +133,24 @@ final class RelayPage {
             // Plain HTTP pages have no Clipboard API. Select the value and use the copy command.
             + "for (const button of document.querySelectorAll('[data-copy]')) button.addEventListener('click', async () => {\n"
             + "  const field = document.getElementById(button.dataset.copy), note = document.getElementById(button.dataset.note);\n"
-            + "  field.focus(); field.select(); field.setSelectionRange(0, field.value.length);\n"
+            + "  const choice = getSelection();\n"
+            + "  choice.selectAllChildren(field);\n"
             + "  let copied = false;\n"
             + "  try {\n"
             + "    if (navigator.clipboard && window.isSecureContext) {\n"
-            + "      await navigator.clipboard.writeText(field.value); copied = true;\n"
+            + "      await navigator.clipboard.writeText(field.textContent); copied = true;\n"
             + "    } else copied = document.execCommand('copy');\n"
             + "  } catch (_) {}\n"
             + "  for (const other of document.querySelectorAll('[data-copy]')) other.textContent = app.dataset.idle;\n"
-            + "  if (copied) { button.textContent = app.dataset.copied; field.blur(); }\n"
+            + "  if (copied) { button.textContent = app.dataset.copied; choice.removeAllRanges(); }\n"
             + "  note.textContent = copied ? '' : app.dataset.manual;\n"
-            + "  live.textContent = copied ? field.getAttribute('aria-label') + ' ' + app.dataset.copied : app.dataset.manual;\n"
+            + "  live.textContent = copied ? field.previousElementSibling.textContent + ' ' + app.dataset.copied : app.dataset.manual;\n"
             + "});\n"
             + "let state = app.dataset.view === 'full' ? 'full' : app.dataset.state;\n"
-            + "let asked = 0, replies = 0, lost = 0, base = 0;\n"
+            + "let asked = 0, replies = 0, lost = 0, base = 0, cut = 0, cutBase = 0;\n"
             + "function view() {\n"
             + "  if (state === 'approved') {\n"
+            + "    if (cut > cutBase) return 'nonet';\n"
             + "    if (lost > base + (replies ? 4 : 0)) return 'trouble';\n"
             + "    if (replies) return 'works';\n"
             + "  }\n"
@@ -182,15 +181,20 @@ final class RelayPage {
             + "    return (await response.text()).trim();\n"
             + "  } finally { clearTimeout(timeout); }\n"
             + "}\n"
-            // First line: requests come first and replies last. Each later line ends with one failure count.
+            // First line: requests come first and replies last. Each later line names one failure and its count.
+            // A private address says nothing about the web, so it never counts as trouble.
             + "async function count() {\n"
-            + "  if (state !== 'approved') { asked = replies = lost = base = 0; return; }\n"
+            + "  if (state !== 'approved') { asked = replies = lost = base = cut = cutBase = 0; return; }\n"
             + "  try {\n"
             + "    const text = await get('/diagnostics', 1800), lines = text.split('\\n');\n"
             + "    const numbers = (lines[0].match(/\\d+/g) || [0]).map(Number), answered = numbers[numbers.length - 1];\n"
             + "    asked = numbers[0];\n"
-            + "    lost = lines.slice(1).reduce((sum, line) => sum + Number((line.match(/\\d+$/) || [0])[0]), 0);\n"
-            + "    if (answered !== replies) { replies = answered; base = lost; }\n"
+            + "    lost = cut = 0;\n"
+            + "    for (const line of lines.slice(1)) {\n"
+            + "      const n = Number((line.match(/\\d+$/) || [0])[0]);\n"
+            + "      if (line.startsWith(app.dataset.off)) cut += n; else if (!line.startsWith(app.dataset.local)) lost += n;\n"
+            + "    }\n"
+            + "    if (answered !== replies) { replies = answered; base = lost; cutBase = cut; }\n"
             + "    if (counters.textContent !== text) counters.textContent = text;\n"
             + "  } catch (_) { counters.textContent = counters.dataset.error; }\n"
             + "}\n"
@@ -200,15 +204,17 @@ final class RelayPage {
             + "async function look() {\n"
             + "  if (!guest || !looks || !['pending', 'approved'].includes(state)) return;\n"
             + "  looks--;\n"
-            + "  const page = new DOMParser().parseFromString(await get('/guest', 3500), 'text/html');\n"
-            + "  app.dataset.proxy = page.getElementById('app').dataset.proxy;\n"
-            + "  if (app.dataset.proxy === 'yes') looks = 0;\n"
+            + "  try {\n"
+            + "    const page = new DOMParser().parseFromString(await get('/guest', 3000), 'text/html');\n"
+            + "    app.dataset.proxy = page.getElementById('app').dataset.proxy;\n"
+            + "    if (app.dataset.proxy === 'yes') looks = 0;\n"
+            + "  } catch (_) {}\n"
             + "}\n"
             + "async function update() {\n"
             + "  if (busy || document.hidden) return;\n"
             + "  busy = true; clearTimeout(timer);\n"
             + "  try {\n"
-            + "    const grant = await get('/status', 3500);\n"
+            + "    const grant = await get('/status', misses ? 1500 : 2500);\n"
             // Both pages report web access. Connect must still see the distinct grant on the wire.
             + "    const next = grant === 'web' ? 'approved' : grant === 'approved' && app.dataset.apps === 'yes' && !guest ? 'full' : grant;\n"
             + "    if (!['pending', 'approved', 'full', 'blocked', 'expired', 'exhausted'].includes(next)) throw Error();\n"
@@ -221,16 +227,16 @@ final class RelayPage {
             + "  }\n"
             + "  show();\n"
             + "  busy = false;\n"
-            + "  if (!document.hidden) timer = setTimeout(update, state === 'pending' && quick-- > 0 ? 350 : 2000);\n"
+            + "  if (!document.hidden) timer = setTimeout(update, misses === 1 || (state === 'pending' && quick-- > 0) ? 350 : 2000);\n"
             + "}\n"
             + "const retry = document.getElementById('retry');\n"
             + "retry.addEventListener('click', async () => {\n"
             + "  retry.disabled = true; await update();\n"
             + "  setTimeout(() => { retry.disabled = false; }, 500);\n"
             + "});\n"
-            + "document.addEventListener('visibilitychange', () => {\n"
-            + "  if (document.hidden) clearTimeout(timer); else { looks = 3; update(); }\n"
-            + "});\n"
+            + "const resume = () => { looks = 3; update(); };\n"
+            + "document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(timer); else resume(); });\n"
+            + "addEventListener('pageshow', event => { if (event.persisted) resume(); });\n"
             + "if (!document.hidden) timer = setTimeout(update, 250);";
 
     private String t(String en, String ko) { return korean ? ko : en; }
@@ -258,16 +264,16 @@ final class RelayPage {
             + ".lamp{display:flex;align-items:center;gap:.5rem;font-size:.9375rem;font-weight:650;color:var(--on)}"
             + ".lamp svg{width:1.25rem;height:1.25rem;flex:none}"
             + "svg{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}"
-            + "h1{font-size:clamp(1.5rem,7vw,1.875rem);line-height:1.25;letter-spacing:-.03em;margin:.5rem 0 .375rem;text-wrap:balance}"
+            + "h1{font-size:clamp(1.5rem,7vw,1.875rem);line-height:1.25;letter-spacing:-.03em;margin:.5rem 0 .375rem}h1,h2{text-wrap:balance}"
             + "h2{font-size:1.125rem;letter-spacing:-.02em}.hero p{color:var(--dim)}"
             + ".id{display:block;margin-top:.875rem;padding:.625rem .875rem;border-radius:.75rem;border:1px solid var(--rule)}"
-            + ".id small{display:block;color:var(--dim)}.id b{font-size:clamp(.9375rem,7vw,1.75rem);line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}"
+            + ".id small{display:block;color:var(--dim)}.id b{font-size:clamp(.9375rem,7vw,1.75rem);line-height:1.2}"
             + ".card{margin-top:.75rem;border:1px solid var(--line);border-radius:1.125rem;padding:1.125rem 1.25rem;background:var(--card)}"
             + ".card p+p,ul+p,.card ol,.card ul,.card details p{margin-top:.5rem}details.card{padding:.375rem 1.25rem}"
             + ".value{display:flex;flex-wrap:wrap;align-items:center;gap:0 .75rem;padding:.375rem 0;border-bottom:1px solid var(--line)}"
-            + ".value label{flex:0 0 100%;font-size:.875rem;color:var(--muted)}"
-            + ".value input{flex:1 1 8rem;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;"
-            + "font-size:clamp(1rem,6.4vw,1.5rem);line-height:1.3;font-variant-numeric:tabular-nums;text-overflow:ellipsis}.value .url{font-size:1rem;font-weight:600}"
+            + ".value span{flex:0 0 100%;font-size:.875rem;color:var(--muted)}b[dir]{white-space:nowrap;font-variant-numeric:tabular-nums}"
+            + ".value b{flex:1 1 auto;font-size:clamp(1rem,6.4vw,1.5rem);line-height:1.3;-webkit-user-select:all;user-select:all}"
+            + ".value .url{flex:1 1 9rem;min-width:0;font-size:clamp(.875rem,4.4vw,1rem);font-weight:600;white-space:normal}"
             + ".note{font-weight:650;color:var(--ink)}.note:empty{display:none}"
             + "button,.go{display:inline-flex;align-items:center;justify-content:center;min-height:2.75rem;padding:.5rem 1.125rem;border:0;border-radius:.75rem;"
             + "font:inherit;font-weight:650;text-align:center;text-decoration:none;cursor:pointer;background:var(--ink);color:var(--card);touch-action:manipulation}"
@@ -341,9 +347,11 @@ final class RelayPage {
         return "<!doctype html><html lang=\"" + t("en", "ko") + "\"><head><meta charset=\"utf-8\">"
             + "<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>@title · zRelay</title>"
-            + "<link rel=\"icon\" href=\"data:,\"><style>" + STYLE + style + "</style></head><body>"
+            + "<link rel=\"icon\" href=\"data:,\"><style>" + STYLE + style + "</style><noscript><style>"
+            + "[data-copy],.js,#record{display:none!important}#phone{display:block!important}</style></noscript></head><body>"
             + "<main id=\"app\" data-page=\"" + page + "\" data-state=\"@state\" data-view=\"@view\" data-proxy=\"@seen\" data-apps=\""
             + (allApps ? "yes" : "no") + "\" data-words=\"" + word('d') + "|" + word('n') + "|" + word('x') + "|" + word('o')
+            + "\" data-off=\"" + t("Offline", "인터넷 연결 없음") + "\" data-local=\"" + t("Address", "허용 주소 없음")
             + "\" data-idle=\"" + t("Copy", "복사") + "\" data-copied=\"" + t("Copied ✓", "복사됨 ✓") + "\" data-manual=\""
             + t("Copying did not work. Touch and hold the value, or select it, then copy.",
                 "복사하지 못했어요. 값을 길게 누르거나 선택해서 복사하세요.")
@@ -363,16 +371,18 @@ final class RelayPage {
     }
 
     private String value(String id, String label, String value, String note, String style) {
-        return "<div class=\"value\"><label for=\"" + id + "\">" + label + "</label><input id=\"" + id
-                + "\"" + style + " aria-label=\"" + label + "\" readonly dir=\"ltr\" value=\"" + value
-                + "\"><button type=\"button\" aria-label=\"" + label + " " + t("copy", "복사") + "\" data-copy=\"" + id
+        return "<div class=\"value\"><span>" + label + "</span><b id=\"" + id + "\"" + style + " dir=\"ltr\">" + value
+                + "</b><button type=\"button\" aria-label=\"" + label + " " + t("copy", "복사") + "\" data-copy=\"" + id
                 + "\" data-note=\"" + note + "\">" + t("Copy", "복사") + "</button></div>";
     }
 
     private String pacField() {
-        return value("pac", t("PAC address", "PAC 주소"), "http://@host:@port/proxy.pac", "pacNote", " class=\"url\"")
+        return value("pac", t("PAC address", "PAC 주소"), "http://<wbr>@host:<wbr>@port/<wbr>proxy.pac", "pacNote", " class=\"url\"")
                 + "<p class=\"note\" id=\"pacNote\"></p>";
     }
+
+    /** Only the script can keep this promise. */
+    private static String js(String text) { return "<span class=\"js\">" + text + "</span>"; }
 
     private String site(String style, String label) {
         return "<a class=\"" + style + "\" target=\"_blank\" rel=\"noopener noreferrer\" href=\""
@@ -404,17 +414,16 @@ final class RelayPage {
     /** For a phone that joined by QR and has no zRelay app. */
     private String guest() {
         String mine = t("This phone", "이 휴대폰");
-        String style = each("proxy", "wait", "left", "open", "works", "trouble", "blocked", "expired", "exhausted", "offline")
-                + only("#setup", "proxy", "left", "offline") + only("#limits", "open", "left", "works", "trouble")
-                + only("#record", "open", "left", "works", "trouble");
+        String style = each("proxy", "wait", "left", "open", "works", "trouble", "nonet", "blocked", "expired", "exhausted", "offline")
+                + only("#setup", "proxy", "left", "offline") + only("#limits,#record", "open", "left", "works", "trouble", "nonet");
         String views = view("proxy", "dnoo", "do", t("Proxy · To do", "프록시 · 할 일"),
                     t("Set the proxy", "프록시를 설정하세요"),
                     t("The QR joins the Wi-Fi only. Set this once by hand, then come back here.",
                       "QR은 Wi-Fi 연결까지만 해 줍니다. 이 설정은 처음 한 번 직접 하고 이 화면으로 돌아오세요."), "")
             + view("wait", "ddno", "wait", t("Approval · Waiting", "승인 · 기다리는 중"),
                     t("Tap Allow on the sharing phone", "공유하는 휴대폰에서 승인을 누르세요"),
-                    t("Check that zRelay shows the same number. This page updates by itself.",
-                      "zRelay에 같은 번호가 보이는지 확인하세요. 이 화면은 저절로 바뀝니다."), identity(mine))
+                    t("Check that zRelay shows the same number. ", "zRelay에 같은 번호가 보이는지 확인하세요. ")
+                        + js(t("This page updates by itself.", "이 화면은 저절로 바뀝니다.")), identity(mine))
             + view("left", "dndo", "do", t("Allowed · Proxy not seen yet", "승인 완료 · 프록시는 아직 안 보여요"),
                     t("Now set the proxy", "이제 프록시를 설정하세요"),
                     t("Enter the two values below. Already done? Open a website to check.",
@@ -422,16 +431,20 @@ final class RelayPage {
                     site("alt", t("Open example.com ↗", "example.com 열기 ↗")))
             + view("open", "dddn", "ok", t("Allowed · Proxy on", "승인 완료 · 프록시 켜짐"),
                     t("Open a website", "웹사이트를 여세요"),
-                    t("This page tells you when the first reply arrives.", "첫 응답이 오면 이 화면에 표시됩니다."),
+                    js(t("This page tells you when the first reply arrives.", "첫 응답이 오면 이 화면에 표시됩니다.")),
                     site("go", t("Open example.com", "example.com 열기")))
             + view("works", "dddd", "ok", t("Web · Connected", "웹 · 연결됨"),
                     t("The web works", "웹이 열려요"),
                     t("Use your browser as usual.", "평소처럼 브라우저를 쓰세요."), "")
-            + view("trouble", "dddx", "warn", t("Sharing phone · No internet reply", "공유하는 휴대폰 · 인터넷 응답 없음"),
+            + view("trouble", "dddx", "warn", t("Website · No reply", "웹사이트 · 응답 없음"),
                     t("Websites do not answer", "웹사이트가 응답하지 않아요"),
-                    t("Requests reach the sharing phone. Check mobile data there, then try again.",
-                      "요청은 공유하는 휴대폰까지 갔어요. 그 휴대폰의 모바일 데이터를 확인하고 다시 여세요."),
-                    site("go", t("Try example.com again", "example.com 다시 열기")))
+                    t("Requests reach the sharing phone. If example.com fails too, check mobile data there.",
+                      "요청은 공유하는 휴대폰까지 갔어요. example.com도 안 열리면 그 휴대폰의 모바일 데이터를 확인하세요."),
+                    site("go", t("Retry with example.com", "example.com으로 다시 시도")))
+            + view("nonet", "dddx", "warn", t("Mobile data · No internet", "모바일 데이터 · 인터넷 없음"),
+                    t("The sharing phone has no internet", "공유하는 휴대폰에 인터넷이 없어요"),
+                    t("Turn on mobile data on that phone, then retry.", "그 휴대폰의 모바일 데이터를 켜고 다시 시도하세요."),
+                    site("go", t("Retry with example.com", "example.com으로 다시 시도")))
             + view("blocked", "dpxo", "stop", t("Approval · Blocked", "승인 · 차단됨"),
                     t("This phone is blocked", "이 휴대폰이 차단됐어요"),
                     t("On the sharing phone, tap Unblock for this number, then allow it.",
@@ -445,9 +458,9 @@ final class RelayPage {
                     t("Raise the limit in zRelay on the sharing phone.", "공유하는 휴대폰의 zRelay에서 한도를 늘리세요."), "")
             + view("offline", "xooo", "warn", t("Wi-Fi · Disconnected", "Wi-Fi · 끊김"),
                     t("The sharing phone does not answer", "공유하는 휴대폰이 응답하지 않아요"),
-                    t("Check that this phone is on the zRelay Wi-Fi and that both proxy values match. If sharing ended, start it again.",
-                      "이 휴대폰이 zRelay Wi-Fi에 있는지, 프록시 값이 아래와 같은지 확인하세요. 공유가 끝났다면 다시 시작하세요."),
-                    retry("retry", null, t("Try again", "다시 시도")));
+                    t("Check that sharing is on and this phone is on the zRelay Wi-Fi. Just set the proxy? Compare both values below.",
+                      "공유가 켜져 있는지, 이 휴대폰이 zRelay Wi-Fi에 있는지 확인하세요. 방금 프록시를 넣었다면 아래 두 값과 비교하세요."),
+                    retry("retry", null, t("Retry", "다시 시도")));
         return start("guest", t("Connect this phone", "이 휴대폰 연결"), style, views)
             + "<section class=\"card\" id=\"setup\"><h2>" + t("Two values for this Wi-Fi", "이 Wi-Fi에 넣을 두 값") + "</h2>"
             + value("server", t("Server (host name)", "서버 (호스트 이름)"), "@host", "valueNote", "")
@@ -551,14 +564,14 @@ final class RelayPage {
         boolean app = allApps && downloads.available();
         String mine = t("This laptop", "이 노트북");
         String style = "main{max-width:42rem}"
-                + each("pending", "approved", "works", "trouble", "full", "blocked", "expired", "exhausted", "offline")
-                + only("#connect,#proxy,#record,#limits", "approved", "works", "trouble")
-                + "main:not([data-os=android],[data-os=iphone]) #phone{display:none}";
+                + each("pending", "approved", "works", "trouble", "nonet", "full", "blocked", "expired", "exhausted", "offline")
+                + only("#connect,#proxy,#record,#limits", "approved", "works", "trouble", "nonet")
+                + "#phone{display:none}";
         String views = view("pending", "dno", "wait", t("Approval · Waiting", "승인 · 기다리는 중"),
                     t("Tap Allow on your phone", "휴대폰에서 승인을 누르세요"),
-                    t("Check that zRelay shows the same number. The next step opens here by itself.",
-                      "zRelay에 같은 번호가 보이는지 확인하세요. 승인하면 다음 단계가 저절로 열립니다."), identity(mine))
-            + view("approved", "ddn", "do", t("Allowed · One step left", "승인 완료 · 한 단계 남음"),
+                    t("Check that zRelay shows the same number. ", "zRelay에 같은 번호가 보이는지 확인하세요. ")
+                        + js(t("The next step opens here by itself.", "승인하면 다음 단계가 저절로 열립니다.")), identity(mine))
+            + view("approved", "ddn", "do", t("Allowed · Internet not set up yet", "승인 완료 · 인터넷 설정 전"),
                     app ? t("Get zRelay Connect", "zRelay Connect를 받아 여세요") : t("Set up your browser", "브라우저를 설정하세요"),
                     app ? t("It lets every app on this laptop use the phone’s internet.",
                             "이 노트북의 모든 앱이 휴대폰 인터넷을 쓰게 해 줍니다.")
@@ -570,11 +583,15 @@ final class RelayPage {
                     app ? t("Only apps that use the proxy are online. Connect covers all apps.",
                             "프록시를 따르는 앱만 인터넷을 씁니다. 모든 앱은 Connect로 쓰세요.")
                         : t("Only apps that use the proxy are online.", "프록시를 따르는 앱만 인터넷을 씁니다."), "")
-            + view("trouble", "ddx", "warn", t("Phone internet · No reply", "휴대폰 인터넷 · 응답 없음"),
+            + view("trouble", "ddx", "warn", t("Website · No reply", "웹사이트 · 응답 없음"),
                     t("Websites do not answer", "웹사이트가 응답하지 않아요"),
-                    t("Requests reach the phone. Check its mobile data, then try again.",
-                      "요청은 휴대폰까지 갔어요. 휴대폰의 모바일 데이터를 확인하고 다시 여세요."),
-                    site("go", t("Try example.com again", "example.com 다시 열기")))
+                    t("Requests reach the phone. If example.com fails too, check its mobile data.",
+                      "요청은 휴대폰까지 갔어요. example.com도 안 열리면 휴대폰의 모바일 데이터를 확인하세요."),
+                    site("go", t("Retry with example.com", "example.com으로 다시 시도")))
+            + view("nonet", "ddx", "warn", t("Mobile data · No internet", "모바일 데이터 · 인터넷 없음"),
+                    t("The phone has no internet", "휴대폰에 인터넷이 없어요"),
+                    t("Turn on its mobile data, then retry.", "휴대폰의 모바일 데이터를 켜고 다시 시도하세요."),
+                    site("go", t("Retry with example.com", "example.com으로 다시 시도")))
             + view("full", "ddd", "ok", t("All apps · Allowed", "모든 앱 · 승인됨"),
                     t("All apps are allowed", "모든 앱이 승인됐어요"),
                     t("Keep Connect running. It shows the connection. Nothing else to do here.",
@@ -594,9 +611,9 @@ final class RelayPage {
                     t("The phone does not answer", "휴대폰이 응답하지 않아요"),
                     t("Join the zRelay Wi-Fi again. If the phone shows a new address, open that one.",
                       "zRelay Wi-Fi에 다시 연결하세요. 휴대폰에 새 주소가 보이면 그 주소를 여세요."),
-                    retry("retry", null, t("Try again", "다시 시도")));
+                    retry("retry", null, t("Retry", "다시 시도")));
         return start("laptop", t("Connect this laptop", "이 노트북 연결"), style, views)
-            + "<section class=\"card\" id=\"phone\"><h2>" + t("Is this a phone?", "휴대폰에서 열었나요?") + "</h2><a class=\"go wide\" href=\"/guest\">"
+            + "<section class=\"card\" id=\"phone\"><h2>" + t("Is this a phone?", "휴대폰에서 열었나요?") + "</h2><a class=\"alt\" href=\"/guest\">"
             + t("Connect this phone", "이 휴대폰 연결하기") + "</a></section>"
             + (app ? connect(downloads) : "") + limits("the phone", "휴대폰")
             + "<details class=\"card\" id=\"proxy\"" + (app ? "" : " open") + "><summary>"
