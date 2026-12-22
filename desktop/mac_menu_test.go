@@ -1248,22 +1248,27 @@ func TestMenuFollowsTheHelperOnALostLink(t *testing.T) {
 func TestMenuNoticesASilentHelper(t *testing.T) {
 	h := newMenuTest(t, "")
 	h.connected()
-	for range 3 {
-		h.advance(helperSilence - time.Second)
-		h.send(time.Now())
-		// The menu may skip a row that it has no time to show, so count at
-		// the control connection.
-		link := h.link.Load()
-		seen := link.reports.Load()
-		h.helperTick()
-		for end := time.Now().Add(5 * time.Second); link.reports.Load() == seen; time.Sleep(time.Millisecond) {
+	// The helper sends one row when the tunnel is up and one per check. Count
+	// them at the control connection, because the menu may skip a row that it
+	// has no time to show. A row still on its way would be news later.
+	link := h.link.Load()
+	reported := func(rows int) {
+		for end := time.Now().Add(5 * time.Second); int(link.reports.Load()) != rows; time.Sleep(time.Millisecond) {
 			if time.Now().After(end) {
-				t.Fatal("no link statistics")
+				t.Fatalf("%d rows of link statistics, wanted %d", link.reports.Load(), rows)
 			}
 		}
+	}
+	reported(1)
+	for i := range 3 {
+		h.advance(helperSilence - time.Second)
+		h.send(time.Now())
+		h.helperTick()
+		reported(i + 2)
 		h.send(time.Now())
 	}
 	h.quiet()
+	h.send(time.Now()) // Taken only after the last one was handled.
 	h.advance(helperSilence)
 	h.send(time.Now())
 	h.want("disconnected", "helper")
