@@ -171,7 +171,7 @@ jobs:
 
           **Laptop.** Use matching phone and desktop builds. On Mac, scan the Mac QR in the menu. On Windows, Linux and terminal Connect, enter the 12-character phone code on first pairing. To use **All apps**, compare the Mac or Connect device code and the laptop IP, tap **Allow once**, then approve the system network prompt. Web approval alone cannot start a tunnel.
 
-          **Updates.** The relay now delivers HTTPS replies while it waits for more upload data on Android. Temporary Connect keys require fresh approval after relaunch. If the previous key still occupies your laptop’s IP, block it, unblock it and retry. Verify the ZIP checksum before opening. The Mac app is ad-hoc signed without notarization. Windows has no publisher signature.
+          **Updates.** On Mac, one administrator approval covers the whole session: zRelay reconnects to the same phone by itself after a lost connection. The menu bar shows the ping, and the panel names the phone, Internet and Tailscale so you can see where a connection breaks. Large uploads over Tailscale and other UDP apps no longer hold up ping, DNS and new connections. The Tailscale compatibility switch is gone because the Mac app now sets this up itself. Temporary Connect keys require fresh approval after relaunch. If the previous key still occupies your laptop’s IP, block it, unblock it and retry. Verify the ZIP checksum before opening. The Mac app is ad-hoc signed without notarization. Windows has no publisher signature.
 
           공유할 휴대폰에 `zRelay.apk`를 설치하세요. **Settings → Language → 한국어 → Save**에서 언어를 바꿀 수 있습니다. **Wi-Fi 열기**를 누른 뒤 설정이 열리면 기존 연결만 해제하고 돌아오세요. Wi-Fi는 켜 두세요.
 
@@ -179,7 +179,7 @@ jobs:
 
           **노트북**은 휴대폰 앱과 같은 릴리스를 사용하세요. Mac 메뉴에서는 Mac용 QR을 스캔하세요. Windows·Linux와 터미널에서는 처음에 휴대전화 코드 12자리를 입력하세요. **모든 앱**을 쓰려면 Mac 또는 Connect 기기 코드와 노트북 IP를 대조한 뒤 **한 번 승인**을 누르고 시스템 권한을 허용하세요. 웹 승인만으로 터널이 열리지는 않습니다.
 
-          **변경 사항**으로 Android에서 다음 데이터를 기다리다 HTTPS 응답이 멈추던 문제를 해결했습니다. 임시 키를 쓰는 Connect를 다시 실행하면 새 승인이 필요합니다. 이전 키가 같은 IP에 남아 있다면 해당 IP를 차단하고 차단 해제한 뒤 재시도하세요. 실행 전 ZIP 체크섬을 확인하세요. Mac 앱은 미공증 임시 서명이며 Windows 앱에는 게시자 서명이 없습니다.
+          **변경 사항**입니다. Mac에서는 관리자 권한을 한 번만 허용하면 연결을 해제할 때까지 같은 휴대폰에 자동으로 다시 연결합니다. 메뉴 막대에 ping이 표시되고, 휴대전화·인터넷·Tailscale 중 어디가 끊겼는지 화면에서 바로 볼 수 있습니다. Tailscale 같은 UDP 앱으로 큰 데이터를 올려도 ping과 DNS, 새 연결이 밀리지 않게 했습니다. Tailscale 호환 모드는 Mac 앱이 알아서 적용하므로 메뉴에서 없앴습니다. 임시 키를 쓰는 Connect를 다시 실행하면 새 승인이 필요합니다. 이전 키가 같은 IP에 남아 있다면 해당 IP를 차단하고 차단 해제한 뒤 재시도하세요. 실행 전 ZIP 체크섬을 확인하세요. Mac 앱은 미공증 임시 서명이며 Windows 앱에는 게시자 서명이 없습니다.
 
           [Setup](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md) · [한국어 안내](https://github.com/2lab-ai/zrelay/blob/main/docs/CONNECT.md#한국어) · [Verify downloads](https://github.com/2lab-ai/zrelay/blob/main/docs/BUILD.md#signing)
           NOTES

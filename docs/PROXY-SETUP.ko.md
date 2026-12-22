@@ -45,7 +45,7 @@ zRelay용으로 바꾼 프록시나 PAC 설정을 원래대로 돌리고 ZIP 폴
 
 **Mac 로그인 시 자동 연결**을 쓰려면 `zRelay.command`에서 [**자동 설정**](CONNECT.md#mac-wi-fi-ko)을 선택하세요. Mac 기기 코드와 IP를 대조한 뒤 Mac 키를 등록하세요. 관리자 암호는 시스템 권한 창에만 입력하세요. 터미널에서 한국어 안내를 보려면 명령에 `-lang ko`를 붙이세요.
 
-- **[모든 앱](CONNECT.md#모든-앱)**을 쓰려면 연결할 때마다 관리자 권한을 허용하세요. **모든 앱 연결 완료**가 뜨면 평소 쓰던 앱을 여세요. Connect는 네트워크 경로와 Cloudflare DNS(`1.1.1.1`, `1.0.0.1`)를 임시로 설정합니다. Windows 10 버전 2004 이상에서는 동봉된 `wintun.dll`을 실행 파일과 같은 폴더에 두고 UAC 요청을 승인하세요. Linux에는 IPv6, `pkexec`, `iproute2`, `resolvectl`, systemd-resolved의 로컬 DNS 스텁이 필요합니다.
+- **[모든 앱](CONNECT.md#모든-앱)**을 쓰려면 노트북에서 관리자 권한을 허용하세요. **모든 앱 연결 완료**가 뜨면 평소 쓰던 앱을 여세요. Connect는 네트워크 경로와 Cloudflare DNS(`1.1.1.1`, `1.0.0.1`)를 임시로 설정합니다. Windows 10 버전 2004 이상에서는 동봉된 `wintun.dll`을 실행 파일과 같은 폴더에 두고 UAC 요청을 승인하세요. Linux에는 IPv6, `pkexec`, `iproute2`, `resolvectl`, systemd-resolved의 로컬 DNS 스텁이 필요합니다.
 - **[전용 브라우저](CONNECT.md#전용-브라우저-자동-설정)**를 쓰려면 새로 열린 Chrome 또는 Edge 창에서 접속하세요. Linux에서는 Chromium도 지원합니다. 연결이 끊기면 전용 창이 닫히므로 작업을 먼저 저장하세요. Mac과 Windows에서는 [로그인 시 브라우저 자동 실행](CONNECT.md#로그인할-때-자동-실행하기)도 가능합니다. 브라우저 로그인 도우미로는 모든 앱을 시작할 수 없습니다.
 
 사용 중에는 Connect를 켜 두세요. 같은 IP에 이전 임시 키 승인이 남은 상태에서 Connect를 다시 시작했다면 휴대폰에서 해당 IP를 **차단 → 차단 해제**한 뒤 다시 시도하세요. 터미널에서 `r`과 Enter를 누르면 다시 연결하고 `q`와 Enter를 누르면 종료합니다. 휴대폰을 찾지 못하면 실행 명령 뒤에 `-host`와 휴대폰의 사설 IPv4 주소를 붙이세요.
