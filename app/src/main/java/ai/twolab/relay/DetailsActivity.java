@@ -33,6 +33,7 @@ public final class DetailsActivity extends RelayScreen {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); // The password can appear at any time.
         RelayService r = RelayService.running;
         if (!AddDeviceActivity.ready(r)) { finish(); return; }
         generation = r.generation();
@@ -125,10 +126,7 @@ public final class DetailsActivity extends RelayScreen {
 
     private void reveal(boolean on) {
         clock.removeCallbacks(hide);
-        // The flag goes up before the text and comes down after it.
-        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         password.setText(on ? secret : HIDDEN);
-        if (!on) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         show.setText(on ? tr("Hide password", "암호 숨기기") : tr("Show password", "암호 보기"));
         if (on) clock.postDelayed(hide, 20_000);
     }
