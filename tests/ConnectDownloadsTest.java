@@ -82,7 +82,8 @@ public final class ConnectDownloadsTest {
                 String home = "http://127.0.0.1:" + server.port() + "/\n";
                 gate.state = State.PENDING;
                 String denied = new String(body(request(server, "GET", ZIP, 403)), StandardCharsets.UTF_8);
-                assert denied.startsWith("zRelay\n\n" + (ko ? "다운로드\n" : "Download\n")) && denied.endsWith(home) : denied;
+                assert denied.startsWith("zRelay\n\n" + (ko ? "다운로드\n" : "Download\n")) && denied.endsWith(home)
+                        && denied.split("\n").length == 6 && denied.split("\n")[5].startsWith("→ ") : denied;
                 gate.state = State.APPROVED;
                 String missing = new String(body(request(server, "GET", "/none", 404)), StandardCharsets.UTF_8);
                 assert missing.contains(ko ? "페이지가 없어요" : "no page at this address") && missing.endsWith("→ " + home) : missing;
@@ -128,29 +129,28 @@ public final class ConnectDownloadsTest {
     }
 
     private static void checkPage(ConnectDownloads catalog, boolean ko) throws Exception {
-        RelayPage page = new RelayPage("192.168.49.1", 8787, true, true, ko, catalog);
+        RelayPage page = new RelayPage("192.168.49.1", 8787, true, true, ko, catalog, true);
         String html = page.html("192.168.49.2", State.APPROVED, false);
-        assert html.contains(ko ? "zRelay Connect 다운로드" : "Download zRelay Connect");
         String webOnly = new RelayPage("192.168.49.1", 8787, true, true, ko, catalog, false)
                 .html("192.168.49.2", State.APPROVED, false);
-        assert webOnly.contains(ko ? "프록시 자동 검색" : "Auto proxy discovery");
-        assert html.contains(ko ? "모든 앱" : "All apps");
-        assert html.contains(ko ? "관리자 권한" : "administrator access");
-        assert html.contains("zRelay.app") && html.contains("zRelay.exe") && html.contains("<code>zrelay</code>");
-        assert html.contains(ko ? "상단 메뉴 막대" : "menu bar");
-        assert html.contains("Wintun") && html.contains("systemd-resolved");
-        assert html.contains("navigator.userAgent") && html.contains("list.prepend(mine)");
-        assert HASH.equals(catalog.archive("macos", "arm64").sha256);
-        assert html.contains(ko ? "Connect 다운로드 검증" : "Verify Connect download");
-        assert html.contains("Apple") && html.contains("Intel") && html.contains("ARM64");
         String script = html.substring(html.indexOf("<script>") + 8, html.indexOf("</script>"));
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(script.getBytes(StandardCharsets.UTF_8));
         assert page.csp().contains("'sha256-" + Base64.getEncoder().encodeToString(hash) + "'");
-        for (String os : new String[]{"macos", "windows", "linux"}) {
-            assert html.contains("data-os=\"" + os + "\"");
-            for (String cpu : new String[]{"arm64", "amd64"}) {
-                String href = "href=\"/connect/zRelay-Connect-" + os + "-" + cpu + ".zip";
-                assert html.contains(href + "\"") && html.contains(href + ".sha256\"");
+        assert HASH.equals(catalog.archive("macos", "arm64").sha256);
+        // The app opens no window on a Mac. Every other step is in the app itself.
+        assert html.contains(ko ? "메뉴 막대" : "menu bar") && !webOnly.contains(ko ? "메뉴 막대" : "menu bar");
+        assert webOnly.contains(ko ? "<b>노트북의 모든 앱</b>" : "<b>All apps on laptops</b>") && !html.contains(ko ? "<b>노트북의 모든 앱</b>" : "<b>All apps on laptops</b>");
+        for (String each : new String[]{html, webOnly}) {
+            assert each.contains(ko ? "zRelay Connect 다운로드" : "Download zRelay Connect");
+            assert each.contains(ko ? "Connect 다운로드 검증" : "Verify Connect download");
+            for (String os : new String[]{"macos", "windows", "linux"}) {
+                // The page offers the first file that carries the name of the system.
+                assert each.indexOf("<li data-os=\"" + os + "\"><a download href=\"/connect/zRelay-Connect-" + os
+                        + (os.equals("macos") ? "-arm64" : "-amd64")) == each.indexOf("<li data-os=\"" + os) : os;
+                for (String cpu : new String[]{"arm64", "amd64"}) {
+                    String href = "href=\"/connect/zRelay-Connect-" + os + "-" + cpu + ".zip";
+                    assert each.contains(href + "\"") && each.contains(href + ".sha256\"");
+                }
             }
         }
     }

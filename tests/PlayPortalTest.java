@@ -2,9 +2,11 @@ package ai.twolab.relay;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
@@ -14,11 +16,15 @@ import java.util.regex.Pattern;
 /** Exercise both pages with the packaged downloads and with missing assets. */
 public final class PlayPortalTest {
     private static final String IP = "192.168.49.102";
-    private static final int MAX_BYTES = 24_000;
+    private static final int MAX_BYTES = 16_000;
     private static final Set<String> GUEST_VIEWS = set("proxy", "wait", "left", "open", "works", "trouble", "nonet",
             "blocked", "expired", "exhausted", "offline");
     private static final Set<String> LAPTOP_VIEWS = set("pending", "approved", "works", "trouble", "nonet", "full",
             "blocked", "expired", "exhausted", "offline");
+    private static final Pattern PIECE = Pattern.compile("<(/?)([a-z0-9]+)([^>]*)>|([^<]+)");
+    private static final Set<String> VOID = set("br", "wbr", "meta", "link"), INLINE = set("a", "b", "code", "span", "wbr");
+
+    private static final Pattern JOINED = Pattern.compile("\\S [·|/→–—] \\S");
 
     private static Set<String> set(String... values) { return new TreeSet<>(Arrays.asList(values)); }
 
@@ -57,17 +63,74 @@ public final class PlayPortalTest {
             assert link.startsWith("/") || link.equals("data:,") || link.matches("https?://example\\.com/") : link;
     }
 
-    /** Each view has one headline, one sentence of help and at most one primary action. */
-    private static void checkViews(String html, Set<String> views, int steps) {
-        assert all("<div data-show=\"([a-z]+)\"", html).equals(views) : all("<div data-show=\"([a-z]+)\"", html);
-        String hero = html.substring(html.indexOf("<section class=\"hero\">"), html.indexOf("</section>"));
-        for (String block : hero.split("<div data-show=")) {
-            if (!block.startsWith("\"")) continue;
-            assert count("<h1>", block) == 1 && count("class=\"say\"", block) == 1 && count("<svg", block) == 1 : block;
-            assert count("class=\"go\"", block) <= 1 : block;
-            assert block.matches("(?s)\"[a-z]+\" data-steps=\"[dnxop]{" + steps + "}\".*") : block;
+    /** What a person sees in one view, block by block. Disclosures count as open. */
+    private static final class Seen {
+        final List<String> texts = new ArrayList<>();
+        int titles, sentences, filled;
+
+        Seen(String html, String view) {
+            StringBuilder text = new StringBuilder();
+            List<Boolean> shown = new ArrayList<>();
+            for (Matcher m = PIECE.matcher(html.substring(html.indexOf("<main "), html.indexOf("<script>"))); m.find();) {
+                boolean parent = shown.isEmpty() || shown.get(shown.size() - 1);
+                if (m.group(4) != null) {
+                    if (parent) text.append(m.group(4));
+                    continue;
+                }
+                String tag = m.group(2), rest = m.group(3);
+                if (!INLINE.contains(tag)) flush(text);
+                if (VOID.contains(tag)) continue;
+                if (!m.group(1).isEmpty()) {
+                    shown.remove(shown.size() - 1);
+                    continue;
+                }
+                Matcher views = Pattern.compile("data-show=\"([a-z ]+)\"").matcher(rest);
+                // The script may reveal the one download of this laptop, so it counts as a filled button here.
+                boolean here = parent && !tag.equals("noscript") && !(rest.contains(" hidden") && rest.contains("id=\"record\""))
+                        && (!views.find() || Arrays.asList(views.group(1).split(" ")).contains(view));
+                shown.add(here);
+                if (!here) continue;
+                if (tag.equals("h1")) titles++;
+                if (rest.contains("class=\"say\"")) sentences++;
+                if (rest.contains("class=\"go\"")) filled++;
+            }
+            assert shown.isEmpty() : "unclosed element";
+            flush(text);
         }
-        for (String view : views) assert html.contains("[data-view=" + view + "] [data-show=" + view + "]") : view;
+
+        private void flush(StringBuilder text) {
+            if (text.toString().trim().length() > 0) texts.add(text.toString().trim());
+            text.setLength(0);
+        }
+    }
+
+    /** One headline, at most one sentence and one filled button, each fact once and no words joined with a separator. */
+    private static void checkViews(String html, Set<String> views, Set<String> silent, Set<String> compare) {
+        Set<String> found = new TreeSet<>();
+        for (String list : all("data-show=\"([a-z ]+)\"", html)) found.addAll(Arrays.asList(list.split(" ")));
+        assert found.equals(views) : found;
+        for (String view : views) {
+            Seen seen = new Seen(html, view);
+            assert seen.titles == 1 && seen.filled <= 1 : view + seen.texts;
+            assert seen.sentences == (silent.contains(view) ? 0 : 1) : view + " sentences " + seen.sentences;
+            Set<String> once = new HashSet<>();
+            int ip = 0;
+            for (String text : seen.texts) {
+                assert !JOINED.matcher(text).find() : view + ": " + text;
+                assert once.add(text) || text.matches("Copy|복사|SHA-\u2060256") : view + " says twice: " + text;
+                if (text.contains(IP)) ip++;
+            }
+            assert ip == (compare.contains(view) ? 1 : 0) : view + " shows the IP " + ip + " times";
+        }
+        // The phone marks what the current view hides, so the page is right without JavaScript.
+        String view = all("data-view=\"([a-z]+)\"", html).iterator().next();
+        for (Matcher m = Pattern.compile("data-show=\"([a-z ]+)\"( hidden)?").matcher(html); m.find();)
+            assert (m.group(2) == null) == Arrays.asList(m.group(1).split(" ")).contains(view) : view + m.group();
+        assert html.contains("[hidden]{display:none!important}");
+        for (String text : all("(?:aria-label|data-(?:copied|manual|mac))=\"([^\"]*)\"", html)) assert !JOINED.matcher(text).find() : text;
+        // Nothing is said by a drawing or a symbol alone.
+        assert !html.contains("<svg") && !Pattern.compile("[↗✓✔→⚠]").matcher(html).find();
+        assert count("ⓘ", html) == count("role=\"img\"", html);
         assert count("role=\"status\"", html) == 1 && count("<main ", html) == 1;
     }
 
@@ -75,10 +138,10 @@ public final class PlayPortalTest {
         assert html.getBytes(StandardCharsets.UTF_8).length < MAX_BYTES : html.getBytes(StandardCharsets.UTF_8).length;
         if (ko) assert !html.contains("휴대전화") && !html.contains("게스트") && !html.contains("중계");
         else assert !Pattern.compile("\\p{IsHangul}").matcher(html).find();
-        assert !html.contains("@") || !Pattern.compile("@(host|port|client|state|view|seen|steps|title|protocols)").matcher(html).find();
-        // Without JavaScript nothing on the page may promise to change or to copy.
-        assert html.contains("<noscript><style>[data-copy],.js,#record{display:none!important}");
-        assert html.contains("<noscript><a class=\"alt\"");
+        assert !html.contains("@") || !Pattern.compile("@(host|port|client|state|view|seen|title)").matcher(html).find();
+        // Without JavaScript nothing can copy. Every part stays open and one link asks again.
+        assert html.contains("<noscript><style>[data-copy]{display:none}") && html.contains("<noscript><a class=\"alt\"");
+        assert html.contains("<details id=\"more\"") && html.contains(" open><summary>");
     }
 
     /** The page tells the phone's missing internet from a private address by the names in the counters. */
@@ -111,36 +174,35 @@ public final class PlayPortalTest {
                 assert html.contains("data-state=\"" + name + "\"");
                 assert html.contains("data-view=\"" + (approved && flag && allApps ? "full" : name) + "\"");
                 assert html.replace("<wbr>", "").contains("http://192.168.49.1:8787/proxy.pac");
+                boolean app = allApps && downloads.available();
                 assert html.contains("/connect/") == downloads.available();
-                assert html.contains("id=\"connect\"") == downloads.available();
-                assert html.contains("id=\"phone\"") && html.contains("href=\"/guest\"");
-                assert html.contains("<details class=\"card\" id=\"proxy\"" + (allApps && downloads.available() ? ">" : " open>"));
-                assert html.contains(ko ? "모든 앱은 Connect에서 별도 승인이 필요" : "All apps needs its own approval in Connect");
-                assert html.contains(ko ? "이동통신사의 공유 한도" : "carrier’s sharing limit");
-                checkViews(html, LAPTOP_VIEWS, 3);
+                assert html.contains("class=\"go\" id=\"own\" download hidden") == app;
+                assert html.contains("href=\"/guest\"");
+                assert html.contains((ko ? "서버 " : "server ") + "<b dir=\"ltr\">192.168.49.1</b>") && html.contains("<b>8787</b>");
+                assert html.contains(ko ? "다 쓰면 원래 설정으로" : "Restore the old setting when you finish");
+                checkViews(html, LAPTOP_VIEWS, !app && https ? set("approved", "works", "full", "expired")
+                        : https ? set("works", "full", "expired") : set("full", "expired"), set("pending", "blocked"));
 
                 String guest = web.guestHtml(IP, state, flag);
                 assert guest.contains("data-state=\"" + name + "\"") && guest.contains("data-proxy=\"" + (flag ? "yes" : "no") + "\"");
                 assert guest.contains("data-view=\"" + (pending ? flag ? "wait" : "proxy" : approved ? flag ? "open" : "left" : name) + "\"");
-                assert guest.contains("<b id=\"server\" dir=\"ltr\">192.168.49.1</b>") && guest.contains("data-copy=\"server\" data-note=\"valueNote\"");
-                assert guest.contains("<b id=\"port\" dir=\"ltr\">8787</b>") && guest.contains("data-copy=\"port\" data-note=\"valueNote\"");
+                assert guest.contains("<b id=\"server\" dir=\"ltr\">192.168.49.1</b>") && guest.contains("data-copy=\"server\"");
+                assert guest.contains("<b id=\"port\" dir=\"ltr\">8787</b>") && guest.contains("data-copy=\"port\"");
                 assert guest.replace("<wbr>", "").contains("http://192.168.49.1:8787/proxy.pac");
-                assert guest.contains(ko ? "QR은 Wi-\u2060Fi 연결까지만" : "The QR joins the Wi-\u2060Fi only");
-                assert guest.contains(ko ? "프록시 → 수동" : "Proxy → Manual") && guest.contains(ko ? "프록시 구성 → 수동" : "Configure Proxy → Manual");
-                assert guest.contains(ko ? "프록시를 따르는 앱" : "Only apps that use this proxy");
-                assert guest.contains(ko ? "응답 수" : "Reply counts");
+                for (String label : ko ? new String[]{"고급 옵션", "프록시 구성", "프록시 자동 구성", "수동"}
+                        : new String[]{"Advanced options", "Configure Proxy", "Proxy Auto-Config", "Manual"}) assert guest.contains("<b>" + label + "</b>") : label;
                 assert !guest.contains("/connect/") && !guest.contains("zRelay Connect") && !guest.contains("노트북") && !guest.contains("laptop");
-                checkViews(guest, GUEST_VIEWS, 4);
+                checkViews(guest, GUEST_VIEWS, https ? set("proxy", "left", "open", "works", "expired") : set("proxy", "expired"),
+                        set("proxy", "wait", "blocked"));
 
-                String protocols = http && https ? "HTTP · HTTPS" : http ? "HTTP" : "HTTPS";
                 for (String page : new String[]{html, guest}) {
                     checkScript(web, page);
                     checkWords(page, ko);
                     checkCounters(page, ko);
-                    assert page.contains(IP + "</b>") && page.contains("id=\"counters\"") && !page.contains("github.com");
-                    assert page.contains((ko ? "허용된 방식: " : "Allowed here: ") + protocols + "</p>");
+                    assert page.contains(IP + "</b>") && !page.contains("github.com");
+                    assert page.contains("<details id=\"record\" hidden>");
                     assert page.contains("href=\"" + (https ? "https" : "http") + "://example.com/\"");
-                    assert page.contains("id=\"limits\"") != https;
+                    assert page.contains(ko ? "HTTPS를 켜고" : "Turn on HTTPS") != https;
                     largest = Math.max(largest, page.getBytes(StandardCharsets.UTF_8).length);
                 }
                 n++;
