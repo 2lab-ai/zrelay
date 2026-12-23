@@ -216,25 +216,6 @@ final class RelaySettings {
                 && keepAwake == o.keepAwake && randomWifi == o.randomWifi && ssid.isEmpty();
     }
 
-    // The home switch combines two advanced settings. Turning it off restores
-    // the previous selection without touching the saved Wi-Fi or pairing key.
-    static RelaySettings setAllApps(Context context, boolean enabled) {
-        RelaySettings current = load(context);
-        if (current.allApps() == enabled) return current;
-        SharedPreferences.Editor edit = editSettings(context, false).remove("sharingNotice");
-        if (enabled) {
-            edit.putBoolean("restoreDiscovery", current.discovery).putBoolean("restoreExtended", current.extended)
-                    .putBoolean("discovery", true).putBoolean("extended", true);
-        } else {
-            SharedPreferences p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
-            edit.putBoolean("discovery", p.getBoolean("restoreDiscovery", true))
-                    .putBoolean("extended", p.getBoolean("restoreExtended", false))
-                    .remove("restoreDiscovery").remove("restoreExtended");
-        }
-        edit.apply();
-        return load(context);
-    }
-
     void save(Context context) throws GeneralSecurityException, IOException {
         SharedPreferences.Editor edit = editSettings(context, !sameNetwork(load(context)))
                 .putInt("port", port).putInt("maxSessions", maxSessions).putInt("capacityVersion", 1)
@@ -246,7 +227,6 @@ final class RelaySettings {
                 .putBoolean("http", http).putBoolean("https", https).putBoolean("korean", korean)
                 .putBoolean("keepAwake", keepAwake).putBoolean("randomWifi", randomWifi)
                 .putBoolean("dim", dim);
-        if (!allApps()) edit.remove("restoreDiscovery").remove("restoreExtended");
         // A saved change to any optional data flow invalidates the previous choice.
         // Restoring that mode before sharing again must not revive the old consent.
         if (!noticeAccepted(context)) edit.remove("sharingNotice");

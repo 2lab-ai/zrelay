@@ -47,7 +47,7 @@ final class SharingHistory {
                     boolean korean = lang.equals("ko");
                     for (int i = LIMIT - 1; i > 0; --i)
                         edit.putString(lang + i, p.getString(lang + (i - 1), null));
-                    edit.putString(lang + 0, date + "\n" + (korean ? ko : en) + "\n" + power.text(korean, true));
+                    edit.putString(lang + 0, date + "\n" + (korean ? ko : en) + "\n" + power.text(korean));
                 }
                 edit.commit();
             } catch (RuntimeException | LinkageError ignored) {
@@ -87,14 +87,6 @@ final class SharingHistory {
         });
     }
 
-    static void current(Context context, boolean ko, Consumer<String> callback) {
-        Context app = context.getApplicationContext();
-        IO.execute(() -> {
-            String status = new Snapshot(app).text(ko, false);
-            app.getMainExecutor().execute(() -> callback.accept(status));
-        });
-    }
-
     private static Boolean query(BooleanSupplier flag) {
         try { return flag.getAsBoolean(); }
         catch (RuntimeException | LinkageError unavailable) { return null; }
@@ -130,20 +122,17 @@ final class SharingHistory {
             return state == null ? "?" : state ? (ko ? "켜짐" : "on") : (ko ? "꺼짐" : "off");
         }
 
-        String text(boolean ko, boolean event) {
-            StringBuilder b = new StringBuilder();
-            if (event) {
-                b.append(ko ? "화면 " : "Screen ");
-                switch (screen) {
-                    case Display.STATE_ON: b.append(ko ? "켜짐" : "on"); break;
-                    case Display.STATE_OFF: b.append(ko ? "꺼짐" : "off"); break;
-                    case Display.STATE_DOZE:
-                    case Display.STATE_DOZE_SUSPEND: b.append(ko ? "대기" : "ambient"); break;
-                    default: b.append("?");
-                }
-                b.append(" · Doze ").append(Boolean.TRUE.equals(idle) ? (ko ? "켜짐" : "on")
-                        : Boolean.TRUE.equals(light) ? (ko ? "약함" : "light") : flag(idle, ko)).append(" · ");
+        String text(boolean ko) {
+            StringBuilder b = new StringBuilder(ko ? "화면 " : "Screen ");
+            switch (screen) {
+                case Display.STATE_ON: b.append(ko ? "켜짐" : "on"); break;
+                case Display.STATE_OFF: b.append(ko ? "꺼짐" : "off"); break;
+                case Display.STATE_DOZE:
+                case Display.STATE_DOZE_SUSPEND: b.append(ko ? "대기" : "ambient"); break;
+                default: b.append("?");
             }
+            b.append(" · Doze ").append(Boolean.TRUE.equals(idle) ? (ko ? "켜짐" : "on")
+                    : Boolean.TRUE.equals(light) ? (ko ? "약함" : "light") : flag(idle, ko)).append(" · ");
             b.append(ko ? "절전 " : "Battery Saver ").append(flag(saver, ko));
             b.append(" · ").append(ko ? "최적화 제외 " : "Optimization exemption ").append(flag(exempt, ko));
             if (standby != null) {

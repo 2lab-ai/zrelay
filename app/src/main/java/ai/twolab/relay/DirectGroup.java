@@ -3,7 +3,6 @@ package ai.twolab.relay;
 import android.content.Context;
 import android.net.wifi.WifiManager;
 import android.net.wifi.p2p.WifiP2pConfig;
-import android.net.wifi.p2p.WifiP2pGroup;
 import android.net.wifi.p2p.WifiP2pManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,7 +10,6 @@ import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
-import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 
 /** One user-started Wi-Fi Direct group. All calls and callbacks run on the main looper. */
@@ -198,15 +196,6 @@ final class DirectGroup implements AutoCloseable {
             if (closing) release();
             else error(e);
         }
-    }
-
-    /** Devices on the group, whether or not they have contacted zRelay. A negative count means unknown. */
-    void joined(IntConsumer result) {
-        if (closing || channel == null) { result.accept(-1); return; }
-        try {
-            manager.requestGroupInfo(channel, group -> result.accept(
-                    group == null || !group.isGroupOwner() || group.getClientList() == null ? -1 : group.getClientList().size()));
-        } catch (RuntimeException unavailable) { result.accept(-1); }
     }
 
     /** Check ownership on the original channel. No client count is required.

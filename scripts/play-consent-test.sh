@@ -97,7 +97,6 @@ public final class SettingsConsentTest {
         for(int limit:new int[]{32768,128,30000,16}) {
             new RelaySettings(8787,0,0,0,true,true,false,true,false,true,false,"","",limit).save(appWithChoice);
             assert RelaySettings.load(appWithChoice).maxSessions==limit : "explicit capacity "+limit;
-            assert RelaySettings.setAllApps(appWithChoice,true).maxSessions==limit;
         }
         System.out.println("Settings capacity PASS: default, migration, custom limits and explicit 128");
         int pairs=0;
@@ -108,9 +107,9 @@ public final class SettingsConsentTest {
         assert !first.noticeAccepted(fresh);
         first.acceptNotice(fresh);
         assert RelaySettings.load(fresh).noticeAccepted(fresh);
-        RelaySettings web=RelaySettings.setAllApps(fresh,false);
+        settings(3,false).save(fresh);
+        RelaySettings web=RelaySettings.load(fresh);
         assert !web.allApps() && !web.extended && !web.noticeAccepted(fresh);
-        assert web.http && web.https : "switching modes preserves web choices";
         web.acceptNotice(fresh);
         assert RelaySettings.load(fresh).noticeAccepted(fresh) && !RelaySettings.load(fresh).allApps();
         fresh.getSharedPreferences("relay-preferences",0).edit()
@@ -171,28 +170,6 @@ public final class SettingsConsentTest {
             assert RelaySettings.load(phone).noticeAccepted(phone) : "and only once";
         }
         System.out.println("Web defaults PASS: fresh, reset, partial settings, saved choices and new disclosure");
-        for(int mode=0;mode<8;mode++) {
-            Context app=new Context();
-            RelaySettings initial=settings(mode,true);
-            initial.save(app);
-            initial.acceptNotice(app);
-            long generation=RelaySettings.revision(app);
-            RelaySettings.markReady(app,generation,3,5L);
-            RelaySettings full=RelaySettings.setAllApps(app,true);
-            assert full.allApps() && full.discovery && full.extended;
-            assert full.http==initial.http && full.https==initial.https && full.korean && full.openPage;
-            if(!initial.allApps()) {
-                assert !full.noticeAccepted(app);
-                assert !app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
-                assert RelaySettings.revision(app)==generation : "the running session keeps its recovery";
-            }
-            full.acceptNotice(app);
-            assert RelaySettings.setAllApps(app,true).noticeAccepted(app);
-            RelaySettings restored=RelaySettings.setAllApps(app,false);
-            assert !restored.noticeAccepted(app) && !restored.allApps();
-            assert restored.discovery==initial.discovery;
-            assert restored.extended==(initial.extended&&!initial.discovery);
-        }
         for(int old=0;old<8;old++) for(int next=0;next<8;next++) {
             android.os.Build.VERSION.SDK_INT=32;
             Context app=new Context();
@@ -224,7 +201,7 @@ public final class SettingsConsentTest {
             assert RelaySettings.load(app).noticeAccepted(app);
             pairs++;
         }
-        System.out.println("Settings consent PASS: "+pairs+" combinations, optional mode reversals, locale changes, OS 32/33/36, saved session invalidation");
+        System.out.println("Settings consent PASS: "+pairs+" combinations, locale changes, OS 32/33/36, saved session invalidation");
     }
 }
 JAVA

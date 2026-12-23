@@ -6,9 +6,6 @@
     <color name="ink">#101010</color>
     <color name="muted">#575757</color>
     <color name="soft">#EFEFEF</color>
-    <color name="line">#E3E3E3</color>
-    <!-- A light choice drawn on the ink-colored request card, and the reverse at night. -->
-    <color name="faint">#4DFFFFFF</color>
     <style name="AppTheme" parent="AppBase">
         <item name="android:windowBackground">@color/paper</item>
         <item name="android:fontFamily">sans-serif</item>
