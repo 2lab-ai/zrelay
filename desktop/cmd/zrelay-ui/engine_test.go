@@ -49,14 +49,14 @@ func TestLinesAreBounded(t *testing.T) {
 func TestStats(t *testing.T) {
 	good := exampleStats(12500, 6, 2, 4, 512, 10, 20)
 	v, ok := parseStats(good)
-	if !ok || v.PhoneUs != 12500 || v.Active != 6 || v.Pending != 2 || v.TCP != 4 || v.Limit != 512 || v.Up != 10 || v.Down != 20 {
+	if !ok || v.PhoneUs != 12500 || v.Active != 6 || v.Pending != 2 || v.TCP != 4 || v.Limit != 512 || v.Down != 20 {
 		t.Fatalf("got %+v, %v", v, ok)
 	}
 	for _, bad := range []string{
 		"", "{}", "[]", good + "x", strings.Replace(good, `"v":1`, `"v":2`, 1),
 		exampleStats(-1, 6, 2, 4, 512, 0, 0), exampleStats(1500001, 6, 2, 4, 512, 0, 0),
 		exampleStats(1, 600, 2, 4, 512, 0, 0), exampleStats(1, 6, 7, 4, 512, 0, 0), exampleStats(1, 6, 2, 7, 512, 0, 0),
-		exampleStats(1, 6, 2, 4, 8, 0, 0), strings.Replace(good, `"up":10`, `"up":-10`, 1), strings.Replace(good, `"up":10`, `"up":"10"`, 1),
+		exampleStats(1, 6, 2, 4, 8, 0, 0), strings.Replace(good, `"down":20`, `"down":-20`, 1), strings.Replace(good, `"down":20`, `"down":"20"`, 1),
 	} {
 		if _, ok := parseStats(bad); ok {
 			t.Errorf("accepted %s", bad)

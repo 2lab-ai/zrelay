@@ -50,7 +50,7 @@ func misplaced() []string {
 	}
 	for i, l := range ui.scene.labels {
 		if l.text != "" {
-			w, h := drawn(l.font, shown(l.text), l.w)
+			w, h := drawn(l.font, shown(l.seen), l.w)
 			check(ui.labels[i], l.rect, w, h)
 		}
 	}
@@ -90,7 +90,7 @@ func put(e example) {
 	ui.s = e.session
 	ui.now = func() time.Time { return e.now }
 	ui.refresh()
-	if ui.view.entry && strings.HasPrefix(e.name, "code") {
+	if ui.view.entry != "" && strings.HasPrefix(e.name, "code") {
 		setText(ui.entry, "0123-4567-89A")
 	}
 }
@@ -155,7 +155,7 @@ func save(name string, picture image.Image) error {
 }
 
 // capture asks for the whole window with its title bar first and for its
-// client area last. An answer without the badge of the state is no picture.
+// client area last. An answer without the drawing of the window is no picture.
 func capture() image.Image {
 	var outer, client [4]int32
 	var origin [2]int32
@@ -208,16 +208,39 @@ func grab(w, h int, draw func(dc uintptr)) canvas {
 	return c
 }
 
-// same compares the badge of the state, which no control covers.
+// same compares what no text covers: the left margin with the button bar, and
+// the places on the path, which their controls copy from the drawing. The title
+// has to be there too.
 func same(got, want canvas, left, top int) bool {
-	center, radius := int((margin+column/2)*ui.scale), int(12*ui.scale)
-	different := 0
-	for y := center - radius; y <= center+radius; y++ {
-		for x := center - radius; x <= center+radius; x++ {
-			if (got.pixels[(top+y)*got.w+left+x]^want.pixels[y*want.w+x])&0xffffff != 0 {
-				different++
+	if got.w < left+want.w || got.h < top+want.h {
+		return false
+	}
+	parts := []rect{{0, 0, int(margin * ui.scale), want.h}}
+	if ui.view.routed {
+		for _, l := range ui.scene.labels[labelHops:] {
+			parts = append(parts, rect{l.x, l.y, l.w, int(28 * ui.scale)})
+		}
+	}
+	for _, r := range parts {
+		different := 0
+		for y := r.y; y < r.bottom(); y++ {
+			for x := r.x; x < r.right(); x++ {
+				if (got.pixels[(top+y)*got.w+left+x]^want.pixels[y*want.w+x])&0xffffff != 0 {
+					different++
+				}
+			}
+		}
+		if different > r.w*r.h/50 {
+			return false
+		}
+	}
+	title := ui.scene.labels[labelTitle]
+	for y := title.y; y < title.bottom(); y++ {
+		for x := title.x; x < title.right(); x++ {
+			if got.pixels[(top+y)*got.w+left+x]&0xffffff != ui.look.palette[paperPage] {
+				return true
 			}
 		}
 	}
-	return different <= radius
+	return false
 }

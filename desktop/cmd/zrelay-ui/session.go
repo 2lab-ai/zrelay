@@ -57,20 +57,16 @@ type session struct {
 	running, quitting bool
 	malformed         bool // the code was rejected here, not by the engine
 	entered           bool // looking for the phone of a code just entered
-	browser           bool // the last connection was browser-only
+	lost              bool // a connection that worked has ended, and none has worked since
 	prompt            prompt
 
-	connected time.Time // a connection works since then
-	lost      time.Time // one that worked ended then, and none has since
-	failing   time.Time // the engine tries in vain since then
+	failing time.Time // the engine tries in vain since then
 
-	stats    linkStats
-	statsAt  time.Time
-	replied  time.Time
-	misses   int
-	measured bool // down and up are known
-	down, up float64
-	traffic  time.Time
+	stats   linkStats
+	statsAt time.Time
+	reply   time.Duration // the last one of the phone
+	misses  int
+	traffic time.Time
 }
 
 func (s *session) enter(phase, detail string, now time.Time) {
@@ -97,7 +93,7 @@ func (s *session) event(e status, now time.Time) {
 		return
 	}
 	if s.phase == phaseTunnel || s.phase == phaseBrowser {
-		s.lost = now
+		s.lost = true
 	}
 	why := explain(e.detail)
 	if e.state == phaseLost && why.retried {
@@ -106,15 +102,15 @@ func (s *session) event(e status, now time.Time) {
 	failing := time.Time{}
 	switch e.state {
 	case phaseTunnel:
-		*s = session{running: s.running, phase: s.phase, since: s.since, prompt: promptNone, connected: now}
+		*s = session{running: s.running, prompt: promptNone}
 	case phaseBrowser:
 		ahead := promptMaybe
 		if s.prompt == promptNone {
 			ahead = promptNone // The permission outlives a browser session.
 		}
-		*s = session{running: s.running, phase: s.phase, since: s.since, prompt: ahead, browser: true, connected: now}
+		*s = session{running: s.running, prompt: ahead}
 	case phasePairing, phaseInvalid:
-		s.lost, s.malformed, s.entered, s.prompt = time.Time{}, false, false, promptMaybe
+		s.lost, s.malformed, s.entered, s.prompt = false, false, false, promptMaybe
 	case phaseApproval:
 		s.entered = false
 		if s.prompt == promptMaybe {
@@ -135,7 +131,7 @@ func (s *session) event(e status, now time.Time) {
 			if why.helper {
 				s.prompt = promptNone
 			}
-		case why.helper || why.again != (words{}):
+		case why.helper || why.engine != nil && why.title == (words{}):
 			s.prompt = promptAhead // The engine has given up what it does by itself with the permission.
 		}
 	}
@@ -200,18 +196,14 @@ func (s *session) record(detail string, now time.Time) {
 		return
 	}
 	passed := now.Sub(s.statsAt)
-	s.measured = !s.statsAt.IsZero() && passed > 0 && passed <= statsPatience && v.Up >= s.stats.Up && v.Down >= s.stats.Down
-	if s.measured {
-		s.down = float64(v.Down-s.stats.Down) / passed.Seconds()
-		s.up = float64(v.Up-s.stats.Up) / passed.Seconds()
-		if v.TCP > v.Pending && s.down >= trafficRate {
-			s.traffic = now
-		}
+	if !s.statsAt.IsZero() && passed > 0 && passed <= statsPatience && v.TCP > v.Pending &&
+		v.Down >= s.stats.Down && float64(v.Down-s.stats.Down) >= trafficRate*passed.Seconds() {
+		s.traffic = now
 	}
 	if v.PhoneUs == 0 {
 		s.misses++
 	} else {
-		s.misses, s.replied = 0, now
+		s.misses, s.reply = 0, time.Duration(v.PhoneUs)*time.Microsecond
 	}
 	s.stats, s.statsAt = v, now
 }
@@ -219,7 +211,7 @@ func (s *session) record(detail string, now time.Time) {
 // silence is the time without statistics from a tunnel.
 func (s *session) silence(now time.Time) time.Duration {
 	if s.statsAt.IsZero() {
-		return now.Sub(s.connected)
+		return now.Sub(s.since)
 	}
 	return now.Sub(s.statsAt)
 }

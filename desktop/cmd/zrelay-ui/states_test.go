@@ -210,11 +210,8 @@ func TestEveryReasonHasAnExample(t *testing.T) {
 			}
 			return false
 		}
-		if r.title != (words{}) && !shown(exampleErrors, exampleEnds) || r.again != (words{}) && !shown(exampleLosses) {
+		if r.title != (words{}) && !shown(exampleErrors, exampleEnds) || r.title == (words{}) && !shown(exampleLosses) {
 			t.Errorf("no example for %q", r.engine[0].en)
-		}
-		if r.title == (words{}) && r.again == (words{}) {
-			t.Errorf("%q explains nothing", r.engine[0].en)
 		}
 	}
 	for _, l := range []locale{"en", "ko"} {
@@ -229,18 +226,21 @@ func TestEveryReasonHasAnExample(t *testing.T) {
 }
 
 // row is what a person sees of a state apart from the sentence below its
-// title.
+// title: the signs of the three places, with a name where something is wrong.
 func row(name string, v view) string {
 	sign := map[tone]string{unknown: "-", good: "+", attention: "!", broken: "x", waiting: "."}
-	cells := []string{name, sign[v.tone] + " " + v.title}
+	path := ""
 	for _, h := range v.path {
-		cells = append(cells, sign[h.tone]+" "+h.word)
+		path += " " + sign[h.tone] + h.seen()
+	}
+	if !v.routed {
+		path = ""
 	}
 	var buttons []string
 	for _, b := range v.buttons {
 		buttons = append(buttons, shown(b.label))
 	}
-	return strings.TrimSpace(strings.Join(append(cells, strings.Join(buttons, ", ")), " | "))
+	return strings.TrimSpace(strings.Join([]string{name, sign[v.tone] + " " + v.title, strings.TrimSpace(path), strings.Join(buttons, ", ")}, " | "))
 }
 
 func TestStateTable(t *testing.T) {
@@ -256,80 +256,184 @@ func TestStateTable(t *testing.T) {
 	}
 }
 
-// Name, state, this laptop, phone, Internet, buttons.
+// Name, state, path from this laptop over the phone to the Internet, buttons.
 const stateTable = `
-idle | - Not connected | - Ready | - Not connected | - Not checked | Connect
-searching | . Looking for your phone… | - Ready | . Looking | - Not checked | Cancel
-not-found | ! Phone not found | - Ready | ! Not found | - Not checked | Retry now, Cancel, Pair another phone
-pairing | . Pair your phone | - Ready | . Waiting for the code | - Not checked | Pair, Cancel
-code-malformed | ! Check the code | - Ready | . Waiting for the code | - Not checked | Pair, Cancel
-code-other-phone | ! Check the code | - Ready | ! Code does not match | - Not checked | Pair, Cancel
-code-not-found | ! Phone not found | - Ready | ! Not found | - Not checked | Enter the code again, Cancel
-approval | . Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Cancel
-approval-again | . Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Cancel
-approval-unreadable | ! Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Retry, Cancel
-permission | . Connecting… | . Waiting for permission | + Allowed | - Not checked | Cancel
-permission-waiting | . Connecting… | . Waiting for permission | + Allowed | - Not checked | Cancel
-connecting | . Connecting… | . Setting up | + Found | - Not checked | Cancel
-connected-first | + Connected · All apps | + All apps | . Waiting for a reply | - Not checked | Disconnect
-connected | + Connected · All apps | + All apps | + Connected | + In use | Disconnect
-connected-long | + Connected · All apps | + All apps | + Connected | + In use | Disconnect
-connected-quiet | + Connected · All apps | + All apps | + Connected | - Not checked | Disconnect
-slow | ! Connected · Slow | + All apps | ! Slow | + In use | Disconnect
-crowded | ! Connected · Crowded | + All apps | + Connected | ! Near the limit | Disconnect
-one-miss | + Connected · All apps | + All apps | ! Timed out | + In use | Disconnect
-silent | x Phone is not replying | + All apps | x Not replying · last reply 6 s ago | - Not checked | Disconnect
-no-status | . Checking the connection… | + All apps | . Checking · last reply 12 s ago | - Not checked | Disconnect
-lost-approval | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
-lost-cleanup | . Reconnecting… | ! Check needed | . Reconnecting | - Not checked | Cancel
-lost-helper | . Reconnecting… | ! Stopped | . Reconnecting | - Not checked | Cancel
-lost-phone | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
-lost-session | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
-lost-setup | . Reconnecting… | ! Not set up | . Reconnecting | - Not checked | Cancel
-lost-silent | . Reconnecting… | ! No reply | . Reconnecting | - Not checked | Cancel
-lost-unconfirmed | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
-lost-approval-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
-lost-cleanup-long | . Reconnecting… | ! Check needed | . Reconnecting | - Not checked | Retry now, Cancel
-lost-helper-long | . Reconnecting… | ! Stopped | . Reconnecting | - Not checked | Retry now, Cancel
-lost-phone-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
-lost-session-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
-lost-setup-long | . Reconnecting… | ! Not set up | . Reconnecting | - Not checked | Retry now, Cancel
-lost-silent-long | . Reconnecting… | ! No reply | . Reconnecting | - Not checked | Retry now, Cancel
-lost-unconfirmed-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
-lost-other | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
-lost-other-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
-lost-retry | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
-lost-retry-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
-lost-retry-answered | . Reconnecting… | . Setting up | + Found | - Not checked | Cancel
-lost-permission | . Reconnecting… | . Setting up | + Found | - Not checked | Cancel
-first-lost | . Trying again… | - Ready | . Trying again | - Not checked | Cancel
-first-lost-long | . Trying again… | - Ready | . Trying again | - Not checked | Retry now, Cancel
-adapter | x Network adapter did not start | x No adapter | - Not connected | - Not checked | Retry now, Cancel
-cannot-approve | x Phone cannot allow laptops now | - Ready | x No approval | - Not checked | Cancel
-cleanup | x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Retry, Cancel
-data-limit | x Phone data limit reached | - Ready | x Limit reached | - Not checked | Cancel
-denied | x Blocked on the phone | - Ready | x Blocked | - Not checked | Retry, Cancel
-dns | x DNS not set | x No DNS | - Not connected | - Not checked | Retry now, Cancel
-helper-stopped | x Connection stopped on this laptop | x Stopped | - Not connected | - Not checked | Retry, Cancel
-lost-contact | x Phone connection lost | - Ready | x No reply | - Not checked | Retry, Cancel
-no-browser | x No browser found | x No Chrome or Edge | - Not connected | - Not checked | Retry, Cancel
-no-permission | x Windows permission needed | x No permission | - Not connected | - Not checked | Retry, Cancel
-not-verified | x Approval not confirmed | - Ready | x Not confirmed | - Not checked | Cancel
-phone-update | x Phone app needs an update | - Ready | x Update needed | - Not checked | Cancel
-routes | x Network routes not set | x Not set up | - Not connected | - Not checked | Retry now, Cancel
-setup-failed | x Laptop setup did not finish | x Not set up | - Not connected | - Not checked | Retry, Cancel
-routes-retry | . Connecting… | . Setting up | + Found | - Not checked | Cancel
-data-limit-long | x Phone data limit reached | - Ready | x Limit reached | - Not checked | Retry now, Cancel
-error | x Connection issue | x Not connected | - Not connected | - Not checked | Retry, Cancel
-error-long | x Connection issue | x Not connected | - Not connected | - Not checked | Retry, Cancel
-already-running | x Connect is already running | x In use elsewhere | - Not connected | - Not checked | Retry
-cleanup-at-end | x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Retry
-record-damaged | x Saved phone is unreadable | x Pairing needed | - Not connected | - Not checked | Pair again
-browser | + Connected · Browser only | + Separate browser window | + Browser only | - Not checked | Disconnect
-browser-lost | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
-disconnecting | . Disconnecting… | . Restoring settings | - Not connected | - Not checked |
-quitting | . Quitting… | . Restoring settings | - Not connected | - Not checked |
-disconnecting-long | x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Quit zRelay
-missing | x zRelay-Connect did not start | x Not started | - Not connected | - Not checked | Retry
-failed | x Connect stopped unexpectedly | x Stopped | - Not connected | - Not checked | Retry
+idle | - Not connected |  | Connect
+searching | . Looking for your phone |  | Cancel
+not-found | ! Phone not found |  | Retry now, Cancel, Pair another phone
+pairing | . Pair your phone |  | Pair, Cancel
+code-malformed | ! Check the code |  | Pair, Cancel
+code-other-phone | ! Check the code |  | Pair, Cancel
+code-not-found | ! Phone not found |  | Enter the code again, Cancel
+approval | . Allow on your phone |  | Cancel
+approval-again | . Allow on your phone |  | Cancel
+approval-unreadable | ! Device code not available |  | Retry, Cancel
+permission | . Allow zRelay-Connect |  | Cancel
+permission-waiting | . Allow zRelay-Connect |  | Cancel
+connecting | . Connecting |  | Cancel
+connected-first | + Connected | + + - | Disconnect
+connected | + Connected | + + + | Disconnect
+connected-long | + Connected | + + + | Disconnect
+connected-quiet | + Connected | + + - | Disconnect
+slow | ! Slow | + + + | Disconnect
+crowded | ! Too many connections | + + + | Disconnect
+one-miss | + Connected | + + + | Disconnect
+silent | x Phone is not replying | + xNo reply - | Disconnect
+no-status | . Checking the connection | + . - | Disconnect
+lost-approval | . Reconnecting | - !Not allowed - | Cancel
+lost-cleanup | . Reconnecting | !Checking - - | Cancel
+lost-helper | . Reconnecting | !Stopped - - | Cancel
+lost-phone | . Reconnecting | - !No reply - | Cancel
+lost-session | . Reconnecting | - !Restarted - | Cancel
+lost-setup | . Reconnecting | !Not set up - - | Cancel
+lost-silent | . Reconnecting | !No reply - - | Cancel
+lost-unconfirmed | . Reconnecting | - !Not confirmed - | Cancel
+lost-approval-long | . Reconnecting | - !Not allowed - | Retry now, Cancel
+lost-cleanup-long | . Reconnecting | !Checking - - | Retry now, Cancel
+lost-helper-long | . Reconnecting | !Stopped - - | Retry now, Cancel
+lost-phone-long | . Reconnecting | - !No reply - | Retry now, Cancel
+lost-session-long | . Reconnecting | - !Restarted - | Retry now, Cancel
+lost-setup-long | . Reconnecting | !Not set up - - | Retry now, Cancel
+lost-silent-long | . Reconnecting | !No reply - - | Retry now, Cancel
+lost-unconfirmed-long | . Reconnecting | - !Not confirmed - | Retry now, Cancel
+lost-other | . Reconnecting |  | Cancel
+lost-other-long | . Reconnecting |  | Retry now, Cancel
+lost-retry | . Reconnecting |  | Cancel
+lost-retry-long | . Reconnecting |  | Retry now, Cancel
+lost-retry-answered | . Reconnecting |  | Cancel
+lost-permission | . Reconnecting |  | Cancel
+first-lost | . Connecting | - !No reply - | Cancel
+first-lost-long | . Connecting | - !No reply - | Retry now, Cancel
+adapter | x Network adapter did not start |  | Retry now, Cancel
+cannot-approve | x Phone cannot allow laptops now |  | Cancel
+cleanup | x Network settings not confirmed |  | Retry, Cancel
+data-limit | x Phone data limit reached |  | Cancel
+denied | x Blocked on the phone |  | Retry, Cancel
+dns | x DNS not set |  | Retry now, Cancel
+helper-stopped | x Connection stopped on this laptop |  | Retry, Cancel
+lost-contact | x Phone connection lost |  | Retry, Cancel
+no-browser | x No browser found |  | Retry, Cancel
+no-permission | x Windows permission needed |  | Retry, Cancel
+not-verified | x Approval not confirmed |  | Cancel
+phone-update | x Phone app needs an update |  | Cancel
+routes | x Network routes not set |  | Retry now, Cancel
+setup-failed | x Laptop setup did not finish |  | Retry, Cancel
+routes-retry | . Connecting |  | Cancel
+data-limit-long | x Phone data limit reached |  | Retry now, Cancel
+error | x Connection issue |  | Retry, Cancel
+error-long | x Connection issue |  | Retry, Cancel
+already-running | x Connect is already running |  | Retry
+cleanup-at-end | x Network settings not confirmed |  | Retry
+record-damaged | x Saved phone is unreadable |  | Pair again
+browser | + Only the browser is connected | + + - | Disconnect
+browser-lost | . Reconnecting |  | Cancel
+disconnecting | . Disconnecting |  |
+quitting | . Quitting |  |
+disconnecting-long | x Network settings not confirmed |  | Quit zRelay
+missing | x zRelay-Connect did not start |  | Retry
+failed | x Connect stopped unexpectedly |  | Retry
 `
+
+// visible is every text that a person sees in the window, the tray and a
+// notification.
+func (s scene) visible(v view) []string {
+	title, text := v.notice()
+	all := []string{title, text, v.tip}
+	for _, l := range s.labels {
+		all = append(all, shown(strings.ReplaceAll(l.seen, newline, " ")))
+	}
+	for _, b := range v.buttons {
+		all = append(all, shown(b.label))
+	}
+	return all
+}
+
+// These states are fine or change by themselves. The title says it all.
+var withoutSentence = map[string]bool{"searching": true, "pairing": true, "connected-first": true, "connected": true, "connected-long": true,
+	"connected-quiet": true, "one-miss": true, "silent": true, "no-status": true, "lost-approval": true, "lost-cleanup": true,
+	"lost-helper": true, "lost-phone": true, "lost-session": true, "lost-setup": true, "lost-silent": true, "lost-unconfirmed": true,
+	"lost-cleanup-long": true, "lost-helper-long": true, "lost-setup-long": true, "lost-silent-long": true, "lost-retry": true,
+	"lost-retry-answered": true, "lost-permission": true, "first-lost": true, "routes-retry": true, "record-damaged": true, "browser-lost": true,
+	"disconnecting": true, "quitting": true}
+
+// A person reads what to do, once, and nothing else.
+func TestNothingToSpare(t *testing.T) {
+	for _, l := range []locale{"en", "ko"} {
+		size := map[[2]int]string{}
+		for _, e := range examples(l) {
+			v := e.session.view(l, e.now)
+			s := arrange(l, v, wideText(1), 1)
+			name := e.name + " " + string(l)
+			if withoutSentence[e.name] != (v.note == "") {
+				t.Errorf("%s: the sentence is %q", name, v.note)
+			}
+			ours := v.note != e.session.detail // The engine has its own way to write.
+			for _, text := range s.visible(v) {
+				if ours && strings.ContainsAny(text, "·|…") || strings.Contains(text, " / ") || strings.Contains(text, " – ") {
+					t.Errorf("%s: %q joins two facts", name, text)
+				}
+			}
+			if ours && len(strings.FieldsFunc(v.note, func(r rune) bool { return r == '.' })) > 1 {
+				t.Errorf("%s: more than one sentence: %q", name, v.note)
+			}
+			if strings.HasSuffix(v.title, ".") || strings.Contains(v.note, v.title) {
+				t.Errorf("%s: %q says %q again", name, v.note, v.title)
+			}
+			if title, text := v.notice(); v.call != "" && text == "" || title == text {
+				t.Errorf("%s: a notification says %q and %q", name, title, text)
+			}
+			for _, b := range v.buttons {
+				if b.primary && (b.action == actStop || b.action == actOther) {
+					t.Errorf("%s: %q is not the main action", name, b.label)
+				}
+			}
+			// The path says something, or it is not there. A place has its word
+			// on screen only if something is wrong, and always for a screen
+			// reader.
+			marked := 0
+			for i, h := range v.path {
+				hop := s.labels[labelHops+i]
+				if (hop.text != "") != v.routed {
+					t.Errorf("%s: place %d says %q", name, i, hop.text)
+				}
+				wrong := h.tone == attention || h.tone == broken
+				if (hop.seen != "") != wrong || !strings.HasSuffix(hop.text, hop.seen) || v.routed && (h.word == "" || hop.text == h.word) {
+					t.Errorf("%s: place %d shows %q and says %q", name, i, hop.seen, hop.text)
+				}
+				if wrong {
+					marked++
+				}
+			}
+			if up := e.session.phase == phaseTunnel || e.session.phase == phaseBrowser; marked > 1 || v.routed != (up || marked == 1) {
+				t.Errorf("%s: a path with %d marks", name, marked)
+			}
+			if reply := s.labels[labelReply]; reply.seen != v.reply || v.reply != "" && (!v.routed || !strings.HasSuffix(reply.text, " "+v.reply)) {
+				t.Errorf("%s: the response time is %q and says %q", name, reply.seen, reply.text)
+			}
+			size[[2]int{s.w, s.h}] = name
+		}
+		if len(size) != 1 {
+			t.Errorf("the window has %d sizes: %v", len(size), size)
+		}
+	}
+}
+
+// What stays on screen stays in its place while values and states change.
+func TestNothingJumps(t *testing.T) {
+	places := map[int]rect{}
+	for _, e := range examples("en") {
+		v := e.session.view("en", e.now)
+		for i, l := range arrange("en", v, wideText(1), 1).labels {
+			if i == labelTitle || i == labelNote {
+				l.x, l.w, l.h = 0, 0, 0 // They grow to the right and down, and a symbol can come first.
+			}
+			if l.text == "" {
+				continue
+			}
+			if before, ok := places[i]; ok && before != l.rect {
+				t.Errorf("%s: label %d moves from %v to %v", e.name, i, before, l.rect)
+			}
+			places[i] = l.rect
+		}
+	}
+}

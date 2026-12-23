@@ -234,11 +234,11 @@ func TestEndOfSession(t *testing.T) {
 		if send(query, 0, 0) != 1 || time.Since(start) < endPatience || time.Since(start) > 10*time.Second {
 			t.Fatalf("Windows waited %v", time.Since(start))
 		}
-		if !running() || !visible(ui.hwnd) || title() != "Disconnecting…" {
+		if !running() || !visible(ui.hwnd) || title() != "Disconnecting" {
 			t.Fatalf("the engine needs its time, got %q", title())
 		}
 		send(end, 0, 0)
-		if !open() || title() != "Disconnecting…" {
+		if !open() || title() != "Disconnecting" {
 			t.Fatalf("got %q", title())
 		}
 		// The next one gets its time too, and X does not hide what is ending.
@@ -263,7 +263,7 @@ func TestEndOfSession(t *testing.T) {
 			t.Fatal("the engine still has to be at work")
 		}
 		send(end, 0, 0)
-		if title() != "Disconnecting…" || visible(ui.buttons[0]) {
+		if title() != "Disconnecting" || visible(ui.buttons[0]) {
 			t.Fatalf("a second engine must not start beside this one, got %q", title())
 		}
 		until(t, func() bool { return ui.stdin == nil })
@@ -326,14 +326,14 @@ func TestDraggedDown(t *testing.T) {
 	ui.now = func() time.Time { return noon }
 	ui.refresh()
 	want := drag()
-	for i := 1; i <= 3; i++ {
-		ui.now = func() time.Time { return at(float64(i)) }
+	for i, ms := range []int{9, 640, 1200} {
+		ui.s.event(status{"linkstats", exampleStats(1000*ms, 1, 0, 1, 512, 0, 0)}, noon)
 		send(0x113, timerID, 0)
-		if top, _ := place(); top != want || getText(ui.labels[labelClock]) != clock(time.Duration(i)*time.Second) {
-			t.Fatalf("after %d s the window jumps from %d to %d", i, want, top)
+		if top, _ := place(); top != want || getText(ui.labels[labelReply]) != "Response time "+replyTime(time.Duration(ms)*time.Millisecond) {
+			t.Fatalf("%d: with %q the window jumps from %d to %d", i, getText(ui.labels[labelReply]), want, top)
 		}
 	}
-	// Longer text needs a higher window.
+	// Larger text needs a higher window.
 	ui.scene.h += 60
 	ui.resize()
 	if _, bottom := place(); bottom != area.bottom() {
@@ -501,8 +501,9 @@ func TestOneWindow(t *testing.T) {
 	}
 }
 
-// A screen reader gets the name of a control from its text, and the name of
-// the entry from the label before it.
+// A screen reader gets the name of a control from its text, also where a
+// person sees only a symbol, and the name of the entry from the label before
+// it.
 func TestNames(t *testing.T) {
 	for _, l := range []locale{"en", "ko"} {
 		openWindow(t, l)
@@ -518,7 +519,10 @@ func TestNames(t *testing.T) {
 					t.Errorf("%s %s: a button is called %q, not %q", e.name, l, got, b.label)
 				}
 			}
-			if ui.view.entry && (user("GetWindow", ui.entry, 3) != ui.labels[labelEntry] || getText(ui.labels[labelEntry]) != ui.view.entryLabel) {
+			if ui.view.routed && getText(ui.labels[labelHops+hopPhone]) != l.text("Phone, ", "휴대폰, ")+ui.view.path[hopPhone].word {
+				t.Errorf("%s %s: the phone says %q", e.name, l, getText(ui.labels[labelHops+hopPhone]))
+			}
+			if ui.view.entry != "" && (user("GetWindow", ui.entry, 3) != ui.labels[labelEntry] || getText(ui.labels[labelEntry]) != ui.view.entry) {
 				t.Errorf("%s %s: the entry has no name", e.name, l)
 			}
 		}
