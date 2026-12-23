@@ -458,7 +458,7 @@ struct StatusReadout {
         case .deviceSlow:
             if peer.relay != nil {
                 return text("Tailscale uses a relay server, which adds delay. You can retry.",
-                            "Tailscale이 중계 서버를 거쳐 느립니다. 다시 시도해도 됩니다.") + free
+                            "Tailscale이 중간 서버를 거쳐 느립니다. 다시 시도해도 됩니다.") + free
             }
             return text("The other device or its network is slow. You can retry.",
                         "상대 기기나 그쪽 네트워크가 느립니다. 다시 시도해도 됩니다.") + free

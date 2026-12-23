@@ -113,7 +113,7 @@ func (o relayOptions) run(ctx context.Context) error {
 		return err
 	}
 	ip := net.IPv4(127, 0, 0, 1)
-	notice := msg("Manual relay · no pairing · Ctrl+C to stop", "수동 중계 · 페어링 없음 · Ctrl+C로 종료")
+	notice := msg("Forwarding this port · no pairing · Ctrl+C to stop", "이 포트를 전달 중 · 휴대폰 등록 없음 · Ctrl+C로 종료")
 	if o.tcp != "" {
 		l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: ip, Port: port})
 		if err != nil {
@@ -160,14 +160,14 @@ func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TC
 	in := bufio.NewReader(bounded)
 	resp, err := http.ReadResponse(in, nil)
 	if err != nil || resp.Proto != "HTTP/1.1" {
-		return errors.New(msg("Invalid relay response.", "잘못된 중계 응답입니다."))
+		return errors.New(msg("The phone sent an invalid reply.", "휴대폰의 응답이 올바르지 않습니다."))
 	}
 	switch resp.StatusCode {
 	case 200:
 	case 403:
-		return errors.New(msg("HTTP 403: check device approval, relay settings and data limit.", "HTTP 403: 기기 승인, 중계 설정과 데이터 한도를 확인하세요."))
+		return errors.New(msg("HTTP 403: check the approval, the settings and the data limit on the phone.", "HTTP 403: 휴대폰에서 승인, 설정, 데이터 한도를 확인하세요."))
 	case 502:
-		return errors.New(msg("HTTP 502: destination or relay unavailable.", "HTTP 502: 목적지 또는 중계를 사용할 수 없습니다."))
+		return errors.New(msg("HTTP 502: the phone could not reach the destination.", "HTTP 502: 휴대폰이 목적지에 연결하지 못했습니다."))
 	case 503:
 		return errRelayBusy
 	case 504:
@@ -176,7 +176,7 @@ func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TC
 		return fmt.Errorf("zRelay HTTP %d", resp.StatusCode)
 	}
 	if resp.ContentLength > 0 || len(resp.TransferEncoding) != 0 {
-		return errors.New(msg("Unexpected relay body.", "예상하지 못한 중계 응답 본문입니다."))
+		return errors.New(msg("The phone’s reply has unexpected content.", "휴대폰 응답에 예상하지 못한 내용이 있습니다."))
 	}
 	bounded.N = math.MaxInt64
 	if err = c.SetDeadline(time.Time{}); err != nil {

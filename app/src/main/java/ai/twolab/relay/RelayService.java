@@ -683,12 +683,12 @@ public final class RelayService extends Service {
     }
     String kernelSummary(){
         LocalProxy current=proxy;
-        if(current==null||!options.splice)return tr("Standard relay","일반 중계");
-        if(options.budgetMB>0)return tr("Standard relay · data limit enabled","일반 중계 · 데이터 한도 적용 중");
-        if(!current.kernelEnabled())return tr("Standard relay · splice unavailable","일반 중계 · splice 미지원");
+        if(current==null||!options.splice)return tr("Standard transfer","일반 전송");
+        if(options.budgetMB>0)return tr("Standard transfer · data limit enabled","일반 전송 · 데이터 한도 적용 중");
+        if(!current.kernelEnabled())return tr("Standard transfer · splice unavailable","일반 전송 · splice 미지원");
         long n=carriedKernel+current.kernelBytes(),retries=carriedFallback+current.fallbacks();
-        String label=tr("Kernel relay","커널 중계")+"  ·  "+RelayScreen.size(n);
-        return retries==0?label:label+tr("  ·  Fallbacks ","  ·  일반 중계 전환 ")+retries;
+        String label=tr("Kernel transfer","커널 전송")+"  ·  "+RelayScreen.size(n);
+        return retries==0?label:label+tr("  ·  Fallbacks ","  ·  일반 전송 전환 ")+retries;
     }
     String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
     // A binary OPEN contains one numeric address. Validate it against the

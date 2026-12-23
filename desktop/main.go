@@ -232,7 +232,7 @@ func run() error {
 	target := flag.String("check-url", "", msg("With -check, download once via the proxy (public HTTPS only, up to 8 MiB body, data charges may apply)", "-check와 함께 프록시로 한 번 다운로드합니다. 공개 HTTPS만 지원, 본문 최대 8 MiB, 데이터 요금 발생 가능"))
 	web := flag.String("check-web", "", msg("With -check, send HTTPS HEAD via the proxy at start, 2m if applicable and end (data charges may apply)", "-check와 함께 시작, 2분(해당 시), 종료 시 프록시를 통해 HTTPS HEAD 전송. 데이터 요금 발생 가능"))
 	var forward relayOptions
-	flag.StringVar(&forward.addr, "relay", "", msg("Manual forwarding via the phone's private IPv4:port (no pairing)", "휴대폰의 사설 IPv4:포트로 직접 전달 (페어링 없음)"))
+	flag.StringVar(&forward.addr, "relay", "", msg("Manual forwarding via the phone's private IPv4:port (no pairing)", "휴대폰의 사설 IPv4:포트로 직접 전달 (휴대폰 등록 없음)"))
 	flag.StringVar(&forward.tcp, "tcp", "", msg("With -relay, forward local TCP, e.g. 2222=example.org:22", "-relay와 함께 로컬 TCP 포트 전달, 예: 2222=example.org:22"))
 	flag.StringVar(&forward.udp, "udp", "", msg("With -relay, forward local UDP, e.g. 1053=1.1.1.1:53", "-relay와 함께 로컬 UDP 포트 전달, 예: 1053=1.1.1.1:53"))
 	flag.StringVar(&forward.ping, "ping", "", msg("With -relay, ask the phone for one ICMP Echo, e.g. -ping example.org", "-relay와 함께 휴대폰에서 ICMP Echo 한 번 전송, 예: -ping example.org"))
@@ -361,9 +361,9 @@ func run() error {
 	} else {
 		fmt.Println(msg("Use All apps on your phone to connect the laptop, or leave it off for a separate browser.", "휴대폰에서 모든 앱을 켜면 노트북 전체에, 끄면 전용 브라우저에 적용됩니다."))
 	}
-	fmt.Println(msg("Start Wi-Fi on the phone and connect this laptop. Stay connected even if it says “No internet”.", "휴대폰에서 Wi-Fi를 열고 노트북을 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요."))
+	fmt.Println(msg("Start sharing on the phone and join its Wi-Fi on this laptop. Stay connected even if it says “No internet”.", "휴대폰에서 공유를 시작하고 이 노트북을 그 Wi-Fi에 연결하세요. ‘인터넷 없음’이 떠도 연결을 유지하세요."))
 	if pin == "" && !desktopUI {
-		fmt.Println(msg("To pair once, enter the 12-character code shown on the phone and press Enter.", "최초 연결을 위해 휴대폰에 표시된 12자리 연결 코드를 입력한 후 Enter를 누르세요."))
+		fmt.Println(msg("To pair once, enter the 12-character phone code and press Enter. The phone shows it under Wi-Fi password and addresses.", "처음 한 번 휴대폰 코드 12자리를 입력하고 Enter를 누르세요. 코드는 휴대폰의 ‘Wi-Fi 암호와 주소’에 있습니다."))
 	}
 	replies := make(chan observation, 16)
 	m := &monitor{links: networks, wake: make(chan struct{}, 1)}
@@ -561,7 +561,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 				input = nil
 				if pin == "" && entered == "" {
-					return errors.New(msg("Run in a terminal to enter the pairing code.", "터미널에서 실행하여 연결 코드를 입력하세요."))
+					return errors.New(msg("Run in a terminal to enter the phone code.", "터미널에서 실행하여 휴대폰 코드를 입력하세요."))
 				}
 				continue
 			}
@@ -602,7 +602,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				lastTry = time.Time{}
 				m.rediscover()
 				say("pairing", "")
-				fmt.Println(msg("Previous phone registration cleared. Enter the new phone's pairing code.", "이전 휴대폰 등록을 해제했습니다. 새 휴대폰의 연결 코드를 입력하세요."))
+				fmt.Println(msg("Previous phone registration cleared. Enter the new phone's 12-character code.", "이전 휴대폰 등록을 해제했습니다. 새 휴대폰의 코드 12자리를 입력하세요."))
 			case "q":
 				return nil
 			case "r":
@@ -655,7 +655,7 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 				}
 			}
 			if !hint && now.Sub(started) >= 15*time.Second && active.close == nil {
-				fmt.Println(msg("Check Wi-Fi and automatic connection on the phone. You can also restart with -host and the phone's IP.", "연결이 안 되면 휴대폰의 자동 연결 설정과 노트북 Wi-Fi를 확인하세요. -host 옵션에 휴대폰 IP를 지정해 다시 실행할 수도 있습니다."))
+				fmt.Println(msg("Check this laptop's Wi-Fi and Auto proxy discovery in the phone's settings. You can also restart with -host and the phone's IP.", "연결이 안 되면 노트북 Wi-Fi와 휴대폰 설정의 ‘프록시 자동 검색’을 확인하세요. -host 옵션에 휴대폰 IP를 지정해 다시 실행할 수도 있습니다."))
 				hint = true
 			}
 			if fault != (phone{}) && !m.tunnels.opening() && !linked(fault) {

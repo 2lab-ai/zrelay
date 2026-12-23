@@ -132,13 +132,13 @@ func (cfg loginConfig) pairWifi(ctx context.Context) error {
 	if pin, err := readPin(path); err != nil || pin != "" {
 		return err
 	}
-	value, err := macDialog(ctx, codeScript, msg("Turn on All apps and automatic discovery on your phone, and join its Wi-Fi. Enter the phone’s 12-character pairing code. Do not enter a password.", "휴대폰에서 모든 앱과 자동 연결을 켜고 해당 Wi-Fi에 연결하세요. 휴대폰의 12자리 연결 코드를 입력하세요. 암호는 입력하지 마세요."))
+	value, err := macDialog(ctx, codeScript, msg("Turn on All apps on your phone and join its Wi-Fi. Enter the 12-character phone code. The phone shows it under Wi-Fi password and addresses. Do not enter a password.", "휴대폰에서 모든 앱을 켜고 그 Wi-Fi에 연결하세요. 휴대폰의 ‘Wi-Fi 암호와 주소’에 있는 휴대폰 코드 12자리를 입력하세요. 암호는 입력하지 마세요."))
 	if err != nil {
 		return err
 	}
 	code := parseCode(value)
 	if code == "" {
-		return errors.New(msg("Check the phone code (12 characters, 0–9 and A–F).", "휴대폰의 연결 코드 12자리(숫자와 A~F)를 확인하세요."))
+		return errors.New(msg("Check the phone code (12 characters, 0–9 and A–F).", "휴대폰 코드 12자리(숫자와 A~F)를 확인하세요."))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -148,7 +148,7 @@ func (cfg loginConfig) pairWifi(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return errors.New(msg("Check the phone code, All apps, automatic discovery and Local Network permission, then try again.", "연결 코드, 모든 앱, 자동 연결, Mac의 로컬 네트워크 권한을 확인하고 다시 시도하세요."))
+			return errors.New(msg("Check the phone code, All apps on the phone and Local Network permission on the Mac, then try again.", "휴대폰 코드와 휴대폰의 모든 앱 설정, Mac의 로컬 네트워크 권한을 확인하고 다시 시도하세요."))
 		case q := <-replies:
 			links := m.links()
 			if !q.liveness && q.full && !elapsed(time.Now(), q.at, 3*time.Second) && len(q.pin) == 64 && strings.HasPrefix(q.pin, code) && links.contains(q.phone) && httpProof(ctx, q.phone, links[q.link]) && m.links().contains(q.phone) {

@@ -594,7 +594,7 @@ public final class LocalProxy implements Closeable {
                 // TCP must not override a guest's disabled HTTPS setting.
                 boolean requireFull = req.tunnel && (req.udp || req.ping || req.port != 443 || !https);
                 if (!enabled) {
-                    if (req.udp || req.ping) reply("403 Forbidden", korean ? "휴대전화에서 이 연결 방식을 꺼 두었습니다."
+                    if (req.udp || req.ping) reply("403 Forbidden", korean ? "휴대폰에서 이 연결 방식을 꺼 두었습니다."
                             : "This protocol is disabled on the phone.");
                     else switchedOff(req.tunnel ? "HTTPS" : "HTTP");
                     return;
@@ -731,7 +731,7 @@ public final class LocalProxy implements Closeable {
                 Echo target = echo.resolve(host);
                 if (stopping || !fullApproval()) return;
                 if (!gate.reservePacket(2 * size)) {
-                    reply("403 Forbidden", korean ? "중계 한도가 부족합니다." : "Insufficient data.");
+                    reply("403 Forbidden", korean ? "데이터 한도를 모두 썼습니다." : "The data limit is used up.");
                     return;
                 }
                 if (stopping || !gate.full(ip)) {

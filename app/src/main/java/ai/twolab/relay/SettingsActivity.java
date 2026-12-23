@@ -119,7 +119,7 @@ public final class SettingsActivity extends RelayScreen {
         }
 
         LinearLayout expert = card(tr("Advanced", "고급"), 14);
-        text(expert, tr("Protocols, ports and relay method. Most people never need these.", "프로토콜, 포트, 중계 방식이에요. 대부분은 바꿀 필요가 없어요."), 14, muted, false, 8);
+        text(expert, tr("Protocols, ports and transfers. Most people never need these.", "프로토콜, 포트, 전송 방식이에요. 대부분은 바꿀 필요가 없어요."), 14, muted, false, 8);
         advancedToggle = button(expert, "", soft, ink, v -> showAdvanced(!open));
         ((LinearLayout.LayoutParams) advancedToggle.getLayoutParams()).topMargin = dp(14);
         advanced = row(expert, true, 0);
@@ -229,13 +229,13 @@ public final class SettingsActivity extends RelayScreen {
                         "승인한 노트북이 공인 주소의 1~65535번 포트와 ping(ICMP Echo)을 써요. 웹 설정과 관계없이 80번과 443번도 포함돼요. 자동 검색이 꺼져 있으면 노트북을 따로 승인해요. 암호화된 연결을 쓰세요."), 0);
         extended.setId(18);
 
-        section(tr("Relay", "중계"));
+        section(tr("Connections and transfers", "연결과 전송"));
         maxSessions = number(advanced, tr("Connections at once", "동시 연결 수"),
                 tr(LocalProxy.MIN_SESSIONS + "–" + LocalProxy.MAX_SESSIONS + " for all devices. Direct connections stop at 192. Your phone may support fewer.",
                         LocalProxy.MIN_SESSIONS + "~" + LocalProxy.MAX_SESSIONS + ", 모든 기기 합계. 직접 연결은 192개까지예요. 휴대폰에 따라 더 적을 수 있어요."), 16);
-        splice = toggle(advanced, tr("Kernel relay (splice)", "커널 중계(splice)"),
-                tr("Copies less data in large transfers. A data limit or an unsupported phone uses the standard relay.",
-                        "큰 파일을 보낼 때 복사를 줄여요. 데이터 한도를 쓰거나 지원하지 않는 휴대폰에서는 일반 방식으로 중계해요."), 8);
+        splice = toggle(advanced, tr("Kernel transfer (splice)", "커널 전송(splice)"),
+                tr("Copies less data in large transfers. A data limit or an unsupported phone uses the standard transfer.",
+                        "큰 파일을 보낼 때 복사를 줄여요. 데이터 한도를 쓰거나 지원하지 않는 휴대폰에서는 일반 전송을 써요."), 8);
         splice.setId(17);
         Button compare = button(advanced, tr("Compare on this phone", "이 휴대폰에서 속도 비교"), soft, ink, v -> {});
         TextView result = text(advanced, tr("Local test only. No mobile data used.", "휴대폰 안에서만 재요. 모바일 데이터는 쓰지 않아요."), 14, muted, false, 8);
@@ -571,7 +571,7 @@ public final class SettingsActivity extends RelayScreen {
                         "Inside this phone, MiB/s\nStandard %.1f   Kernel %.1f\nInternet speed can differ.",
                         "휴대폰 안에서 잰 값, MiB/s\n일반 %.1f   커널 %.1f\n인터넷 속도는 다를 수 있어요."), rates.standard, rates.splice);
             } catch (Exception | LinkageError failed) {
-                summary = tr("Could not compare. The standard relay still works.", "비교하지 못했어요. 일반 중계는 쓸 수 있어요.");
+                summary = tr("Could not compare. The standard transfer still works.", "비교하지 못했어요. 일반 전송은 쓸 수 있어요.");
             }
             String message = summary;
             runOnUiThread(() -> {
