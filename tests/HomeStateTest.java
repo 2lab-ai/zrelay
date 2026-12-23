@@ -177,6 +177,9 @@ public final class HomeStateTest {
         guard.show(blockOnly,30_000);
         assert !guard.ready(blockOnly,30_100)&&!guard.ready(full,30_100+settle) : "Allow is gone";
         assert guard.ready(blockOnly,30_000+settle);
+        // The card was drawn while the window was still covered.
+        guard.restart(40_000);
+        assert !guard.ready(blockOnly,40_000+settle-1)&&guard.ready(blockOnly,40_000+settle) : "the wait runs from the first moment a person sees it";
         // The same address asks in another session.
         assert !HomeState.buttons(2,one,true).equals(full);
     }
@@ -225,7 +228,7 @@ public final class HomeStateTest {
         assert !d.settling(0) : "nothing was dark";
         assert !d.news(1,p.snapshot(),none,60_000)&&!d.due(60_000)&&d.due(60_000+after) : "sharing that opens slowly is not dark at once";
         d.darken();
-        assert d.settling(89_990) : "Android can deliver a touch before the home screen knows that it is back";
+        assert d.settling(89_990) : "until the home screen has the focus, however long that takes";
         d.back(90_000);
         assert d.settling(90_000)&&d.settling(90_000+settle-1)&&!d.settling(90_000+settle);
         assert !d.due(90_000+after-1)&&d.due(90_000+after) : "then the usual time runs again";

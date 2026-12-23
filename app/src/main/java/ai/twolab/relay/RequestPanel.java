@@ -40,6 +40,9 @@ final class RequestPanel {
         actions.setVisibility(View.GONE);
     }
 
+    /** The buttons can be drawn long before a person sees them. */
+    void appeared() { guard.restart(SystemClock.elapsedRealtime()); }
+
     /** The request on the card and the choice to remember it survive a rotation. */
     void save(Bundle state) { state.putLongArray("request", new long[]{session, chosen, remembering}); }
 

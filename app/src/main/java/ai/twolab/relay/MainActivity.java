@@ -318,7 +318,9 @@ public final class MainActivity extends RelayScreen {
             return;
         }
         resumed = true;
-        dimmer.back(SystemClock.elapsedRealtime());
+        dimmer.touch(SystemClock.elapsedRealtime());
+        // Without a change of focus no event follows.
+        if (hasWindowFocus()) dimmer.back(SystemClock.elapsedRealtime());
         RelayService.decide(true);
         Trouble left = RelayService.trouble;
         // Coming back with the cause removed clears its message. Starting stays a person's choice.
@@ -347,6 +349,13 @@ public final class MainActivity extends RelayScreen {
         super.onNewIntent(intent);
         closeSheet();
         scroll.scrollTo(0, 0);
+    }
+
+    @Override public void onWindowFocusChanged(boolean on) {
+        super.onWindowFocusChanged(on);
+        if (!on) return;
+        dimmer.back(SystemClock.elapsedRealtime());
+        requests.appeared();
     }
 
     @Override public void onUserInteraction() { dimmer.touch(SystemClock.elapsedRealtime()); }

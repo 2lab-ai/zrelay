@@ -135,6 +135,9 @@ final class HomeState {
             since = now;
         }
 
+        /** The window comes to the front with the same buttons. */
+        void restart(long now) { since = now; }
+
         boolean ready(String layout, long now) { return layout.equals(shown) && now - since >= SETTLE; }
     }
 
@@ -150,7 +153,7 @@ final class HomeState {
 
         void darken() { dark = true; }
 
-        /** The home screen is in front again. */
+        /** The home screen has the focus again. That can take seconds after it resumes. */
         void back(long now) {
             if (dark) woke = now;
             dark = false;

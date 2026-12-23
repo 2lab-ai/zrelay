@@ -115,6 +115,11 @@ public final class AddDeviceActivity extends RelayScreen {
         refresh.run();
     }
 
+    @Override public void onWindowFocusChanged(boolean on) {
+        super.onWindowFocusChanged(on);
+        if (on && requests != null) requests.appeared();
+    }
+
     @Override protected void onPause() {
         resumed = false;
         RelayService.decide(false);
