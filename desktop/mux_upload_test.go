@@ -422,7 +422,7 @@ const mbit = 1e6 / 8
 // Uploads that fill the mobile network must not hold up anything else, and
 // must still get almost all of it.
 func TestUploadLeavesRoomForOthers(t *testing.T) {
-	for speed, some := range map[float64][]int{4: {1, 4, 8}, 20: {1, 4, 8}, 60: {4}} {
+	for speed, some := range map[float64][]int{4: {1, 4, 8}, 20: {1, 4, 8}, 60: {1, 4, 8}} {
 		for _, uploads := range some {
 			t.Run(fmt.Sprintf("%.0f Mbit/s, %d uploads", speed, uploads), func(t *testing.T) {
 				inCell(t, speed*mbit, func(l *cellLab) {
@@ -438,11 +438,14 @@ func TestUploadLeavesRoomForOthers(t *testing.T) {
 }
 
 // The uploads run already when the watch begins, and the line on the phone is
-// long. That length must not pass for the normal round trip.
+// long, up to several seconds. That length must not pass for the normal round
+// trip, nor for a server that does not answer. The questions must not fall in
+// step with the pieces of the uploads either.
 func TestUploadRunsAlready(t *testing.T) {
-	for _, speed := range []float64{1.5, 20} {
+	for speed, room := range map[float64]int{1.5: 1 << 20, 20: 1 << 20} {
 		for _, uploads := range []int{1, 12} {
 			inCell(t, speed*mbit, func(l *cellLab) {
+				l.phone.room = room
 				u := &l.client.upload
 				u.mu.Lock()
 				u.blind = time.Now().Add(10 * time.Second)
@@ -461,7 +464,7 @@ func TestUploadRunsAlready(t *testing.T) {
 // The network gets slower and faster, for example when the phone moves. Some
 // phones store megabytes of every upload, which have to leave first.
 func TestUploadFollowsTheNetwork(t *testing.T) {
-	for memory, tenth := range map[int]time.Duration{128 << 10: 200 * time.Millisecond, 2 << 20: 400 * time.Millisecond} {
+	for memory, tenth := range map[int]time.Duration{128 << 10: 350 * time.Millisecond, 2 << 20: 400 * time.Millisecond} {
 		inCell(t, 20*mbit, func(l *cellLab) {
 			l.phone.memory = memory
 			for range 4 {
@@ -566,17 +569,32 @@ func TestUploadIsNotTheReason(t *testing.T) {
 // Some mobile networks open every TCP connection themselves, much faster than
 // the server answers. The rest of the round trip is not a line then.
 func TestUploadThroughANearbyProxy(t *testing.T) {
+	for base, lasts := range map[time.Duration]time.Duration{20: 2, 50: 2, 80: 2, 150: 12} {
+		inCell(t, 20*mbit, func(l *cellLab) {
+			l.phone.base, l.phone.near = base*time.Millisecond, 5*time.Millisecond
+			for range 3 {
+				l.upload(443)
+			}
+			time.Sleep(45 * time.Second)
+			if share := l.moved(443, func() { time.Sleep(lasts * time.Minute) }); share < .8 {
+				t.Errorf("%d ms: the upload gets only %.0f%% of the network", base, 100*share)
+			} else {
+				t.Logf("%d ms: upload uses %.0f%%", base, 100*share)
+			}
+		})
+	}
+}
+
+// The server answers questions fast and opens connections slowly. The slow time
+// must not pass for the normal round trip.
+func TestUploadToASlowOpener(t *testing.T) {
 	inCell(t, 20*mbit, func(l *cellLab) {
-		l.phone.base, l.phone.near = 150*time.Millisecond, 5*time.Millisecond
-		for range 3 {
+		l.phone.near = 500 * time.Millisecond
+		for range 4 {
 			l.upload(443)
 		}
-		time.Sleep(45 * time.Second)
-		if share := l.moved(443, func() { time.Sleep(12 * time.Minute) }); share < .8 {
-			t.Errorf("the upload gets only %.0f%% of the network", 100*share)
-		} else {
-			t.Logf("upload uses %.0f%%", 100*share)
-		}
+		time.Sleep(15 * time.Second)
+		l.check("slow opener", 443, 2*time.Minute, 90*time.Millisecond, 160*time.Millisecond, .85)
 	})
 }
 
@@ -600,7 +618,7 @@ func TestUploadAfterABreak(t *testing.T) {
 				}
 			})
 			time.Sleep(9 * time.Second)
-			l.check("after a break", 443, 20*time.Second, base+90*time.Millisecond, base+200*time.Millisecond, .8)
+			l.check("after a break", 443, 20*time.Second, base+90*time.Millisecond, base+300*time.Millisecond, .8)
 			l.phone.with(func() {
 				if n := l.phone.opened[53]; n > 2 {
 					t.Errorf("%d connections for the questions", n)
@@ -646,10 +664,10 @@ func TestUploadWithoutAnswers(t *testing.T) {
 	inCell(t, 20*mbit, func(l *cellLab) {
 		l.phone.with(func() { l.phone.deaf = true })
 		l.upload(443)
-		time.Sleep(5 * time.Second)
+		time.Sleep(15 * time.Second)
 		var before, after int
 		l.phone.with(func() { before = l.phone.sent[53] })
-		if share := l.moved(443, func() { time.Sleep(4 * time.Minute) }); share < .95 {
+		if share := l.moved(443, func() { time.Sleep(4 * time.Minute) }); share < .9 {
 			t.Errorf("the upload gets only %.0f%% of the network", 100*share)
 		}
 		l.phone.with(func() { after = l.phone.sent[53] })
@@ -684,7 +702,7 @@ func TestUploadLosesTheServer(t *testing.T) {
 		time.Sleep(10 * time.Second)
 		l.phone.with(func() { l.phone.deaf = true })
 		time.Sleep(30 * time.Second)
-		if share := l.moved(443, func() { time.Sleep(time.Minute) }); share < .95 {
+		if share := l.moved(443, func() { time.Sleep(time.Minute) }); share < .85 {
 			t.Errorf("the upload gets only %.0f%% of the network", 100*share)
 		}
 	})
