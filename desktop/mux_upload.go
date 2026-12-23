@@ -40,7 +40,8 @@ type uploadPace struct {
 	good   float64   // highest speed that formed no line
 	line   bool      // there is a line on the phone
 	since  time.Time // start or end of the line
-	settle time.Time // the last cut shows its effect after this
+	cut    time.Time // the last time that the speed went down
+	settle time.Time // it shows its effect after this
 	grown  time.Time // the last small step up
 }
 
@@ -56,17 +57,18 @@ const (
 	uploadPeriod = 10 * time.Second
 	uploadBusy   = 64 << 10 // bytes in one second. Less than this forms no line.
 	uploadFirst  = 1 << 20  // bytes per second
-	uploadLeast  = 2 * uploadBusy
+	uploadLeast  = uploadBusy
 	uploadLong   = 60 * time.Millisecond // a line of this length is too long
 	uploadShort  = 30 * time.Millisecond // up to this length there is room for more
 	uploadSlack  = 5 * time.Millisecond  // a timer may be this late
+	uploadDebt   = time.Second           // sent ahead of the line
 	uploadSettle = 1500 * time.Millisecond
 	uploadGiveUp = 30 * time.Second
 	uploadQuiet  = 3 * time.Second  // without a first answer
 	uploadDead   = 10 * time.Second // without another one
 	uploadRest   = 5 * time.Second  // with less than uploadBusy
 	uploadOld    = time.Minute      // what is known about the speed
-	uploadBlind  = 5 * time.Minute
+	uploadBlind  = time.Minute
 	uploadAge    = 60 * time.Millisecond // of a datagram in the line on the laptop
 )
 
@@ -90,6 +92,10 @@ func (u *uploadPace) book(now time.Time, n int) {
 	defer u.mu.Unlock()
 	if u.rate != 0 {
 		u.bookLocked(now, n)
+		// A burst of new flows must not stop the others for long.
+		if most := now.Add(uploadDebt); u.free.After(most) {
+			u.free = most
+		}
 	}
 }
 
@@ -114,7 +120,7 @@ func (u *uploadPace) clear(now time.Time) bool {
 func (u *uploadPace) age() time.Duration {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.rate == 0 {
+	if u.rate == 0 || !u.watching {
 		return muxDatagramAge
 	}
 	return uploadAge
@@ -135,6 +141,8 @@ func (u *uploadPace) left(now time.Time, n int) bool {
 		return false
 	}
 	if u.rate == 0 || now.Sub(u.busy) > uploadOld {
+		// Start slowly. The first answers have to come before a line forms,
+		// or its length would look normal.
 		u.ramp = true
 		u.rate = max(u.rate, uploadFirst)
 		u.good = u.rate
@@ -161,6 +169,14 @@ func (u *uploadPace) ask(now time.Time) {
 	defer u.mu.Unlock()
 	copy(u.asked[:], u.asked[1:])
 	u.asked[len(u.asked)-1] = uploadQuestion{at: now}
+}
+
+// forget drops the questions, so that those without an answer do not look like a
+// line.
+func (u *uploadPace) forget() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.asked = [uploadAsked]uploadQuestion{}
 }
 
 func (u *uploadPace) answer(asked, now time.Time) {
@@ -258,8 +274,8 @@ func (u *uploadPace) steer(now time.Time) bool {
 		case !u.line:
 			u.line, u.ramp, u.since = true, false, now
 			u.good = max(min(u.good, speed), uploadLeast)
-		case now.Before(u.settle):
-			return true
+		case now.Before(u.settle) || u.heard.Before(u.cut):
+			return true // Silence says nothing about the last cut.
 		case now.Sub(u.since) > uploadGiveUp:
 			// It does not get shorter, so it may not be the line of this laptop.
 			// Take the longer round trip as normal. If the phone still gets rid of
@@ -271,7 +287,7 @@ func (u *uploadPace) steer(now time.Time) bool {
 		}
 		// Let the line get empty, for a moment only.
 		u.rate = max(u.good*.5, uploadLeast)
-		u.settle = now.Add(uploadSettle + u.baseLocked())
+		u.cut, u.settle = now, now.Add(uploadSettle+u.baseLocked())
 		return true
 	}
 	wait, ok := u.waitLocked(now, 3)
@@ -302,6 +318,7 @@ const uploadServer = "1.1.1.1:53"
 type uploadWatch struct {
 	m      *muxClient
 	stream *muxStream
+	dialed time.Time
 	mu     sync.Mutex
 	asked  map[uint16]time.Time // without an answer
 }
@@ -328,33 +345,45 @@ func (w *uploadWatch) hangUp() {
 	}
 }
 
+// dial opens the connection for the questions, at most once a second.
+func (w *uploadWatch) dial() bool {
+	if now := w.m.now(); now.Sub(w.dialed) < time.Second {
+		return false
+	} else {
+		w.dialed = now
+	}
+	ctx, cancel := context.WithTimeout(w.m.ctx, time.Second)
+	defer cancel()
+	s, err := w.m.openTCP(ctx, uploadServer)
+	if err != nil {
+		return false
+	}
+	// Its time must show the line on the phone, not the one on the laptop.
+	s.c.mu.Lock()
+	s.ahead = true
+	s.c.mu.Unlock()
+	// Nobody answers what was asked on the last connection.
+	w.mu.Lock()
+	clear(w.asked)
+	w.mu.Unlock()
+	w.m.upload.forget()
+	w.stream = s
+	go w.listen(s)
+	return true
+}
+
 func (w *uploadWatch) ask(id uint16) {
-	if w.stream == nil {
-		ctx, cancel := context.WithTimeout(w.m.ctx, time.Second)
-		s, err := w.m.openTCP(ctx, uploadServer)
-		cancel()
-		if err != nil {
-			return
-		}
-		w.stream = s
-		go w.listen(s)
+	if w.stream == nil && !w.dial() {
+		return
 	}
 	now := w.m.now()
 	w.mu.Lock()
-	late := false
-	for old, at := range w.asked {
-		if now.Sub(at) > uploadQuiet {
-			delete(w.asked, old)
-			late = true
-		}
-	}
 	w.asked[id] = now
 	w.mu.Unlock()
 	w.m.upload.ask(now)
 	// The start of authority of the DNS root is the shortest question there is.
 	q := binary.BigEndian.AppendUint16([]byte{0, 17}, id)
-	_, err := w.stream.Write(append(q, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 1))
-	if err != nil || late {
+	if _, err := w.stream.Write(append(q, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 1)); err != nil {
 		w.hangUp()
 	}
 }

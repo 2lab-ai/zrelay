@@ -75,7 +75,8 @@ final class MuxServer implements Closeable {
     private static final int MAX_PENDING = 4 * 1024 * 1024;
     private static final int MAX_QUEUE = 16384;
     private static final int MAX_CONNECTING = 2048;
-    private static final int MAX_PER_STREAM = 256;
+    private static final int MAX_WAITING_UDP = 256; // datagrams of one stream
+    private static final int MAX_WAITING_TCP = 4096; // pieces of one stream, next to its credit in bytes
     private static final int MAX_DATAGRAMS = 64; // sent in one turn
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
 
@@ -475,11 +476,11 @@ final class MuxServer implements Closeable {
         boolean add(ByteBuffer body) {
             int n = body.remaining();
             if (queue == null) queue = new ArrayDeque<>(2);
-            if (udp && queue.size() >= MAX_PER_STREAM) {
+            if (udp && queue.size() >= MAX_WAITING_UDP) {
                 queued--;
                 pending -= queue.remove().remaining();
             }
-            if (queued >= MAX_QUEUE || pending + n > MAX_PENDING || queue.size() >= MAX_PER_STREAM) return udp;
+            if (queued >= MAX_QUEUE || pending + n > MAX_PENDING || queue.size() >= MAX_WAITING_TCP) return udp;
             ByteBuffer copy = ByteBuffer.allocate(n);
             copy.put(body);
             copy.flip();

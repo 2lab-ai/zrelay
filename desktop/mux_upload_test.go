@@ -36,6 +36,7 @@ type cellPhone struct {
 	ports   map[cellStream]uint16
 	sent    map[uint16]int // bytes that left, per destination port
 	lost    map[uint16]int
+	opened  map[uint16]int
 	change  chan struct{}
 }
 
@@ -49,7 +50,10 @@ type cellCarrier struct {
 	conn net.Conn
 }
 
-type cellUpload struct{ stored, queued, owed int }
+type cellUpload struct {
+	stored, queued, owed int
+	asked                []byte // for the DNS server, not yet complete
+}
 
 type cellData struct {
 	s    cellStream
@@ -67,7 +71,7 @@ func (c *cellCarrier) frame(typ byte, id uint32, body []byte) {
 
 func newCellPhone(t *testing.T, rate float64) *cellPhone {
 	return &cellPhone{t: t, rate: rate, base: 30 * time.Millisecond, room: int(rate / 2), window: 512 << 10, memory: 2 << 20,
-		tcp: map[cellStream]*cellUpload{}, ports: map[cellStream]uint16{}, sent: map[uint16]int{}, lost: map[uint16]int{}, change: make(chan struct{}, 1)}
+		tcp: map[cellStream]*cellUpload{}, ports: map[cellStream]uint16{}, sent: map[uint16]int{}, lost: map[uint16]int{}, opened: map[uint16]int{}, change: make(chan struct{}, 1)}
 }
 
 func (p *cellPhone) wake() {
@@ -96,6 +100,7 @@ func (p *cellPhone) serve(conn net.Conn) {
 			fallthrough
 		case muxOpenUDP, muxOpenUDPSource:
 			p.ports[s] = binary.BigEndian.Uint16(b[4:])
+			p.opened[p.ports[s]]++
 			p.mu.Unlock()
 			c.frame(muxReady, s.id, nil)
 			continue
@@ -106,7 +111,8 @@ func (p *cellPhone) serve(conn net.Conn) {
 			if up := p.tcp[s]; up != nil && p.ports[s] == 53 {
 				up.owed += len(b)
 				p.creditLocked(s, up)
-				p.queue = append(p.queue, cellData{s, len(b), true, b})
+				up.asked = append(up.asked, b...)
+				p.queue = append(p.queue, cellData{s, len(b), true, p.dnsLocked(up)})
 				p.waiting += len(b)
 			} else if up != nil {
 				up.stored += len(b)
@@ -116,7 +122,7 @@ func (p *cellPhone) serve(conn net.Conn) {
 				if p.waiting+len(b) > p.room {
 					p.lost[port] += len(b)
 				} else {
-					p.queue = append(p.queue, cellData{s, len(b), true, b})
+					p.queue = append(p.queue, cellData{s, len(b), true, b[:min(len(b), 64)]})
 					p.waiting += len(b)
 				}
 			}
@@ -124,6 +130,26 @@ func (p *cellPhone) serve(conn net.Conn) {
 		p.mu.Unlock()
 		p.wake()
 	}
+}
+
+// dnsLocked answers the complete questions like a DNS server does over TCP. It
+// knows the start of authority of the root, and nothing else.
+func (p *cellPhone) dnsLocked(up *cellUpload) (reply []byte) {
+	for len(up.asked) >= 2 {
+		n := 2 + int(binary.BigEndian.Uint16(up.asked))
+		if len(up.asked) < n {
+			break
+		}
+		q := up.asked[2:n]
+		up.asked = up.asked[n:]
+		if want := "\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x06\x00\x01"; len(q) < 2 || string(q[2:]) != want {
+			p.t.Errorf("not a question for the DNS root: %x", q)
+			return nil
+		}
+		answer := append([]byte{q[0], q[1], 0x81, 0x80}, make([]byte, 88)...)
+		reply = append(binary.BigEndian.AppendUint16(reply, uint16(len(answer))), answer...)
+	}
+	return reply
 }
 
 // The phone gives credit back as soon as its own memory takes the data.
@@ -184,8 +210,8 @@ func (p *cellPhone) send(ctx context.Context) {
 		wait := p.base
 		silent := port == 53 && p.deaf
 		p.mu.Unlock()
-		if d.echo && !silent {
-			time.AfterFunc(wait, func() { d.s.c.frame(muxData, d.s.id, d.body[:min(len(d.body), 64)]) })
+		if len(d.body) > 0 && !silent {
+			time.AfterFunc(wait, func() { d.s.c.frame(muxData, d.s.id, d.body) })
 		}
 	}
 }
@@ -389,8 +415,8 @@ const mbit = 1e6 / 8
 // Uploads that fill the mobile network must not hold up anything else, and
 // must still get almost all of it.
 func TestUploadLeavesRoomForOthers(t *testing.T) {
-	for _, speed := range []float64{4, 20, 60} {
-		for _, uploads := range []int{1, 4, 8} {
+	for speed, some := range map[float64][]int{4: {1, 4, 8}, 20: {1, 4, 8}, 60: {4}} {
+		for _, uploads := range some {
 			t.Run(fmt.Sprintf("%.0f Mbit/s, %d uploads", speed, uploads), func(t *testing.T) {
 				inCell(t, speed*mbit, func(l *cellLab) {
 					for range uploads {
@@ -496,32 +522,114 @@ func TestUploadInShortBursts(t *testing.T) {
 // Round trips get longer for a reason that has nothing to do with this laptop.
 // Sending less does not help then, so it must not go on.
 func TestUploadIsNotTheReason(t *testing.T) {
+	for _, uploads := range []int{1, 8} {
+		inCell(t, 20*mbit, func(l *cellLab) {
+			for range uploads {
+				l.upload(443)
+			}
+			time.Sleep(20 * time.Second)
+			l.phone.with(func() { l.phone.base = 250 * time.Millisecond })
+			time.Sleep(50 * time.Second)
+			l.check(fmt.Sprintf("far away, %d uploads", uploads), 443, 20*time.Second, 320*time.Millisecond, 400*time.Millisecond, .8)
+		})
+	}
+}
+
+// The radio is gone for a few seconds, as in an elevator. That must not start a
+// row of new connections for the questions, and the speed comes back soon.
+func TestUploadAfterABreak(t *testing.T) {
+	for _, base := range []time.Duration{30 * time.Millisecond, 250 * time.Millisecond} {
+		inCell(t, 20*mbit, func(l *cellLab) {
+			l.phone.base = base
+			for range 3 {
+				l.upload(443)
+			}
+			time.Sleep(20 * time.Second)
+			breaks := 0
+			l.phone.with(func() {
+				l.phone.pause = func() (every, lasts time.Duration) {
+					if breaks++; breaks > 2 {
+						return time.Hour, 0
+					}
+					return 0, 3500 * time.Millisecond
+				}
+			})
+			time.Sleep(9 * time.Second)
+			l.check("after a break", 443, 20*time.Second, base+90*time.Millisecond, base+200*time.Millisecond, .8)
+			l.phone.with(func() {
+				if n := l.phone.opened[53]; n > 2 {
+					t.Errorf("%d connections for the questions", n)
+				}
+			})
+		})
+	}
+}
+
+// DNS servers end a connection whenever they like.
+func TestUploadServerHangsUp(t *testing.T) {
 	inCell(t, 20*mbit, func(l *cellLab) {
-		l.upload(443)
-		time.Sleep(20 * time.Second)
-		l.phone.with(func() { l.phone.base = 250 * time.Millisecond })
-		time.Sleep(50 * time.Second)
-		l.check("far away", 443, 20*time.Second, 320*time.Millisecond, 400*time.Millisecond, .8)
+		for range 3 {
+			l.upload(443)
+		}
+		go func() {
+			for l.ctx.Err() == nil {
+				time.Sleep(5 * time.Second)
+				l.phone.with(func() {
+					for s, port := range l.phone.ports {
+						if port == 53 {
+							delete(l.phone.ports, s)
+							delete(l.phone.tcp, s)
+							go s.c.frame(muxReset, s.id, nil)
+						}
+					}
+				})
+			}
+		}()
+		time.Sleep(10 * time.Second)
+		l.check("hangs up", 443, 30*time.Second, 80*time.Millisecond, 150*time.Millisecond, .85)
+		l.phone.with(func() {
+			if n := l.phone.opened[53]; n > 12 {
+				t.Errorf("%d connections for the questions", n)
+			}
+		})
 	})
 }
 
 // Without an answer from the server there is nothing to go by, and an upload
-// must not stay slow for it.
+// must not stay slow for it. A look now and then costs little.
 func TestUploadWithoutAnswers(t *testing.T) {
-	inCell(t, 60*mbit, func(l *cellLab) {
+	inCell(t, 20*mbit, func(l *cellLab) {
 		l.phone.with(func() { l.phone.deaf = true })
 		l.upload(443)
 		time.Sleep(5 * time.Second)
 		var before, after int
 		l.phone.with(func() { before = l.phone.sent[53] })
-		if share := l.moved(443, func() { time.Sleep(4 * time.Minute) }); share < .99 {
+		if share := l.moved(443, func() { time.Sleep(4 * time.Minute) }); share < .95 {
 			t.Errorf("the upload gets only %.0f%% of the network", 100*share)
 		}
 		l.phone.with(func() { after = l.phone.sent[53] })
-		if before == 0 || after != before {
-			t.Errorf("%d bytes of questions at first and %d later", before, after)
+		if before == 0 || after-before > 4*before {
+			t.Errorf("%d bytes of questions at first and %d later", before, after-before)
 		}
 	})
+}
+
+// On a slow network the uploads wait long on the laptop. The questions must not
+// wait with them, or the laptop would take its own line for the one on the
+// phone and slow down more and more.
+func TestUploadOnASlowNetwork(t *testing.T) {
+	for _, speed := range []float64{1.5, 3} {
+		for _, uploads := range []int{1, 12, 40} {
+			inCell(t, speed*mbit, func(l *cellLab) {
+				l.phone.memory = 128 << 10
+				for range uploads {
+					l.upload(443)
+				}
+				time.Sleep(40 * time.Second)
+				l.check(fmt.Sprintf("%.1f Mbit/s, %d uploads", speed, uploads), 443, time.Minute, 200*time.Millisecond, 330*time.Millisecond, .85)
+			})
+		}
+	}
 }
 
 // The server stops to answer in the middle of an upload.

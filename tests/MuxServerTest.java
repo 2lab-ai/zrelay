@@ -161,7 +161,16 @@ public final class MuxServerTest {
             }
         }
 
-        public SocketChannel tcp(InetAddress address, int port) { throw new AssertionError("Unexpected TCP"); }
+        volatile InetSocketAddress server; // of TCP
+
+        public SocketChannel tcp(InetAddress address, int port) throws IOException {
+            if (server == null) throw new AssertionError("Unexpected TCP");
+            SocketChannel c = SocketChannel.open();
+            c.setOption(StandardSocketOptions.SO_SNDBUF, 4096);
+            c.configureBlocking(false);
+            c.connect(server);
+            return c;
+        }
 
         public MuxServer.UdpRoute udp(InetAddress address, int port) throws IOException {
             if (address.isLoopbackAddress()) throw new AssertionError("Private destination reached connector");
@@ -367,10 +376,48 @@ public final class MuxServerTest {
         System.out.println("Crowded UDP PASS: the oldest datagrams are lost, the flow and its source port stay");
     }
 
+    // An app sends its data in small pieces while the network takes nothing. All
+    // of it has a place, so the connection must not end.
+    private static void smallPieces(Inet4Address loop) throws Exception {
+        Gate gate = new Gate();
+        gate.approved = true;
+        try (UdpLab lab = new UdpLab(loop); ServerSocket origin = new ServerSocket();
+             LocalProxy proxy = new LocalProxy(loop, 0, new SessionMeter(gate, 64), (h,p) -> { throw new AssertionError("Direct"); },
+                     false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, lab);
+             Socket c = request(proxy.port(), get(proxy.port(), "/mux").replace("GET ", "ZMUX "))) {
+            origin.setReceiveBufferSize(4096);
+            origin.bind(new InetSocketAddress(loop, 0));
+            lab.server = (InetSocketAddress) origin.getLocalSocketAddress();
+            header(c, 200);
+            send(c, 1, 1, TARGET);
+            receive(c, 3, 1, 0);
+            try (Socket site = origin.accept()) {
+                // Until the site takes no more. The phone gives credit back for what left.
+                int sent = 0, waiting = 0;
+                c.setSoTimeout(400);
+                while (waiting < 4096) {
+                    send(c, 4, 1, new byte[4096]);
+                    sent += 4096;
+                    waiting += 4096;
+                    try { while (waiting > 0) waiting -= ByteBuffer.wrap(receive(c, 8, 1, 4)).getInt(); }
+                    catch (SocketTimeoutException full) { }
+                }
+                for (int i = 0; i < 1500; i++) send(c, 4, 1, (byte)1);
+                sent += 1500;
+                try { c.getInputStream().read(); throw new AssertionError("The connection ended"); }
+                catch (SocketTimeoutException expected) { }
+                site.setSoTimeout(3000);
+                for (int got = 0; got < sent; ) got += site.getInputStream().read(new byte[Math.min(8192, sent - got)]);
+            }
+        }
+        System.out.println("Small pieces PASS: 1500 waiting pieces of one connection arrive");
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address loop = (Inet4Address) InetAddress.getByName(IP);
         sharedUDP(loop);
         crowdedUDP(loop);
+        smallPieces(loop);
         Gate gate = new Gate();
         SessionMeter meter = new SessionMeter(gate, 1);
         try (ServerSocket endpoint = new ServerSocket(0, 32, loop)) {

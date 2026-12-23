@@ -21,21 +21,21 @@ The screen with it: **Connected** above **Timed out**, a selected device between
 
 ### T57 · An upload fills the mobile network
 
-1. `muxWriter.step` counts what leaves. From 64 KB in one second on, one `watchUpload` runs per tunnel. It asks `1.1.1.1:53` over TCP for the start of authority of the DNS root, ten times a second. It ends 5 seconds after the upload.
+1. `muxWriter.step` counts what leaves. From 64 KB in one second on, one `watchUpload` runs per tunnel. It asks `1.1.1.1:53` over TCP for the start of authority of the DNS root, ten times a second. It ends 5 seconds after the upload. The questions go out with the control frames, so they never wait on the laptop. Their connection is opened at most once a second, and only after it failed.
 2. A line exists if the shortest of the last six round trips is at least 60 ms above the shortest of the last minute. One late answer is the radio.
-3. With a line, the speed goes to half of the highest speed that formed no line, for a moment only, and back to it as soon as the line is gone. Without a line it grows in small steps.
-4. All carriers share one clock. Control frames and the first turn of a stream do not wait for it. All other data does.
+3. With a line, the speed goes to half of the highest speed that formed no line, for a moment only, and back to it as soon as the line is gone. The next cut needs an answer since the last one. Without a line it grows in small steps.
+4. All carriers share one clock. Control frames and the first turn of a stream do not wait for it. All other data does. What passed it counts, up to one second.
 5. A datagram waits 60 ms on the laptop at most, or 200 ms without a limit. At least one packet stays.
-6. Errors: no answer within 3 seconds → no limit, and the next watch after 5 minutes. A line that stays for 30 seconds → its round trip is the new normal, because the reason is somewhere else.
+6. Errors: no first answer within 3 seconds → no limit, and the next watch after a minute. No further answer for 10 seconds → no limit, and a new watch. A line that stays for 30 seconds → its round trip is the new normal, because the reason is somewhere else.
 
 ### T58 · The phone cannot send a datagram
 
-The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and its source port stay. A TCP upload stores at most 128 KB that the phone has not sent.
+The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and its source port stay. A TCP upload stores at most 128 KB that the phone has not sent, in up to 4096 pieces.
 
 ### T59 · The Mac window
 
 - A timeout is never below **Connected**. One timeout, a late reply or late replies in half of the history are **Slow**.
-- If both test sites take 500 ms or more while the phone answers fast, the Internet is the slow place and the sentence names the mobile signal.
+- If both test sites take 500 ms or more while the phone answers fast, the Internet is the slow place. The sentence says what can help and claims no cause.
 
 ## Contract tests
 
@@ -44,8 +44,8 @@ The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and
 | D1 | a small flow takes 430 ms next to uploads | 4, 20 and 60 Mbit/s with 1, 4 and 8 uploads: half of the round trips below 80 ms, 90 percent below 130 ms, uploads use 85 percent |
 | D2 | same | the network changes its speed, stops now and then, or gets slow for another reason |
 | D3 | same | inside a VPN, with and without uploads next to it |
-| D4 | — | no answers, short bursts, and nothing extra for a laptop that uploads little |
-| D5 | the flow ends and its newest datagrams get lost | a phone that cannot send for a while |
+| D4 | uploads crawl at 5 percent if the questions wait on the laptop, 70 new connections after a break | no answers, a break of seconds, a server that hangs up, 1.5 Mbit/s with 40 uploads, short bursts, and nothing extra for a laptop that uploads little |
+| D5 | the flow ends and its newest datagrams get lost, a TCP connection with 256 small pieces ends | a phone that cannot send for a while |
 | D6 | **Connected** above **Timed out** | the history of the screen above |
 
 ## Verification boundary

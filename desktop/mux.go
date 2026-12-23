@@ -39,6 +39,7 @@ const (
 	muxFlowsPerLane = 32
 	muxHeader       = 7
 	muxTCPFrame     = 16384
+	muxTurn         = muxHeader + muxTCPFrame // what a carrier may send from the back at a time
 	muxCredit       = 65536
 	muxQueueBytes   = 16 << 20 // per carrier, allocated only as data arrives
 	muxQueueFrames  = 2048
@@ -551,7 +552,7 @@ func (c *muxCarrier) queueLocked(typ byte, id uint32, p []byte) {
 	c.frames++
 	// Data keeps its order within a stream, and FIN follows the data. All
 	// other frames may overtake it.
-	if s := c.streams[id]; s != nil && (typ == muxData || typ == muxFin && len(s.out) > 0) {
+	if s := c.streams[id]; s != nil && !s.ahead && (typ == muxData || typ == muxFin && len(s.out) > 0) {
 		s.out = append(s.out, muxFrame{frame, c.client.now()})
 		s.waiting += len(frame)
 		load := s.loadLocked()
@@ -746,13 +747,13 @@ func (w *muxWriter) nextLocked() []byte {
 	b, back := c.takeLocked(w.paid > 0)
 	if b == nil && c.frames > 0 && w.paid <= 0 {
 		if w.turn.IsZero() {
-			w.turn = pace.reserve(now, muxTCPFrame)
+			w.turn = pace.reserve(now, muxTurn)
 		}
 		if w.turn.After(now) {
 			return nil
 		}
 		w.turn = time.Time{}
-		w.paid += muxTCPFrame
+		w.paid += muxTurn
 		b, back = c.takeLocked(true)
 	}
 	if back {
@@ -769,7 +770,7 @@ func (w *muxWriter) restLocked() {
 	pace := &c.client.upload
 	unused := w.paid
 	if !w.turn.IsZero() {
-		unused += muxTCPFrame
+		unused += muxTurn
 	}
 	if unused != 0 {
 		pace.book(now, -unused)

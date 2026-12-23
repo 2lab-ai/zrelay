@@ -420,10 +420,11 @@ struct StatusReadout {
                         "Tailscale이 휴대폰을 쓰도록 이더넷 같은 다른 연결을 끄세요.")
         case .crowded: return text("Pause apps that use a lot of traffic.", "통신량이 많은 앱을 잠시 멈추세요.")
         case .phoneSlow:
-            return text("In zRelay on the phone, turn on “Keep the screen on, dimmed”.",
+            // One missed check has too many possible reasons for advice.
+            return history.misses > 0 ? "" : text("In zRelay on the phone, turn on “Keep the screen on, dimmed”.",
                         "휴대폰의 zRelay에서 ‘화면을 켠 채 어둡게’를 켜세요.")
         case .internetSlow:
-            return text("Move the phone to where its mobile signal is better.", "휴대폰을 모바일 신호가 더 잘 잡히는 곳으로 옮기세요.")
+            return text("Pause large uploads, or move the phone to a better signal.", "큰 업로드를 잠시 멈추거나 휴대폰을 신호가 좋은 곳으로 옮기세요.")
         case .phoneSilent, .noReport, .deviceSlow, .waiting, nil: return ""
         }
     }
@@ -1168,7 +1169,7 @@ final class NetworkPanel {
         }
         var quiet = phone([12500, 0])
         precondition(quiet.history.replies.last?.result == .loss && quiet.reading == .timeout, "Count a missed check")
-        precondition(quiet.title == text("Slow", "느림") && quiet.bar == .mark("xmark", nil) && quiet.hops()[0].state == .attention)
+        precondition(quiet.title == text("Slow", "느림") && quiet.note.isEmpty && quiet.bar == .mark("xmark", nil) && quiet.hops()[0].state == .attention)
         precondition(Set(quiet.summary.split(separator: "\n")).count == quiet.summary.split(separator: "\n").count, quiet.summary)
         quiet = phone([12500, 0, 0, 0])
         let connected = text("Connected", "연결됨")

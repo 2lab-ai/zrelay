@@ -26,7 +26,7 @@ The proxy forwards approved requests, including those from apps running in the b
 
 When TCP, UDP and ping are enabled, a laptop with separate full access can send traffic to public servers on any TCP or UDP port and request ICMP Echo checks from the phone. With discovery off, Manual laptop access requires separate confirmation of the laptop’s IP. The phone tells approved laptops the connection limit and whether multiple streams can share one connection. The servers see your connection’s public IP address. Use encrypted applications. zRelay does not add encryption.
 
-With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. During large uploads, Connect also sends the same DNS server up to ten small questions per second to measure the delay. They ask about the DNS root and contain no name or address that you use. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
+With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. While a laptop uploads more than 64 KB per second, Connect also sends the same DNS server up to ten small questions per second to measure the delay. They ask about the DNS root and contain no name or address that you use. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
 
 When both devices support it, All apps can send the phone a temporary identifier for each UDP source port and IP family. It lets the phone reuse a socket across approved destinations. Servers may see the same source port and associate those requests. The identifier stays within the local session.
 
@@ -82,7 +82,7 @@ zRelay는 전용 Wi-Fi를 열고 네트워크 상태를 확인해 노트북과 �
 
 TCP·UDP와 ping을 켜고 노트북의 전체 접근을 별도로 승인하면 공인 서버의 모든 TCP·UDP 포트로 데이터를 보내고 휴대폰으로 ICMP Echo 응답을 확인할 수 있습니다. 자동 검색을 끈 경우 ‘노트북 수동 승인’에서 노트북 IP를 별도로 확인해야 합니다. 휴대폰은 승인한 노트북에 동시 연결 한도와 여러 통신이 한 연결을 공유할 수 있는지 알립니다. 서버에 회선의 공인 IP가 전달됩니다. zRelay는 별도로 암호화하지 않으므로 자체 암호화를 지원하는 앱을 사용하세요.
 
-모든 앱을 켜면 Connect가 관리자 권한을 요청해 노트북의 경로와 Cloudflare DNS(1.1.1.1, 1.0.0.1)를 임시 설정합니다. 시스템 DNS 질의는 휴대폰을 거쳐 Cloudflare로 전달될 수 있습니다. 업로드가 많으면 Connect가 지연을 재려고 같은 DNS 서버에 작은 질의를 초당 최대 10개 보냅니다. DNS 루트를 묻는 질의이며 사용자가 찾은 이름이나 주소는 들어가지 않습니다. 자체 DNS 설정이 있는 앱은 다른 제공자를 사용할 수 있습니다. 휴대폰에서 별도 Echo 요청으로 응답을 확인하며 원래 ping 본문은 노트북에 남습니다.
+모든 앱을 켜면 Connect가 관리자 권한을 요청해 노트북의 경로와 Cloudflare DNS(1.1.1.1, 1.0.0.1)를 임시 설정합니다. 시스템 DNS 질의는 휴대폰을 거쳐 Cloudflare로 전달될 수 있습니다. 노트북이 초당 64KB 넘게 업로드하는 동안 Connect가 지연을 재려고 같은 DNS 서버에 작은 질의를 초당 최대 10개 보냅니다. DNS 루트를 묻는 질의이며 사용자가 찾은 이름이나 주소는 들어가지 않습니다. 자체 DNS 설정이 있는 앱은 다른 제공자를 사용할 수 있습니다. 휴대폰에서 별도 Echo 요청으로 응답을 확인하며 원래 ping 본문은 노트북에 남습니다.
 
 양쪽 기기가 지원하면 모든 앱 모드에서 UDP 출발지 포트와 IP 버전별로 임시 식별자를 휴대폰에 보냅니다. 휴대폰은 이 값으로 승인된 여러 목적지에 같은 소켓을 사용할 수 있습니다. 여러 서버에서 같은 출발지 포트가 보여 요청 간 연관성을 파악할 수 있습니다. 식별자는 로컬 연결 중에만 사용합니다.
 
