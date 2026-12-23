@@ -146,9 +146,9 @@ func arrange(l locale, v view, m metrics, scale float64) scene {
 		title += px(34)
 	}
 	y = block(labelTitle, fontTitle, v.title, title, y, 2) + px(4)
-	block(labelNote, fontText, v.note, left, y, 3)
 	// Two lines are the rule. Keep their place, so that nothing below moves.
-	y += 2*m.height(fontText) + px(12)
+	note, line := y, m.height(fontText)
+	y += 2*line + px(12)
 
 	// The rest sits on the button bar. The window is as high as its highest
 	// state in all of them.
@@ -156,6 +156,11 @@ func arrange(l locale, v view, m metrics, scale float64) scene {
 	field, reply := m.height(fontEntry)+px(12), m.height(fontLarge)
 	content := max(px(sceneHeight-barHeight), y+max(reply, small+px(6)+field)+px(16))
 	bottom := content - px(16)
+	lines := 3
+	if v.entry == "" && v.request.code == "" && !v.routed {
+		lines = max(lines, (content-px(4)-note)/line) // Nothing is below the engine's own words.
+	}
+	block(labelNote, fontText, v.note, left, note, lines)
 	switch {
 	case v.entry != "":
 		s.field = rect{left, bottom - field, width, field}

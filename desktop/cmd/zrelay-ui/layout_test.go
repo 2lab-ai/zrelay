@@ -63,8 +63,8 @@ func TestLayout(t *testing.T) {
 					if i == labelTitle && len(lines) > 1 {
 						t.Errorf("%s at %v: the state needs two lines: %q", name, scale, p.text)
 					}
-					if strings.HasSuffix(p.text, "…") && i == labelNote && e.name != "error-long" {
-						t.Errorf("%s at %v: cut off: %q", name, scale, p.text)
+					if whole := strings.Join(strings.Fields(v.note), " "); i == labelNote && strings.Join(strings.Fields(p.text), " ") != whole {
+						t.Errorf("%s at %v: %q shows only %q", name, scale, whole, p.text)
 					}
 					if p.bottom() > s.footer {
 						t.Errorf("%s at %v: %q is behind the buttons", name, scale, p.text)
