@@ -18,7 +18,7 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 2. **One sentence below it, only if the person has to act or would do something wrong without it.** A state that is fine has no sentence.
 3. **Each fact once.** A problem replaces the normal state line. It does not stand above it.
 4. **No joined words.** No ` · `, ` | ` or ` / ` between facts, no eyebrow line above a title, no all caps. Two facts are two elements.
-5. **The path (laptop, phone, internet) is shown while connected and when it names the broken place.** Not while idle, searching, pairing, waiting for the answer or connecting. A place that is fine has its symbol and no word. A broken place has a word. Screen readers get the word in both cases.
+5. **The path (laptop, phone, internet) is shown while connected, and while reconnecting if the place is known.** Not in any other state: a problem has its place in the title. A place that is fine has its symbol and no word. A broken place has a word only if the title does not say it. Screen readers always get the word.
 6. **Deleted everywhere:** steppers, time since connect or loss, “n seconds ago”, number of connections, number of devices, dashes for missing values, zero rates, decorative icons, captions of charts.
 7. **Explanations sit behind an info control** next to the thing that they explain: a tooltip on Mac, Windows and Linux, a tap on the phone, a closed disclosure on a page.
 8. **One filled button per view.** Cancel, Disconnect and Stop sharing are never filled. Two equal choices are both unfilled.
@@ -47,15 +47,19 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 |---|---|---|---|
 | Idle | Not connected / 연결 안 됨 | Join this laptop to the phone’s Wi-Fi first. / 먼저 이 노트북을 휴대폰 Wi-Fi에 연결하세요. | Connect |
 | Searching | Looking for your phone / 휴대폰 찾는 중 | none | Cancel |
-| Not found | Phone not found / 휴대폰을 찾지 못함 | what to turn on or join | Retry now, Cancel, Pair another phone |
+| Not found | Phone not found / 휴대폰을 찾지 못함 | what to turn on or join | Retry, Cancel, Pair another phone |
 | Waiting for the answer | Allow on your phone / 휴대폰에서 승인하세요 | allow only if both match | Cancel |
-| Permission prompt | Allow zRelay-Connect / zRelay-Connect를 허용하세요 | covers reconnecting until Disconnect | Cancel |
-| Setting up | Connecting / 연결 중 | none | Cancel |
+| Permission prompt | Allow zRelay-Connect / zRelay-Connect를 허용하세요 | The permission lasts until you disconnect. / 허용한 권한은 연결을 해제할 때까지 유지됩니다. | Cancel |
+| Setting up | Connecting / 연결 중 | none, or the sentence above while the system can still ask | Cancel |
 | Connected | Connected / 연결됨 | none | Disconnect |
 | Slow | Slow / 느림 | the phone setting that helps | Disconnect |
-| Reconnecting | Reconnecting / 다시 연결 중 | the reason, if the person can remove it | Cancel, later Retry now |
+| Crowded | Too many connections / 연결이 너무 많음 | pause apps that use a lot of traffic | Disconnect |
+| Silent phone | Phone is not replying / 휴대폰 응답 없음 | none | Disconnect |
+| Reconnecting | Reconnecting / 다시 연결 중 | the reason, if the person can remove it | Cancel, later Retry |
 | Problem | what is wrong | what to do | the one action |
 
+- One label for every retry button: **Retry** / **다시 시도**.
+- Windows can open its prompt minimized. After ten seconds the title is **Click the shield on the taskbar** / **작업 표시줄의 방패를 누르세요**.
 - The dominant element while connected is the response time in ms. The Mac menu also keeps its small chart. Rates are in the Mac details window.
 - The Mac details window keeps the measurements that the user asked for. It loses explanations, repeated values and captions.
 
