@@ -644,6 +644,7 @@ static void test_scene(const Scene *scene, int *width, int *steady) {
     // Symbols have words for screen readers, also those without one on screen.
     const char *spoken = atk_object_get_name(gtk_widget_get_accessible(panel.path));
     int places = 0, broken = 0;
+    g_assert(spoken);
     for (const char *p = spoken; (p = strstr(p, ": ")); p++) places++;
     for (int i = 0; i < HOPS; i++) broken += v->hops[i] == BROKEN;
     g_assert(places == HOPS && strstr(spoken, TR("This laptop: ", "이 노트북: ")) && strstr(spoken, TR("Phone: ", "휴대폰: ")) && strstr(spoken, TR("Internet: ", "인터넷: ")));
