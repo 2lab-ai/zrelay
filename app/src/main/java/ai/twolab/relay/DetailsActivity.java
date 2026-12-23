@@ -120,7 +120,6 @@ public final class DetailsActivity extends RelayScreen {
         b.append("\n").append(o.keepAwake ? tr("Sharing goes on when this app is closed or the phone is locked.", "앱을 닫거나 휴대폰을 잠가도 공유가 계속돼요.")
                 : tr("Sharing goes on when this app is closed. It may stop when the phone is locked.", "앱을 닫아도 공유가 계속돼요. 잠그면 멈출 수 있어요."));
         b.append("\n").append(tr("Usage is the data that zRelay moves for your devices. Your carrier may count differently.", "사용량은 zRelay가 기기 대신 주고받은 데이터예요. 통신사 집계와 다를 수 있어요."));
-        if (r.steadyHeld()) b.append("\n").append(tr("Low-latency Wi-Fi requested for the laptop", "노트북을 위해 저지연 Wi-Fi 요청 중"));
         return b.toString();
     }
 

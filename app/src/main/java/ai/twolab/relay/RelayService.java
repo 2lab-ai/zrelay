@@ -102,29 +102,11 @@ public final class RelayService extends Service {
         }
     }
 
-    // The lock ends with the approval, the session or a failure. Android decides what it does with it.
-    private final SteadyLink steady=new SteadyLink(new SteadyLink.Lock(){
-        private WifiManager.WifiLock lock;
-        @SuppressWarnings("deprecation")
-        @Override public void acquire(){
-            try{
-                lock=wifi.createWifiLock(SteadyLink.lowLatency(Build.VERSION.SDK_INT)
-                        ?WifiManager.WIFI_MODE_FULL_LOW_LATENCY:WifiManager.WIFI_MODE_FULL_HIGH_PERF,"zRelay:laptop");
-                lock.setReferenceCounted(false);
-                lock.acquire();
-            }catch(RuntimeException refused){lock=null;} // Sharing works without it.
-        }
-        @Override public void release(){
-            if(lock!=null)try{if(lock.isHeld())lock.release();}catch(RuntimeException ignored){}
-            lock=null;
-        }
-    });
-    private boolean fast=true, dim;
+    private boolean dim;
     boolean dims(){return dim;}
-    boolean steadyHeld(){return steady.held();}
-    /** The language and the two power choices apply to the running session at once. */
+    /** The language and the dimmed screen apply to the running session at once. */
     void apply(RelaySettings now){
-        fast=now.steady;dim=now.dim;
+        dim=now.dim;
         if(korean!=now.korean){
             korean=now.korean;
             channels();
@@ -144,18 +126,10 @@ public final class RelayService extends Service {
 
     // One path for every request, approval and revocation. The policy calls it from any thread.
     private final Runnable changed=this::devicesChanged;
-    private final Runnable recheckLock=this::updateLock;
     private void policyChanged(){if(!ui.hasCallbacks(changed))ui.postDelayed(changed,300);}
-    private void updateLock(){
-        ui.removeCallbacks(recheckLock);
-        if(stopped.get())return;
-        if(steady.update(fast&&options.allApps(),clients(),SystemClock.elapsedRealtime()))
-            ui.postDelayed(recheckLock,SteadyLink.RECHECK);
-    }
     private long announced;
     void devicesChanged(){
         if(stopped.get())return;
-        updateLock();
         if(gate!=null){
             int count=HomeState.connected(clients());
             String text=count==0?tr("Sharing. No device connected yet.","공유 중이에요. 아직 연결된 기기가 없어요."):
@@ -468,7 +442,7 @@ public final class RelayService extends Service {
                 finish(null);return START_NOT_STICKY;
             }
         }else RelaySettings.clearSession(this);
-        korean=options.korean;fast=options.steady;dim=options.dim;
+        korean=options.korean;dim=options.dim;
         running=this;trouble=null;
         if(recovered)event("Android restarted the service.","Android가 공유 서비스를 다시 시작했어요.");
         else event(options.randomWifi?"Temporary Wi-Fi requested.":"Saved Wi-Fi requested.",
@@ -838,7 +812,6 @@ public final class RelayService extends Service {
             registered=false;
             try{unregisterReceiver(changes);}catch(IllegalArgumentException ignored){}
         }
-        steady.end();
         if(reason==null&&running==this)event("Sharing stopped.","공유를 종료했어요.");
         else if(reason!=null&&running==this)event("Sharing ended. See the preceding event.","공유가 종료됐어요. 직전 기록을 확인하세요.");
         // Withdraw the sticky start immediately, before waiting on any socket or radio cleanup.
@@ -848,7 +821,7 @@ public final class RelayService extends Service {
         trouble=reason;
         if(running==this)running=null;
         ui.removeCallbacks(timeout);ui.removeCallbacks(monitor);ui.removeCallbacks(deadline);
-        ui.removeCallbacks(changed);ui.removeCallbacks(recheckLock);
+        ui.removeCallbacks(changed);
         try{getSystemService(NotificationManager.class).cancel(REQUEST_ID);}catch(RuntimeException ignored){}
         closeEndpoints();
         connector.close();

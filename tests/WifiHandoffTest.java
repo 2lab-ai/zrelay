@@ -4,35 +4,35 @@ import static ai.twolab.relay.WifiHandoff.Action.*;
 import static ai.twolab.relay.WifiHandoff.Link.*;
 
 public final class WifiHandoffTest {
-    private static RelaySettings power(boolean steady,boolean dim) {
+    private static RelaySettings dimmed(boolean dim) {
         return new RelaySettings(8787,0,0,0,true,true,true,true,false,true,false,"","",
-                LocalProxy.DEFAULT_SESSIONS,RelaySettings.DEFAULT_SPLICE,true,steady,dim);
+                LocalProxy.DEFAULT_SESSIONS,RelaySettings.DEFAULT_SPLICE,true,dim);
     }
 
-    private static void powerChoices() throws Exception {
+    private static void dimmedScreen() throws Exception {
         android.content.Context fresh=new android.content.Context();
         RelaySettings first=RelaySettings.load(fresh);
-        assert first.steady && !first.dim : "fast connection on, dimmed screen off";
-        // A profile saved without the two choices keeps everything it had and gains the defaults.
+        assert !first.dim : "the screen may sleep until a person chooses otherwise";
+        // A profile saved without this choice keeps everything it had.
         android.content.Context saved=new android.content.Context();
         saved.getSharedPreferences("relay-preferences",0).edit().putInt("port",9000).putInt("budget",42)
                 .putBoolean("https",true).putBoolean("korean",true).apply();
         RelaySettings loaded=RelaySettings.load(saved);
-        assert loaded.port==9000 && loaded.budgetMB==42 && loaded.korean && loaded.steady && !loaded.dim;
-        for(boolean steady:new boolean[]{true,false}) for(boolean dim:new boolean[]{true,false}) {
+        assert loaded.port==9000 && loaded.budgetMB==42 && loaded.korean && !loaded.dim;
+        for(boolean dim:new boolean[]{true,false}) {
             android.content.Context app=new android.content.Context();
-            power(steady,dim).save(app);
+            dimmed(dim).save(app);
             RelaySettings read=RelaySettings.load(app);
-            assert read.steady==steady && read.dim==dim;
+            assert read.dim==dim;
             read.acceptNotice(app);
             long revision=RelaySettings.revision(app);
             RelaySettings.markReady(app,revision,3,5L);
-            power(!steady,!dim).savePower(app);
+            RelaySettings.saveDim(app,!dim);
             read=RelaySettings.load(app);
-            assert read.steady==!steady && read.dim==!dim;
-            assert read.noticeAccepted(app) : "a power choice changes no data flow";
+            assert read.dim==!dim : "remembered";
+            assert read.noticeAccepted(app) : "it changes no data flow";
             assert RelaySettings.revision(app)==revision && read.consumeSession(named(app),3,6L)
-                    : "a power choice keeps the running session recoverable";
+                    : "the running session stays recoverable";
         }
     }
 
@@ -59,9 +59,9 @@ public final class WifiHandoffTest {
     }
 
     public static void main(String[] args) throws Exception {
-        powerChoices();
+        dimmedScreen();
         language();
-        System.out.println("Power settings PASS: defaults, saved profiles, every combination, consent, recovery and language");
+        System.out.println("Live settings PASS: dimmed screen, saved profiles, consent, recovery and language");
         // VPNs can advertise their underlying transports. Only a physical station blocks startup.
         assert !WifiHandoff.station(false,false,false);
         assert !WifiHandoff.station(true,true,false);

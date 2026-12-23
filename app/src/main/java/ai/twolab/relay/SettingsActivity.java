@@ -32,7 +32,7 @@ import java.util.TreeSet;
 public final class SettingsActivity extends RelayScreen {
     static final String PORT = "ai.twolab.relay.PORT";
     private EditText port, idle, stop, budget, name, pass, maxSessions;
-    private Switch steady, dim, keepAwake, allApps, discovery, page, http, https, extended, randomWifi, splice;
+    private Switch dim, keepAwake, allApps, discovery, page, http, https, extended, randomWifi, splice;
     private RadioGroup language;
     private LinearLayout advanced, savedWifi, macs, battery;
     private Button advancedToggle, saveButton, discardButton;
@@ -48,12 +48,6 @@ public final class SettingsActivity extends RelayScreen {
         heading(tr("Settings", "설정"));
 
         LinearLayout speed = card(tr("Speed and battery", "속도와 배터리"), 2);
-        steady = toggle(speed, tr("Keep the connection fast", "연결을 빠르게 유지"),
-                tr("Asks Android for low-latency Wi-Fi while a laptop uses All apps. Uses more battery.",
-                        "노트북이 ‘모든 앱’을 쓰는 동안 Android에 저지연 Wi-Fi를 요청해요. 배터리를 더 써요.")
-                        + (SteadyLink.lowLatency(Build.VERSION.SDK_INT) ? tr(" This phone applies it only while zRelay is on the screen. The next choice keeps it there.",
-                        " 이 휴대폰은 zRelay 화면이 켜져 있을 때만 적용해요. 아래 설정을 함께 켜면 계속 유지돼요.") : ""), 8);
-        steady.setId(20);
         dim = toggle(speed, tr("Keep the screen on, dimmed", "화면을 켠 채 어둡게"),
                 tr("After 20 seconds without a touch the screen turns almost black but stays awake. It uses more battery than a screen that is off.",
                         "20초 동안 누르지 않으면 화면이 거의 검게 바뀌고 꺼지지 않아요. 화면을 끌 때보다 배터리를 더 써요."), 8);
@@ -133,7 +127,7 @@ public final class SettingsActivity extends RelayScreen {
 
         LinearLayout answers = row(dock, true, 0);
         TextView unsaved = text(answers, RelayService.running == null ? tr("You have unsaved changes.", "저장하지 않은 변경이 있어요.")
-                : tr("Unsaved. Speed, battery and language apply at once, the rest next time you share.", "저장하지 않았어요. 속도·배터리·언어는 바로, 나머지는 다음 공유부터 적용돼요."), 14, ink, false, 0);
+                : tr("Unsaved. The dimmed screen and the language apply at once, the rest next time you share.", "저장하지 않았어요. 어두운 화면과 언어는 바로, 나머지는 다음 공유부터 적용돼요."), 14, ink, false, 0);
         if (low()) unsaved.setVisibility(View.GONE);
         LinearLayout pair = row(answers, false, low() ? 0 : 10);
         discardButton = button(pair, tr("Discard", "되돌리기"), soft, ink, v -> { populate(loaded); restoreNames(); changed(); });
@@ -160,7 +154,7 @@ public final class SettingsActivity extends RelayScreen {
         http.setOnCheckedChangeListener((v, on) -> keepOne(http, https, on));
         https.setOnCheckedChangeListener((v, on) -> keepOne(https, http, on));
         randomWifi.setOnCheckedChangeListener((v, on) -> { savedWifi.setVisibility(on ? View.GONE : View.VISIBLE); changed(); });
-        for (Switch v : new Switch[]{steady, dim, keepAwake, page, splice}) v.setOnCheckedChangeListener((b, on) -> changed());
+        for (Switch v : new Switch[]{dim, keepAwake, page, splice}) v.setOnCheckedChangeListener((b, on) -> changed());
         language.setOnCheckedChangeListener((g, id) -> changed());
         TextWatcher typed = new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -292,8 +286,7 @@ public final class SettingsActivity extends RelayScreen {
     }
 
     private boolean pathChanged() { return !form().equals(savedForm); }
-    private boolean powerChanged() { return steady.isChecked() != loaded.steady || dim.isChecked() != loaded.dim; }
-    private boolean dirty() { return pathChanged() || powerChanged(); }
+    private boolean dirty() { return pathChanged() || dim.isChecked() != loaded.dim; }
 
     private void changed() {
         if (filling || saveButton == null) return;
@@ -323,7 +316,6 @@ public final class SettingsActivity extends RelayScreen {
 
     private void populate(RelaySettings s) {
         filling = true;
-        steady.setChecked(s.steady);
         dim.setChecked(s.dim);
         keepAwake.setChecked(s.keepAwake);
         language.check(s.korean ? 13 : 12);
@@ -372,9 +364,8 @@ public final class SettingsActivity extends RelayScreen {
     private void save() {
         if (saving) return;
         if (!pathChanged()) {
-            RelaySettings power = withPower(loaded);
-            power.savePower(this);
-            applyNow(power);
+            RelaySettings.saveDim(this, dim.isChecked());
+            applyNow(RelaySettings.load(this));
             show(tr("Saved.", "저장했어요."));
             finish();
             return;
@@ -402,7 +393,7 @@ public final class SettingsActivity extends RelayScreen {
         if (!http.isChecked() && !https.isChecked()) { show(tr("Keep HTTP or HTTPS on.", "HTTP와 HTTPS 중 하나는 켜 두세요.")); return; }
         RelaySettings draft = new RelaySettings(p, timeout, duration, cap, discovery.isChecked(), page.isChecked(), http.isChecked(),
                 https.isChecked(), language.getCheckedRadioButtonId() == 13, keepAwake.isChecked(), randomWifi.isChecked(), ssid, password,
-                sessions, splice.isChecked(), extended.isChecked(), steady.isChecked(), dim.isChecked());
+                sessions, splice.isChecked(), extended.isChecked(), dim.isChecked());
         saving = true;
         saveButton.setEnabled(false);
         discardButton.setEnabled(false);
@@ -430,12 +421,7 @@ public final class SettingsActivity extends RelayScreen {
         }, "zRelay-settings").start();
     }
 
-    private RelaySettings withPower(RelaySettings s) {
-        return new RelaySettings(s.port, s.idleMinutes, s.stopMinutes, s.budgetMB, s.discovery, s.openPage, s.http, s.https, s.korean,
-                s.keepAwake, s.randomWifi, "", "", s.maxSessions, s.splice, s.extended, steady.isChecked(), dim.isChecked());
-    }
-
-    /** Neither the language nor the two power choices need a new connection. */
+    /** Neither the language nor the dimmed screen needs a new connection. */
     private static void applyNow(RelaySettings s) {
         RelayService live = RelayService.running;
         if (live != null) live.apply(s);

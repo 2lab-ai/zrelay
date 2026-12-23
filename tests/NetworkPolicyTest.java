@@ -53,6 +53,31 @@ public final class NetworkPolicyTest {
         check(!p.local(a)&&!p.allowed(a)&&!p.set(a,true)&&p.snapshot().isEmpty());
     }
 
+    /** Requests, answers, expiry and removal all reach the listener that raises the notification. */
+    private static void events() throws Exception {
+        long[] now={0};
+        int[] seen={0};
+        String laptop="192.168.49.2", phone="192.168.49.3", key="00112233445566778899aabbccddeeff";
+        NetworkPolicy p=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.49.1"),24,()->now[0],1);
+        p.onChange(()->seen[0]++);
+        p.status(phone,false);
+        check(seen[0]==0); // A status check registers nobody.
+        p.status(phone,true);
+        p.status(phone,true);
+        check(seen[0]==1); // One request, one event.
+        check(p.approve(phone,null)&&seen[0]==2);
+        now[0]=60_000;
+        check(p.expire().size()==1&&seen[0]==3); // An expired approval asks again.
+        now[0]=240_000;
+        p.expire();
+        check(p.snapshot().isEmpty()&&seen[0]==4); // An abandoned request leaves the screen.
+        p.status(laptop,true);
+        check(p.identify(laptop,key,false,true)&&seen[0]==6);
+        check(p.approve(laptop,key)&&seen[0]==7);
+        check(p.set(laptop,false)&&seen[0]==8);
+        check(p.unblock(laptop)&&seen[0]==9);
+    }
+
     private static void sockets() throws Exception {
         Inet4Address loop=(Inet4Address)InetAddress.getByName("127.0.0.1");
         String ip="192.168.49.2";
@@ -120,6 +145,7 @@ public final class NetworkPolicyTest {
     public static void main(String[] args) throws Exception{
         untimedTraffic();
         recheck();
+        events();
         sockets();
         for(String a:new String[]{"0.0.0.0","0.0.0.1","127.1.2.3","192.168.1.42","172.16.0.5","169.254.169.254","224.0.0.1","10.9.8.7","100.64.0.1","198.19.0.1","192.0.2.1","203.0.113.1","::1","::ffff:127.0.0.1","fe80::1","ff02::2","fd00::a","2001:db8::1","2002:7f00:1::","64:ff9b::7f00:1"}){
             check(!NetworkPolicy.publicIP(InetAddress.getByName(a)));
