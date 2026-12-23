@@ -585,6 +585,32 @@ func TestUploadThroughANearbyProxy(t *testing.T) {
 	}
 }
 
+// The phone uploads something of its own, for example photos, and does not hold
+// back. The laptop cannot make that line shorter, so it must not give way to it
+// for good.
+func TestUploadNextToThePhone(t *testing.T) {
+	inCell(t, 20*mbit, func(l *cellLab) {
+		for range 3 {
+			l.upload(443)
+		}
+		time.Sleep(20 * time.Second)
+		own := cellStream{id: 1}
+		l.phone.with(func() {
+			l.phone.tcp[own] = &cellUpload{stored: 1 << 40}
+			l.phone.ports[own] = 1
+		})
+		var all, least float64 = 0, 1
+		for range 10 {
+			share := l.moved(443, func() { time.Sleep(time.Minute) })
+			all, least = all+share/10, min(least, share)
+		}
+		t.Logf("next to an upload of the phone: %.0f%% of the network, at least %.0f%% in a minute", 100*all, 100*least)
+		if all < .25 || least < .08 {
+			t.Errorf("the upload gets %.0f%% of the network, and only %.0f%% in one minute", 100*all, 100*least)
+		}
+	})
+}
+
 // The server answers questions fast and opens connections slowly. The slow time
 // must not pass for the normal round trip.
 func TestUploadToASlowOpener(t *testing.T) {
