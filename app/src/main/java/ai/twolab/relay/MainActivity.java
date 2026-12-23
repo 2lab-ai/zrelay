@@ -537,7 +537,7 @@ public final class MainActivity extends RelayScreen {
         }
         // An active choice keeps the phone unlocked, so its switch stays in view until it is off.
         dimRow.setVisibility(r.dims() || HomeState.everyApp(clients) ? View.VISIBLE : View.GONE);
-        stayOn.setChecked(r.dims());
+        if (stayOn.isChecked() != r.dims()) stayOn.setChecked(r.dims()); // A drag of the switch goes on undisturbed.
         dimNow.setVisibility(r.dims() ? View.VISIBLE : View.GONE);
         // A used-up limit has its own card with the same action.
         moreData.setVisibility(left > 0 ? View.VISIBLE : View.GONE);

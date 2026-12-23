@@ -18,6 +18,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -371,10 +372,21 @@ abstract class RelayScreen extends Activity {
     /** A card at the bottom of the screen. The caller adds its own buttons. */
     final class Sheet {
         final Dialog window = new Dialog(RelayScreen.this, R.style.Sheet) {
-            // Android reports touches on a dialog to the dialog alone.
+            private final HomeState.TapGuard guard = new HomeState.TapGuard();
+            private boolean deaf;
+
+            // Some sheets grant access, so a tap meant for the screen below never answers them.
+            @Override public void onWindowFocusChanged(boolean on) {
+                super.onWindowFocusChanged(on);
+                if (!on) return;
+                guard.show("sheet", SystemClock.elapsedRealtime());
+                guard.restart(SystemClock.elapsedRealtime());
+            }
+
             @Override public boolean dispatchTouchEvent(MotionEvent e) {
-                onUserInteraction();
-                return super.dispatchTouchEvent(e);
+                onUserInteraction(); // Android reports touches on a dialog to the dialog alone.
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) deaf = !guard.ready("sheet", SystemClock.elapsedRealtime());
+                return deaf || super.dispatchTouchEvent(e);
             }
         };
         final LinearLayout body = new LinearLayout(RelayScreen.this);
