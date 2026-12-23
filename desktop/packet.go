@@ -71,7 +71,7 @@ func newPacketSession(ctx context.Context, r relay) *packetSession {
 	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool(), paths: new(pathLog)}
 	if r.muxCapacity != 0 {
 		s.mux = newMuxClient(ctx, r, r.muxCapacity)
-		s.mux.paths = s.paths
+		s.mux.paths, s.mux.steady = s.paths, true
 		s.flows.limit = s.mux.limit
 		s.flows.multiplex = true
 	}

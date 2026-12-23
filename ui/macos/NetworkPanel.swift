@@ -71,6 +71,8 @@ struct Hop {
 enum Reading: Equatable {
     case reply(Int), waiting, timeout, missing
 
+    static let late = 200
+
     var number: String {
         switch self {
         case let .reply(ms) where ms >= 9950: return String(format: "%.0f", Double(ms) / 1000)
@@ -119,8 +121,19 @@ struct PeerReadout {
         }
     }
 
-    // Timeouts at the end of the history. One can be chance, two are a break.
+    // Timeouts at the end of the history. One is slow, two are a break.
     var losses: Int { fresh ? history.reversed().prefix { $0.result == .loss }.count : 0 }
+
+    // A path is slow as long as half of the replies are late, so that a fast one
+    // in between does not change the title every few seconds.
+    var slow: Bool {
+        if losses > 0 || (latency ?? 0) >= Reading.late { return true }
+        let late = history.filter {
+            if case let .reply(ms, _) = $0.result { return ms >= Reading.late }
+            return $0.result == .loss
+        }
+        return fresh && history.count >= 4 && late.count * 2 >= history.count
+    }
 }
 
 // The Mac code and address the user compares on the phone.
@@ -161,7 +174,7 @@ struct Problem {
 struct StatusReadout {
     enum Issue {
         case phoneSilent, noReport, internetDown, signIn, tailscaleDown, deviceSilent, waiting, bypass
-        case crowded, phoneSlow, deviceSlow
+        case crowded, phoneSlow, internetSlow, deviceSlow
     }
 
     static let phoneSymbol = "iphone", internetSymbol = "globe", tailscaleSymbol = "circle.grid.3x3.fill"
@@ -184,8 +197,8 @@ struct StatusReadout {
         return max(1, Int((Double(row.phoneUs) / 1000).rounded()))
     }
 
-    // The rule for both the phone and a selected device: one missed check is a
-    // reading, two in a row are a break.
+    // The rule for both the phone and a selected device: one missed check is
+    // slow, two in a row are a break.
     private var phoneSilent: Bool { connected && history.misses > 1 }
 
     // Reports also pause while Connect replaces a tunnel or its default route,
@@ -254,8 +267,14 @@ struct StatusReadout {
         let shown = Reading.timeout.label
         if history.misses > 0 { return hop(.attention, shown, peer.selected ? shown : "") }
         guard let ms = phoneMs else { return hop(.waiting, Self.checking) }
-        return hop(ms >= 200 ? .attention : .good, ms >= 200 ? Self.slow : Self.working,
+        return hop(ms >= Reading.late ? .attention : .good, ms >= Reading.late ? Self.slow : Self.working,
                    peer.selected ? Reading.reply(ms).label : "")
+    }
+
+    // Both test sites are far below this on a good mobile network. If only one
+    // of them is slow, it is that site.
+    private var internetSlow: Bool {
+        network.internet == .online && network.internetChecks.count > 1 && network.internetChecks.allSatisfy { $0.elapsedMs >= 500 }
     }
 
     // What the later places showed came over a path that is not there while
@@ -270,7 +289,7 @@ struct StatusReadout {
         guard reachesPhone else { return hop(.unknown, Self.unknown) }
         if network.checkingInternet && network.lastInternet == nil { return hop(.waiting, Self.checking) }
         switch network.internet {
-        case .online: return hop(.good, Self.working)
+        case .online: return hop(internetSlow ? .attention : .good, internetSlow ? Self.slow : Self.working)
         case .degraded: return hop(.attention, text("Partly working", "일부만 응답"), named: true)
         case .captive: return hop(.attention, Self.signIn, named: true)
         case .offline: return hop(.broken, Self.silent, named: true)
@@ -306,7 +325,7 @@ struct StatusReadout {
         switch reading {
         case let .reply(ms):
             let route = peer.relay.map { Phrase("DERP ", name: $0) } ?? Phrase(detail && peer.direct ? text("Direct", "직접 연결") : "")
-            return hop(ms >= 200 ? .attention : .good, ms >= 200 ? Self.slow : Self.working, connected ? route : time)
+            return hop(ms >= Reading.late ? .attention : .good, ms >= Reading.late ? Self.slow : Self.working, connected ? route : time)
         case .waiting: return hop(.waiting, Self.checking, time)
         case .timeout: return peer.losses > 1 ? named(.broken, Self.silent) : hop(.attention, reading.label, time)
         case .missing: return hop(.waiting, Self.checking)
@@ -329,8 +348,9 @@ struct StatusReadout {
         if peer.pendingSlow { return .waiting }
         if history.latest?.primary == false, network.tailscale != .missing, network.tailscale != .stopped { return .bypass }
         if let row = history.latest, row.active * 10 >= row.limit * 9 { return .crowded }
-        if let ms = phoneMs, ms >= 200 { return .phoneSlow }
-        if let ms = peer.latency, ms >= 200 { return .deviceSlow }
+        if history.misses > 0 || (phoneMs ?? 0) >= Reading.late { return .phoneSlow }
+        if internetSlow { return .internetSlow }
+        if peer.selected && peer.slow { return .deviceSlow }
         return nil
     }
 
@@ -365,7 +385,7 @@ struct StatusReadout {
         case .tailscaleDown: return text("Tailscale is not connected", "Tailscale 연결 끊김")
         case .deviceSilent: return text("Device is not replying", "기기 응답 없음")
         case .crowded: return text("Too many connections", "연결이 너무 많음")
-        case .phoneSlow, .deviceSlow, .waiting: return Self.slow
+        case .phoneSlow, .internetSlow, .deviceSlow, .waiting: return Self.slow
         case .bypass, nil: return Self.working
         }
     }
@@ -400,8 +420,11 @@ struct StatusReadout {
                         "Tailscale이 휴대폰을 쓰도록 이더넷 같은 다른 연결을 끄세요.")
         case .crowded: return text("Pause apps that use a lot of traffic.", "통신량이 많은 앱을 잠시 멈추세요.")
         case .phoneSlow:
-            return text("In zRelay on the phone, turn on “Keep the screen on, dimmed”.",
+            // One missed check has too many possible reasons for advice.
+            return history.misses > 0 ? "" : text("In zRelay on the phone, turn on “Keep the screen on, dimmed”.",
                         "휴대폰의 zRelay에서 ‘화면을 켠 채 어둡게’를 켜세요.")
+        case .internetSlow:
+            return text("Pause large uploads, or move the phone to a better signal.", "큰 업로드를 잠시 멈추거나 휴대폰을 신호가 좋은 곳으로 옮기세요.")
         case .phoneSilent, .noReport, .deviceSlow, .waiting, nil: return ""
         }
     }
@@ -1146,7 +1169,7 @@ final class NetworkPanel {
         }
         var quiet = phone([12500, 0])
         precondition(quiet.history.replies.last?.result == .loss && quiet.reading == .timeout, "Count a missed check")
-        precondition(quiet.issue == nil && quiet.bar == .mark("xmark", nil) && quiet.hops()[0].state == .attention)
+        precondition(quiet.title == text("Slow", "느림") && quiet.note.isEmpty && quiet.bar == .mark("xmark", nil) && quiet.hops()[0].state == .attention)
         precondition(Set(quiet.summary.split(separator: "\n")).count == quiet.summary.split(separator: "\n").count, quiet.summary)
         quiet = phone([12500, 0, 0, 0])
         let connected = text("Connected", "연결됨")
@@ -1227,15 +1250,31 @@ final class NetworkPanel {
         value.network.tailscale = .missing
         precondition(value.issue == nil)
 
-        // One timeout is a reading. Two in a row are a break. Neither is a time.
+        // One timeout is slow. Two in a row are a break. Neither is a time.
         let now = Date()
         value = StatusReadout(phase: .tunnel, network: net, history: history)
         value.peer.selected = true
         value.peer.fresh = true
         value.peer.history = [PeerSample(result: .loss, path: nil, at: now)]
-        precondition(value.reading == .timeout && value.bar == .mark("xmark", nil) && value.issue == nil)
+        precondition(value.reading == .timeout && value.bar == .mark("xmark", nil) && value.title == text("Slow", "느림"),
+                     "Nothing that timed out looks connected without a problem")
         value.peer.history.append(PeerSample(result: .loss, path: nil, at: now))
         precondition(value.issue == .deviceSilent && value.hops()[2].state == .broken)
+
+        // A phone that answers fast and an Internet that does not: the mobile
+        // network is slow. One fast reply in between does not change that.
+        value.peer.history = [101, 250, 469, -1, 523, 208, 264, 266, 273, -1, 90].map {
+            PeerSample(result: $0 < 0 ? .loss : .reply(latencyMs: $0, path: "ICMP"), path: nil, at: now)
+        }
+        value.peer.latency = 90
+        precondition(value.issue == .deviceSlow && value.note.isEmpty)
+        value.network.internetChecks = [WebObservation(code: 204, elapsedMs: 932), WebObservation(code: 204, elapsedMs: 632)]
+        precondition(value.issue == .internetSlow && value.title == text("Slow", "느림") && !value.note.isEmpty && !value.suggestsRetry)
+        precondition(value.hops().map { $0.state } == [.good, .attention, .good])
+        value.network.internetChecks[1] = WebObservation(code: 204, elapsedMs: 140)
+        precondition(value.issue == .deviceSlow && value.hops()[1].state == .good, "One slow site is not a slow network")
+        value.peer.history = [18, 320, 21, 19, 17].map { PeerSample(result: .reply(latencyMs: $0, path: "ICMP"), path: nil, at: now) }
+        precondition(value.issue == nil, "One late reply is over with the next one")
 
         // Only the chosen name gets shorter.
         let small = NSFont.systemFont(ofSize: 12)
