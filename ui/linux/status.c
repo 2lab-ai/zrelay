@@ -491,7 +491,7 @@ static void trouble_view(const Status *s, gint64 now, View *v) {
         hop(v, LAPTOP, BROKEN, TR("Not connected", "연결 안 됨"));
     }
     if (s->phase == FAILURE && s->running) {  // It is still on its way out.
-        if (status_overdue(s, now)) offer(v, CLOSE_WINDOW, TR("Close window", "창 닫기"));
+        if (status_overdue(s, now)) offer(v, QUIT, TR("Quit zRelay", "zRelay 종료"));
         return;
     }
     if (!why || !why->retried) act(v, why ? why->action : RETRY_NOW);
@@ -627,7 +627,7 @@ void status_view(const Status *s, gint64 now, View *v) {
             say(v, BROKEN, pick(why->title), TR("zRelay is still checking. If this laptop is offline without zRelay, restart it.",
                                                 "아직 확인하고 있습니다. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요."));
             hop(v, LAPTOP, BROKEN, pick(why->word));
-            offer(v, CLOSE_WINDOW, TR("Close window", "창 닫기"));
+            offer(v, QUIT, TR("Quit zRelay", "zRelay 종료"));
         }
         break;
     }

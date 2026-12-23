@@ -20,7 +20,7 @@ typedef enum { ASKS_MAYBE,   // the phone may share with a browser only
 // A symbol and a word always carry the state of a hop. Color repeats it.
 typedef enum { UNKNOWN, WAITING, GOOD, ATTENTION, BROKEN } Mark;
 enum { LAPTOP, PHONE, INTERNET, HOPS };
-typedef enum { NO_ACTION, CONNECT, SUBMIT, RETRY_NOW, PAIR_AGAIN, CLOSE_WINDOW } Action;
+typedef enum { NO_ACTION, CONNECT, SUBMIT, RETRY_NOW, PAIR_AGAIN, QUIT } Action;
 
 // Explains what the engine said: the place, what happened and what helps.
 typedef struct {
