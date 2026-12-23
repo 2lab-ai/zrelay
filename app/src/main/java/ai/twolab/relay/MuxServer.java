@@ -325,7 +325,7 @@ final class MuxServer implements Closeable {
     }
 
     /** A refusal comes from the other end, so the internet works. */
-    static boolean refused(Throwable e) {
+    private static boolean refused(Throwable e) {
         for (Throwable cause = e; cause != null; cause = cause.getCause()) {
             String message = cause.getMessage();
             if (message != null && (message.contains("ECONNREFUSED") || message.contains("Connection refused"))) return true;

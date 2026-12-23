@@ -672,7 +672,6 @@ public final class LocalProxy implements Closeable {
                     gate.heard(place);
                     progress.connect();
                 } catch (IOException | RuntimeException ex) {
-                    if (place != null && MuxServer.refused(ex)) gate.heard(place);
                     progress.fail(ex instanceof DialFailure ? ((DialFailure)ex).problem
                             : ex instanceof java.net.UnknownHostException ? Problem.DNS
                             : req.ping ? Problem.ECHO : req.udp ? Problem.DATAGRAM : Problem.CONNECT);
