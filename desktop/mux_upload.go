@@ -16,7 +16,9 @@ import (
 //
 // Nothing reports that speed, and it changes all the time. Small questions to
 // a server measure the line instead. They have to be ordinary data: phones send
-// an ICMP Echo and the first packet of a TCP connection ahead of the line.
+// an ICMP Echo and the first packet of a TCP connection ahead of the line. The
+// time to open the connection for the questions is therefore the round trip
+// without a line, even if there is one.
 type uploadPace struct {
 	mu   sync.Mutex
 	rate float64   // bytes per second, zero for no limit
@@ -28,12 +30,14 @@ type uploadPace struct {
 	}
 
 	watching bool
-	begun    time.Time // start of this watch
-	busy     time.Time // the last time that the upload was large enough for a line
-	blind    time.Time // no watch before this, because the server did not answer
-	heard    time.Time // the last answer, zero before the first one in this watch
+	begun    time.Time     // start of this watch
+	busy     time.Time     // the last time that the upload was large enough for a line
+	blind    time.Time     // no watch before this, because the server did not answer
+	silent   time.Duration // length of that pause
+	heard    time.Time     // the last answer, zero before the first one in this watch
 	asked    [uploadAsked]uploadQuestion
 	low      [6]time.Duration // shortest round trip in each of the last periods
+	nearby   time.Time        // until then somebody nearer than the server may open connections
 	period   int64
 
 	ramp   bool      // no line has formed yet, so look for the speed in large steps
@@ -51,25 +55,28 @@ type uploadQuestion struct {
 }
 
 const (
-	uploadTick   = 100 * time.Millisecond // between two questions
-	uploadSlots  = 10                     // one second
-	uploadAsked  = 30
-	uploadPeriod = 10 * time.Second
-	uploadBusy   = 64 << 10 // bytes in one second. Less than this forms no line.
-	uploadFirst  = 1 << 20  // bytes per second
-	uploadLeast  = uploadBusy
-	uploadLong   = 60 * time.Millisecond // a line of this length is too long
-	uploadShort  = 30 * time.Millisecond // up to this length there is room for more
-	uploadSlack  = 5 * time.Millisecond  // a timer may be this late
-	uploadDebt   = time.Second           // sent ahead of the line
-	uploadSettle = 1500 * time.Millisecond
-	uploadGiveUp = 30 * time.Second
-	uploadQuiet  = 3 * time.Second  // without a first answer
-	uploadDead   = 10 * time.Second // without another one
-	uploadRest   = 5 * time.Second  // with less than uploadBusy
-	uploadOld    = time.Minute      // what is known about the speed
-	uploadBlind  = time.Minute
-	uploadAge    = 60 * time.Millisecond // of a datagram in the line on the laptop
+	uploadTick      = 100 * time.Millisecond // between two questions
+	uploadSlots     = 10                     // one second
+	uploadAsked     = 30
+	uploadPeriod    = 10 * time.Second
+	uploadBusy      = 64 << 10 // bytes in one second. Less than this forms no line.
+	uploadFirst     = 1 << 20  // bytes per second
+	uploadLeast     = uploadBusy
+	uploadLong      = 60 * time.Millisecond // a line of this length is too long
+	uploadShort     = 30 * time.Millisecond // up to this length there is room for more
+	uploadSlack     = 5 * time.Millisecond  // a timer may be this late
+	uploadDebt      = time.Second           // sent ahead of the line
+	uploadSettle    = 1500 * time.Millisecond
+	uploadGiveUp    = 30 * time.Second
+	uploadNearby    = 5 * time.Minute
+	uploadRenew     = 45 * time.Second // less than the periods of low together
+	uploadQuiet     = 3 * time.Second  // without a first answer
+	uploadDead      = 10 * time.Second // without another one
+	uploadRest      = 5 * time.Second  // with less than uploadBusy
+	uploadOld       = time.Minute      // what is known about the speed
+	uploadBlind     = time.Minute
+	uploadBlindMost = 16 * time.Minute
+	uploadAge       = 60 * time.Millisecond // of a datagram in the line on the laptop
 )
 
 // reserve books n bytes from the line and returns when they may leave.
@@ -141,8 +148,6 @@ func (u *uploadPace) left(now time.Time, n int) bool {
 		return false
 	}
 	if u.rate == 0 || now.Sub(u.busy) > uploadOld {
-		// Start slowly. The first answers have to come before a line forms,
-		// or its length would look normal.
 		u.ramp = true
 		u.rate = max(u.rate, uploadFirst)
 		u.good = u.rate
@@ -171,24 +176,33 @@ func (u *uploadPace) ask(now time.Time) {
 	u.asked[len(u.asked)-1] = uploadQuestion{at: now}
 }
 
-// forget drops the questions, so that those without an answer do not look like a
-// line.
-func (u *uploadPace) forget() {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.asked = [uploadAsked]uploadQuestion{}
-}
-
 func (u *uploadPace) answer(asked, now time.Time) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.heard = now
+	u.heard, u.silent = now, 0
 	took := max(now.Sub(asked), 1)
 	for i := range u.asked {
 		if u.asked[i].at.Equal(asked) {
 			u.asked[i].took = took
 		}
 	}
+	u.normalLocked(now, took)
+}
+
+// opened takes the time to open the connection for the questions.
+func (u *uploadPace) opened(now time.Time, took time.Duration) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	// Nobody answers what was asked on the last connection. It must not look
+	// like a line.
+	u.asked = [uploadAsked]uploadQuestion{}
+	if now.After(u.nearby) {
+		u.normalLocked(now, took)
+	}
+}
+
+// normalLocked remembers the shortest round trips.
+func (u *uploadPace) normalLocked(now time.Time, took time.Duration) {
 	period := now.UnixNano() / int64(uploadPeriod)
 	for i := range min(period-u.period, int64(len(u.low))) {
 		u.low[uint64(period-i)%uint64(len(u.low))] = 0
@@ -263,7 +277,8 @@ func (u *uploadPace) steer(now time.Time) bool {
 	// the next watch starts at once, and a server that is gone does not matter.
 	switch {
 	case u.heard.IsZero() && now.Sub(u.begun) > uploadQuiet:
-		u.rate, u.watching, u.blind = 0, false, now.Add(uploadBlind)
+		u.silent = min(max(2*u.silent, uploadBlind), uploadBlindMost)
+		u.rate, u.watching, u.blind = 0, false, now.Add(u.silent)
 		return false
 	case !u.heard.IsZero() && now.Sub(u.heard) > uploadDead:
 		u.rate, u.watching = 0, false
@@ -281,6 +296,7 @@ func (u *uploadPace) steer(now time.Time) bool {
 			// Take the longer round trip as normal. If the phone still gets rid of
 			// old data, the round trip gets shorter after all.
 			u.line, u.ramp, u.since, u.low = false, true, now, [6]time.Duration{}
+			u.nearby = now.Add(uploadNearby)
 			return true
 		default:
 			u.good = max(u.good*.7, uploadLeast)
@@ -345,14 +361,15 @@ func (w *uploadWatch) hangUp() {
 	}
 }
 
-// dial opens the connection for the questions, at most once a second.
+// dial opens the connection for the questions, at most once a second. A new one
+// now and then tells again how long the round trip is without a line.
 func (w *uploadWatch) dial() bool {
-	if now := w.m.now(); now.Sub(w.dialed) < time.Second {
+	now := w.m.now()
+	if now.Sub(w.dialed) < time.Second {
 		return false
-	} else {
-		w.dialed = now
 	}
-	ctx, cancel := context.WithTimeout(w.m.ctx, time.Second)
+	w.dialed = now
+	ctx, cancel := context.WithTimeout(w.m.ctx, uploadQuiet)
 	defer cancel()
 	s, err := w.m.openTCP(ctx, uploadServer)
 	if err != nil {
@@ -362,17 +379,20 @@ func (w *uploadWatch) dial() bool {
 	s.c.mu.Lock()
 	s.ahead = true
 	s.c.mu.Unlock()
-	// Nobody answers what was asked on the last connection.
 	w.mu.Lock()
 	clear(w.asked)
 	w.mu.Unlock()
-	w.m.upload.forget()
+	opened := w.m.now()
+	w.m.upload.opened(opened, opened.Sub(now))
 	w.stream = s
 	go w.listen(s)
 	return true
 }
 
 func (w *uploadWatch) ask(id uint16) {
+	if w.m.now().Sub(w.dialed) > uploadRenew {
+		w.hangUp()
+	}
 	if w.stream == nil && !w.dial() {
 		return
 	}

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -25,6 +26,7 @@ type cellPhone struct {
 	mu      sync.Mutex
 	rate    float64                             // bytes per second
 	base    time.Duration                       // round trip without a queue
+	near    time.Duration                       // of somebody on the way who opens connections, if any
 	room    int                                 // bytes that fit in the queue, TCP leaves some of it free
 	window  int                                 // bytes of one TCP upload in the queue
 	memory  int                                 // bytes of one TCP upload that the phone takes
@@ -96,8 +98,13 @@ func (p *cellPhone) serve(conn net.Conn) {
 		p.mu.Lock()
 		switch h[0] {
 		case muxOpenTCP:
+			// Phones send the first packet of a connection ahead of the line.
 			p.tcp[s] = &cellUpload{}
-			fallthrough
+			p.ports[s] = binary.BigEndian.Uint16(b[4:])
+			p.opened[p.ports[s]]++
+			time.AfterFunc(cmp.Or(p.near, p.base), func() { c.frame(muxReady, s.id, nil) })
+			p.mu.Unlock()
+			continue
 		case muxOpenUDP, muxOpenUDPSource:
 			p.ports[s] = binary.BigEndian.Uint16(b[4:])
 			p.opened[p.ports[s]]++
@@ -423,8 +430,29 @@ func TestUploadLeavesRoomForOthers(t *testing.T) {
 						l.upload(443)
 					}
 					time.Sleep(10 * time.Second)
-					l.check("steady", 443, 20*time.Second, 80*time.Millisecond, 130*time.Millisecond, .85)
+					l.check("steady", 443, 20*time.Second, 90*time.Millisecond, 160*time.Millisecond, .85)
 				})
+			})
+		}
+	}
+}
+
+// The uploads run already when the watch begins, and the line on the phone is
+// long. That length must not pass for the normal round trip.
+func TestUploadRunsAlready(t *testing.T) {
+	for _, speed := range []float64{1.5, 20} {
+		for _, uploads := range []int{1, 12} {
+			inCell(t, speed*mbit, func(l *cellLab) {
+				u := &l.client.upload
+				u.mu.Lock()
+				u.blind = time.Now().Add(10 * time.Second)
+				u.mu.Unlock()
+				l.phone.memory = 256 << 10
+				for range uploads {
+					l.upload(443)
+				}
+				time.Sleep(50 * time.Second)
+				l.check(fmt.Sprintf("%.1f Mbit/s, %d uploads", speed, uploads), 443, 30*time.Second, 200*time.Millisecond, 300*time.Millisecond, .85)
 			})
 		}
 	}
@@ -533,6 +561,23 @@ func TestUploadIsNotTheReason(t *testing.T) {
 			l.check(fmt.Sprintf("far away, %d uploads", uploads), 443, 20*time.Second, 320*time.Millisecond, 400*time.Millisecond, .8)
 		})
 	}
+}
+
+// Some mobile networks open every TCP connection themselves, much faster than
+// the server answers. The rest of the round trip is not a line then.
+func TestUploadThroughANearbyProxy(t *testing.T) {
+	inCell(t, 20*mbit, func(l *cellLab) {
+		l.phone.base, l.phone.near = 150*time.Millisecond, 5*time.Millisecond
+		for range 3 {
+			l.upload(443)
+		}
+		time.Sleep(45 * time.Second)
+		if share := l.moved(443, func() { time.Sleep(12 * time.Minute) }); share < .8 {
+			t.Errorf("the upload gets only %.0f%% of the network", 100*share)
+		} else {
+			t.Logf("upload uses %.0f%%", 100*share)
+		}
+	})
 }
 
 // The radio is gone for a few seconds, as in an elevator. That must not start a

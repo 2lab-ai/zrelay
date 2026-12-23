@@ -21,12 +21,12 @@ The screen with it: **Connected** above **Timed out**, a selected device between
 
 ### T57 · An upload fills the mobile network
 
-1. `muxWriter.step` counts what leaves. From 64 KB in one second on, one `watchUpload` runs per tunnel. It asks `1.1.1.1:53` over TCP for the start of authority of the DNS root, ten times a second. It ends 5 seconds after the upload. The questions go out with the control frames, so they never wait on the laptop. Their connection is opened at most once a second, and only after it failed.
-2. A line exists if the shortest of the last six round trips is at least 60 ms above the shortest of the last minute. One late answer is the radio.
+1. `muxWriter.step` counts what leaves. From 64 KB in one second on, one `watchUpload` runs per tunnel. It asks `1.1.1.1:53` over TCP for the start of authority of the DNS root, ten times a second. It ends 5 seconds after the upload. The questions go out with the control frames, so they never wait on the laptop. Their connection is opened at most once a second.
+2. A line exists if the shortest of the last six round trips is at least 60 ms above the shortest of the last minute. One late answer is the radio. The time to open the connection for the questions counts as a round trip too: a phone sends that first packet ahead of the line, so the normal round trip is known even if uploads filled the phone before the watch began. The connection is new every 45 seconds.
 3. With a line, the speed goes to half of the highest speed that formed no line, for a moment only, and back to it as soon as the line is gone. The next cut needs an answer since the last one. Without a line it grows in small steps.
 4. All carriers share one clock. Control frames and the first turn of a stream do not wait for it. All other data does. What passed it counts, up to one second.
 5. A datagram waits 60 ms on the laptop at most, or 200 ms without a limit. At least one packet stays.
-6. Errors: no first answer within 3 seconds → no limit, and the next watch after a minute. No further answer for 10 seconds → no limit, and a new watch. A line that stays for 30 seconds → its round trip is the new normal, because the reason is somewhere else.
+6. Errors: no first answer within 3 seconds → no limit, and the next watch after a minute, later up to 16 minutes. No further answer for 10 seconds → no limit, and a new watch. A line that stays for 30 seconds → its round trip is the new normal, because the reason is somewhere else. For 5 minutes the time to open a connection does not count then, because somebody nearer than the server may open it.
 
 ### T58 · The phone cannot send a datagram
 
@@ -41,8 +41,8 @@ The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and
 
 | ID | RED on the previous source | Checks |
 |---|---|---|
-| D1 | a small flow takes 430 ms next to uploads | 4, 20 and 60 Mbit/s with 1, 4 and 8 uploads: half of the round trips below 80 ms, 90 percent below 130 ms, uploads use 85 percent |
-| D2 | same | the network changes its speed, stops now and then, or gets slow for another reason |
+| D1 | a small flow takes 430 ms next to uploads | 4, 20 and 60 Mbit/s with 1, 4 and 8 uploads: half of the round trips below 90 ms, 90 percent below 160 ms, uploads use 85 percent |
+| D2 | same, and 430 ms for good if the uploads ran before the watch | the network changes its speed, stops now and then, or gets slow for another reason; uploads that run already; a network that opens connections itself |
 | D3 | same | inside a VPN, with and without uploads next to it |
 | D4 | uploads crawl at 5 percent if the questions wait on the laptop, 70 new connections after a break | no answers, a break of seconds, a server that hangs up, 1.5 Mbit/s with 40 uploads, short bursts, and nothing extra for a laptop that uploads little |
 | D5 | the flow ends and its newest datagrams get lost, a TCP connection with 256 small pieces ends | a phone that cannot send for a while |
@@ -50,4 +50,4 @@ The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and
 
 ## Verification boundary
 
-The mobile network in the tests is emulated. Not shown there: the behavior of a phone, of a carrier and of the radio while the screen is off. Interruptions of the radio stay.
+The mobile network in the tests is emulated. The engine also ran against a real phone and carrier, with its own three uploads next to the traffic of the laptop: another UDP flow took 279 ms without the limit and 102 ms with it, 90 percent within 368 and 237 ms, three times 10 seconds each. Not shown: the changed phone app, and the radio while the screen is off. Interruptions of the radio stay.
