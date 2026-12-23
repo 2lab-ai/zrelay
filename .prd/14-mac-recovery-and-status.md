@@ -27,7 +27,7 @@ One administrator prompt covers one Connect session with one phone identity. Int
 
 ### T50 · The phone goes out of range and returns
 
-0. Menu shows **Connected** → **Reconnecting…** → **Connected**. No dialog.
+0. Menu shows **Connected** → **Reconnecting** → **Connected**. No dialog.
 1. Helper tick (`tunnelHost.serve`) → `timedProof` fails → consecutive misses reach the limit → tunnel ends → rollback → `lost`. While a tunnel is up, only the helper judges the phone and the local link. The menu judges the helper: a closed connection ends the session at once, and 30 seconds without link statistics, not counting sleep, take the tunnel down.
 2. `startNetworkHelper` control loop → `helperEvents` → `macMenu.connect` → `watchMac` marks the attempt recoverable, clears `current`, keeps the helper handle and searches.
 3. Discovery reply with the same pin → register → signed approval → `resume` request {endpoint, session, local, index} → helper pin check → `networks()` link check → `approvalProof` → TUN → routes → DNS → `ready` → UI `tunnel`.
@@ -60,9 +60,9 @@ One administrator prompt covers one Connect session with one phone identity. Int
 
 ### T55 · A panel that answers “where is it broken?”
 
-- Three named hops in order: **Phone**, **Internet**, **Tailscale**. Each has a name, a state word, a value and its age. An unnamed “Connected” is a defect.
-- First screen: overall state, elapsed time, the active round trip as the largest number, the three hops, down and up rates.
-- Interface names, flow counts, transport lanes, raw byte counts and explanations belong in the details window below the summary.
+- While connected, and while zRelay reconnects because the phone is gone, three named hops in order: **Phone**, **Internet**, **Tailscale**. A hop that is fine shows its symbol. Any other hop shows a mark, and a word if the title or the large number does not say it. VoiceOver reads a state word for every hop. Without Tailscale on the Mac there are two hops.
+- First screen: the state in a few words, the active round trip as the largest number with a small chart, the hops, and one sentence if the person has to do something. The sentence has its own place, so that a problem moves nothing.
+- Rates, byte counts, interface names, flow counts and transport lanes belong in the details window below the summary. Explanations are tooltips.
 
 ## Contract tests
 
@@ -76,7 +76,7 @@ One administrator prompt covers one Connect session with one phone identity. Int
 | C6 | lost primary ends the tunnel | primary is reinstalled in place; unavailable primary falls back and reports false |
 | C7 | no stall handling | stalled samples rebuild once, back off, and never rebuild on a slow phone proof |
 | C8 | `tailscale up` in the app source | no mutating Tailscale command remains |
-| C9 | unnamed tiles, icon-only item, permanent pill | renders in both languages and appearances, self-test of the visibility rule |
+| C9 | unnamed tiles, icon-only item, permanent pill | renders in both languages and appearances, self-test of the visibility rule, of the words for each line of Connect and against joined text |
 
 ## Verification boundary
 

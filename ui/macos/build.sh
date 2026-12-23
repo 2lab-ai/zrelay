@@ -17,7 +17,7 @@ for arch in arm64 x86_64; do
     lipo "$file" -verify_arch "$arch"
 done
 host="$(uname -m)"
-"$out/macos-${host/x86_64/amd64}" --self-test
+for locale in --en --ko; do "$out/macos-${host/x86_64/amd64}" --self-test "$locale"; done
 
 # Optional offline renders use the host architecture and never launch an app.
 if [[ -n "${ZRELAY_UI_FIXTURES:-}" ]]; then

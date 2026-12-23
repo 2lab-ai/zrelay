@@ -2,11 +2,9 @@ import AppKit
 import CoreLocation
 import Darwin
 
-#if NETWORK_FIXTURES
-let korean = CommandLine.arguments.contains("--ko")
-#else
-let korean = Locale.preferredLanguages.first?.hasPrefix("ko") == true
-#endif
+// The options are for the self-test and the offline renders.
+let korean = CommandLine.arguments.contains("--ko") ||
+    !CommandLine.arguments.contains("--en") && Locale.preferredLanguages.first?.hasPrefix("ko") == true
 let language = korean ? "ko" : "en"
 func text(_ en: String, _ ko: String) -> String { korean ? ko : en }
 
@@ -143,63 +141,10 @@ func pillFrame(housing: NSRect, content: CGFloat) -> NSRect {
 }
 
 enum Phase: String {
-    case idle, joining, searching, approval, connecting, tunnel, browser
+    case idle, joining, searching, approval, connecting, tunnel
     case disconnected, error, fatal, stopping
 
     var canPair: Bool { self == .searching || self == .approval || self == .error || self == .disconnected }
-    var failed: Bool { self == .error || self == .fatal }
-
-    var title: String {
-        switch self {
-        case .idle: return text("Not connected", "연결 안 됨")
-        case .joining: return text("Joining Wi-Fi…", "Wi-Fi 연결 중…")
-        case .searching: return text("Looking for your phone…", "휴대폰 찾는 중…")
-        case .approval: return text("Allow on your phone", "휴대폰 승인 대기 중")
-        case .connecting: return text("Connecting…", "연결 중…")
-        case .tunnel: return text("Connected · All apps", "연결됨 · 모든 앱")
-        case .browser: return text("Browser proxy ready", "브라우저 프록시 준비됨")
-        case .disconnected: return text("Trying again…", "다시 시도 중…")
-        case .error, .fatal: return text("Connection issue", "연결 문제")
-        case .stopping: return text("Disconnecting…", "연결 해제 중…")
-        }
-    }
-
-    func guidance(_ detail: String, prompt: Session.Prompt) -> String {
-        switch self {
-        case .idle:
-            return text("Choose Connect to find your phone.", "연결을 누르면 휴대폰을 찾습니다.")
-        case .disconnected:
-            return detail.isEmpty ? text("zRelay tries again by itself.", "자동으로 다시 시도합니다.") : detail
-        case .searching:
-            return detail.isEmpty ? text("On a different network? Scan the Wi-Fi QR code on your phone.",
-                                         "다른 네트워크에 있다면 휴대폰의 Wi-Fi QR 코드를 스캔하세요.") : detail
-        case .joining:
-            return text("Checking the Wi-Fi network from your phone.", "휴대폰에서 읽은 Wi-Fi를 확인하고 있습니다.")
-        case .approval:
-            return detail.isEmpty ? text("Match this Mac’s key and IP on your phone before allowing the connection.",
-                                         "휴대폰에서 이 Mac의 키와 IP를 대조한 뒤 연결을 허용하세요.") : detail
-        case .connecting:
-            switch prompt {
-            case .expected:
-                return text("macOS asks for an administrator password once. Enter it only in that system window.",
-                            "macOS가 관리자 암호를 한 번 묻습니다. 시스템 창에만 입력하세요.")
-            case .possible:
-                return text("Setting up the network. If macOS asks for permission, allow it in the system window.",
-                            "네트워크를 설정하고 있습니다. macOS가 권한을 물으면 시스템 창에서 허용하세요.")
-            case .unneeded:
-                return text("Restoring the connection. The same phone needs no password.",
-                            "연결을 복구하고 있습니다. 같은 휴대폰이라면 암호를 묻지 않습니다.")
-            }
-        case .browser:
-            return text("Check approval on your phone.", "휴대폰에서 승인 여부를 확인하세요.")
-        case .tunnel:
-            return text("All apps use the phone’s connection.", "모든 앱이 휴대폰 인터넷을 사용합니다.")
-        case .stopping:
-            return text("Restoring your network settings.", "네트워크 설정을 되돌리고 있습니다.")
-        case .error, .fatal:
-            return detail.isEmpty ? text("Try connecting again.", "다시 연결해 주세요.") : detail
-        }
-    }
 }
 
 // What this Connect process has been through. It decides whether the user has
@@ -210,43 +155,38 @@ struct Session {
     private var asked = false
     private var connected = false
     private var approving = false
-    private var since: TimeInterval?
-    private(set) var step = 0
+    private var lost = false
 
     // Set while a connection that worked is being restored.
-    var lostAt: TimeInterval? { connected ? since : nil }
+    var recovering: Bool { connected && lost }
 
-    mutating func enter(_ next: Phase, at now: TimeInterval) {
+    mutating func enter(_ next: Phase) {
         if phase == .connecting && next != .connecting { asked = true }
         phase = next
         switch next {
-        case .disconnected: since = since ?? now
-        case .tunnel, .browser:
+        case .disconnected: lost = true
+        case .tunnel:
             asked = true
             connected = true
             approving = false
-            since = nil
+            lost = false
         case .joining, .error:
             // Another phone, or a problem only the user can solve.
             connected = false
-            since = nil
-            step = 0
+            lost = false
         case .idle, .stopping, .fatal: self = Session()
-        case .searching: step = 0
-        case .approval:
-            // The phone may be another one, and that one needs a new prompt.
-            approving = true
-            step = 1
-        case .connecting: step = 2
+        // The phone may be another one, and that one needs a new prompt.
+        case .approval: approving = true
+        case .searching, .connecting: break
         }
     }
 
     // Retry during a tunnel ends it for a moment and keeps the approval.
-    mutating func retry(at now: TimeInterval) {
-        if phase == .tunnel { since = now }
+    mutating func retry() {
+        if phase == .tunnel { lost = true }
     }
 
-    var prompt: Prompt { lostAt != nil && !approving ? .unneeded : asked ? .possible : .expected }
+    var prompt: Prompt { recovering && !approving ? .unneeded : asked ? .possible : .expected }
 }
 
 struct Event {
@@ -431,7 +371,6 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var peer = PeerReadout()
     private var link = LinkHistory()
     private var barSight = BarSight()
-    private var connectedAt: TimeInterval?
     private let refreshItem = NSMenuItem()
     private let chooseItem = NSMenuItem()
     private let stopItem = NSMenuItem()
@@ -439,6 +378,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var automatic = false
     private var picker: CheckCancellation?
     private let detailsItem = NSMenuItem()
+    private let tailscaleItem = NSMenuItem()
     private let pillItem = NSMenuItem()
     // The first group follows the state, with the most useful action on top.
     private var stateItems: [NSMenuItem] = []
@@ -447,16 +387,13 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let scanItem = NSMenuItem()
     private let retryItem = NSMenuItem()
     private let checkItem = NSMenuItem()
-    private let errorItem = NSMenuItem()
     private var phase = Phase.idle
     private var detail = ""
+    private var announced = false
     private var session = Session()
     var pillChoice: (load: () -> Bool, save: (Bool) -> Void) = (
         { UserDefaults.standard.object(forKey: "pillBelowHousing") as? Bool ?? true },
         { UserDefaults.standard.set($0, forKey: "pillBelowHousing") })
-    var hasHousing: () -> Bool = {
-        NSScreen.screens.contains { $0.safeAreaInsets.top > 0 && $0.auxiliaryTopLeftArea != nil }
-    }
     var presentDetails: (RelayApp) -> Void = { $0.openDetails() }
     private var worker: Process?
     private var input: FileHandle?
@@ -528,67 +465,69 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         header.view = panel.view
         menu.addItem(header)
         menu.addItem(.separator())
-        panel.onCheck = { [weak self] in self?.refreshNetwork() }
 
-        func add(_ row: NSMenuItem, _ name: String, _ icon: String?, _ action: Selector, key: String = "") {
+        let tailscale = NSMenu()
+        tailscale.autoenablesItems = false
+        func add(_ row: NSMenuItem, _ name: String, _ action: Selector?, key: String = "", to menu: NSMenu? = nil) {
             row.title = name
             row.target = self
             row.action = action
             row.keyEquivalent = key
-            if let icon = icon { row.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil) }
-            menu.addItem(row)
+            (menu ?? self.menu).addItem(row)
         }
-        add(scanItem, text("Scan Wi-Fi QR code…", "Wi-Fi QR 코드 스캔…"), "qrcode.viewfinder", #selector(scanWiFi))
-        add(codeItem, text("Use six-digit code…", "6자리 코드로 확인…"), "key", #selector(pair))
-        add(retryItem, text("Retry connection", "연결 다시 시도"), "arrow.clockwise", #selector(retry), key: "r")
-        add(errorItem, text("Show details…", "자세히 보기…"), "info.circle", #selector(showError))
-        add(connectItem, "", "power", #selector(toggle))
-        stateItems = [scanItem, codeItem, retryItem, errorItem, connectItem]
+        add(scanItem, text("Scan Wi-Fi QR code…", "Wi-Fi QR 코드 스캔…"), #selector(scanWiFi))
+        add(codeItem, text("Use six-digit code…", "6자리 코드로 확인…"), #selector(pair))
+        add(retryItem, text("Retry", "다시 시도"), #selector(retry), key: "r")
+        add(connectItem, "", #selector(toggle))
+        stateItems = [scanItem, codeItem, retryItem, connectItem]
         menu.addItem(.separator())
-        add(detailsItem, text("Network details…", "네트워크 상세 정보…"), "chart.bar", #selector(showNetwork), key: "i")
-        add(refreshItem, "", "arrow.triangle.2.circlepath", #selector(refreshNetwork))
-        refreshItem.toolTip = text("Check Google and Cloudflare over HTTPS, read local Tailscale status and refresh the selected device.",
-                                   "Google과 Cloudflare의 HTTPS 응답과 로컬 Tailscale 상태, 선택한 기기의 ping을 확인합니다.")
-        add(chooseItem, "", "scope", #selector(choosePeer))
-        add(stopItem, text("Stop peer ping", "기기 ping 중지"), "stop.circle", #selector(stopPeer))
-        add(checkItem, "", "stethoscope", #selector(check))
-        checkItem.toolTip = text("Check whether the Homebrew Tailscale daemon reaches its control server. This changes nothing.",
-                                 "Homebrew Tailscale 데몬이 제어 서버에 연결되는지 확인합니다. 설정은 바꾸지 않습니다.")
+        add(detailsItem, text("Network details…", "네트워크 상세 정보…"), #selector(showNetwork), key: "i")
+        add(refreshItem, text("Refresh network and ping", "네트워크 및 ping 새로 고침"), #selector(refreshNetwork))
+        refreshItem.toolTip = text("Contacts Google and Cloudflare. This may use mobile data.",
+                                   "Google과 Cloudflare에 요청을 보냅니다. 모바일 데이터를 사용할 수 있습니다.")
+        add(automaticItem, text("Automatic HTTPS checks", "HTTPS 자동 확인"), #selector(toggleAutomatic))
+        automaticItem.toolTip = text("Contacts Google and Cloudflare every 30 seconds. This may use mobile data.",
+                                     "30초마다 Google과 Cloudflare에 요청을 보냅니다. 모바일 데이터를 사용할 수 있습니다.")
+        add(tailscaleItem, "Tailscale", nil)
+        tailscaleItem.submenu = tailscale
+        add(chooseItem, text("Choose device…", "기기 선택…"), #selector(choosePeer), to: tailscale)
+        add(stopItem, text("Stop ping", "ping 중지"), #selector(stopPeer), to: tailscale)
+        add(checkItem, text("Check control path…", "제어 경로 검사…"), #selector(check), to: tailscale)
         menu.addItem(.separator())
-        add(automaticItem, text("Automatic HTTPS checks", "HTTPS 자동 확인"), nil, #selector(toggleAutomatic))
-        automaticItem.toolTip = text("Contact Google and Cloudflare every 30 seconds while enabled. This may use mobile data.",
-                                     "켜 두면 30초마다 Google과 Cloudflare에 요청을 보냅니다. 모바일 데이터를 사용할 수 있습니다.")
-        add(pillItem, text("Show below the camera if hidden", "카메라에 가리면 아래에 표시"), nil, #selector(togglePill))
+        add(pillItem, text("Show below the camera if hidden", "카메라에 가리면 아래에 표시"), #selector(togglePill))
         pillItem.toolTip = text("If the camera housing hides the menu bar item, show it in a small capsule below the housing.",
                                 "카메라 영역이 메뉴 막대 항목을 가리면 바로 아래에 작게 표시합니다.")
-        menu.addItem(.separator())
-        add(NSMenuItem(), text("Quit zRelay", "zRelay 종료"), nil, #selector(quit), key: "q")
+        add(NSMenuItem(), text("Quit zRelay", "zRelay 종료"), #selector(quit), key: "q")
     }
 
     func menuWillOpen(_ menu: NSMenu) { panel.menuOpen = true }
 
     func menuDidClose(_ menu: NSMenu) {
         panel.menuOpen = false
-        arrange()
+        refresh()
     }
 
-    private var recovering: Bool { session.lostAt != nil }
     private var available: Bool { worker != nil && phase != .stopping && phase != .fatal }
 
     private var stateOrder: [NSMenuItem] {
-        switch phase {
-        case .approval: return [codeItem, scanItem, retryItem, errorItem, connectItem]
-        case .fatal: return [connectItem, errorItem, retryItem, scanItem, codeItem]
-        case .error where !joinFailed, .disconnected: return [retryItem, scanItem, codeItem, errorItem, connectItem]
-        case .tunnel where !readout.suggestsRetry, .connecting where !recovering, .browser:
-            return [connectItem, retryItem, scanItem, codeItem, errorItem]
-        case .tunnel: return [retryItem, connectItem, scanItem, codeItem, errorItem]
-        default: return recovering ? [retryItem, scanItem, codeItem, errorItem, connectItem] :
-            [scanItem, codeItem, retryItem, errorItem, connectItem]
-        }
+        if phase == .tunnel { return (readout.suggestsRetry ? [retryItem, connectItem] : [connectItem, retryItem]) + [scanItem, codeItem] }
+        return joinFailed ? [scanItem, codeItem, retryItem, connectItem] : [retryItem, scanItem, codeItem, connectItem]
     }
 
-    // Rows do not move under the pointer while the menu is open.
+    // Nothing to try again while Connect looks for the phone the first time
+    // or waits for the first answer.
+    private var canRetry: Bool {
+        available && phase != .joining && (session.recovering || [.tunnel, .disconnected, .error].contains(phase) ||
+            phase == .searching && !detail.isEmpty)
+    }
+
+    // Rows do not move under the pointer while the menu is open. One that no
+    // longer applies stops working and goes away later.
+    private func show(_ row: NSMenuItem, if applies: Bool, enabled: Bool = true) {
+        if !panel.menuOpen { row.isHidden = !applies }
+        row.isEnabled = applies && enabled
+    }
+
     private func arrange() {
         let wanted = stateOrder
         guard !panel.menuOpen, wanted != stateItems, let top = menu.items.firstIndex(where: { stateItems.contains($0) }) else { return }
@@ -599,17 +538,15 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refresh() {
         let running = worker != nil
-        connectItem.title = running ? text("Disconnect", "연결 해제") : text("Connect", "연결")
+        connectItem.title = !running ? text("Connect", "연결") : phase == .tunnel || phase == .stopping ?
+            text("Disconnect", "연결 해제") : text("Cancel", "취소")
         connectItem.isEnabled = !running || available
-        scanItem.isHidden = !available || !phase.canPair
+        let pairs = available && phase.canPair
+        show(scanItem, if: pairs, enabled: scanner == nil)
         // The code confirms a phone for the first time. It has no use while
         // the same phone is being found again.
-        codeItem.isHidden = scanItem.isHidden || joinFailed || (recovering && phase != .approval)
-        scanItem.isEnabled = scanner == nil
-        codeItem.isEnabled = scanner == nil
-        retryItem.isHidden = !available || phase == .joining
-        retryItem.isEnabled = !retryItem.isHidden && scanner == nil
-        errorItem.isHidden = !phase.failed
+        show(codeItem, if: pairs && !joinFailed && (!session.recovering || phase == .approval), enabled: scanner == nil)
+        show(retryItem, if: canRetry, enabled: scanner == nil)
         updateNetwork()
     }
 
@@ -623,9 +560,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         let now = ProcessInfo.processInfo.systemUptime
         return StatusReadout(phase: phase, detail: detail, network: snapshot, history: link, silence: link.silence(at: now), peer: peer,
-                             automatic: automatic,
-                             duration: connectedAt.map { now - $0 }, outage: session.lostAt.map { now - $0 },
-                             prompt: session.prompt, step: session.step, now: Date())
+                             recovering: session.recovering, prompt: session.prompt)
     }
 
     private func updateNetwork() {
@@ -644,30 +579,25 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.setAccessibilityLabel(value.summary)
         }
         pillPanel?.pill.update(value)
-        refreshItem.title = snapshot.checkingInternet ? text("Checking network…", "네트워크 확인 중…") :
-            text("Refresh network and ping", "네트워크 및 ping 새로 고침")
-        refreshItem.isEnabled = !snapshot.checkingInternet
-        chooseItem.title = picker != nil ? text("Reading devices…", "기기 목록 확인 중…") :
-            text("Choose a Tailscale device…", "Tailscale 기기 선택…")
+        show(refreshItem, if: phase == .tunnel, enabled: !snapshot.checkingInternet)
+        show(tailscaleItem, if: snapshot.tailscale != .missing)
         chooseItem.isEnabled = picker == nil
-        chooseItem.isHidden = snapshot.tailscale == .missing
         stopItem.isHidden = !peer.selected
-        checkItem.title = diagnostic == nil ? text("Check Tailscale control path…", "Tailscale 제어 경로 검사…") : text("Checking…", "검사 중…")
-        checkItem.isHidden = phase != .tunnel || snapshot.tailscale == .missing || value.history.latest?.primary != true
+        checkItem.isHidden = phase != .tunnel || value.history.latest?.primary != true
         checkItem.isEnabled = diagnostic == nil
         automaticItem.state = automatic ? .on : .off
         pillItem.state = pillChoice.load() ? .on : .off
-        pillItem.isHidden = !hasHousing()
+        // The capsule and its switch are only for a Mac that hides the item.
+        show(pillItem, if: placer.placement == .pill || !pillChoice.load())
     }
 
-    private var ready: Bool { phase == .tunnel || phase == .browser }
-    private var primaryItem: NSMenuItem? { ready ? retryItem : stateOrder.first { !$0.isHidden } }
+    private var primaryItem: NSMenuItem? { phase == .tunnel ? retryItem : stateOrder.first { !$0.isHidden } }
 
     // The window offers the first action of the menu. Approval happens on the
     // phone, so there is nothing to press here. While connected the buttons
     // keep their places and only the emphasis follows the state.
     private func offerPrimary(_ window: NetworkPanel?) {
-        let main = primaryItem
+        let main = primaryItem, ready = phase == .tunnel
         window?.setPrimary(phase == .approval ? nil : main?.title, enabled: main?.isEnabled == true,
                            isDefault: ready ? readout.suggestsRetry : main !== connectItem || worker == nil,
                            disconnects: ready)
@@ -761,13 +691,16 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showNetwork() { presentDetails(self) }
 
-    // The window follows its content and keeps its top edge in place.
+    // The window grows with its content and keeps its top edge in place. It
+    // gives back height when it opens again, so that a lost connection does
+    // not move the buttons.
     private func fitDetails() {
         guard let window = detailsWindow, let content = details, let screen = window.screen ?? NSScreen.main else { return }
         let area = safeVisibleFrame(screenFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaInsets: screen.safeAreaInsets)
         let wanted = window.frameRect(forContentRect: NSRect(origin: .zero, size: content.fittingSize)).height
         let height = min(wanted, area.height - 32)
-        guard height > 0, abs(window.frame.height - height) > 1 else { return }
+        let change = height - window.frame.height
+        guard height > 0, change > 1 || (change < -1 && !window.isVisible) else { return }
         let bottom = max(area.minY + 16, window.frame.maxY - height)
         window.setFrame(NSRect(x: window.frame.minX, y: bottom, width: window.frame.width, height: height), display: true)
     }
@@ -775,7 +708,8 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openDetails() {
         if detailsWindow == nil {
             let content = NetworkPanel(detail: true)
-            content.onCheck = { [weak self] in self?.refreshNetwork() }
+            content.update(readout)
+            content.view.setFrameSize(content.fittingSize)
             content.onRefresh = { [weak self] in self?.refreshNetwork() }
             content.onPrimary = { [weak self] in self?.pressPrimary() }
             content.onDisconnect = { [weak self] in self?.disconnect() }
@@ -815,21 +749,23 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func promptForPeer(_ choices: [PeerChoice]) {
+    static func peerPrompt(_ choices: [PeerChoice]) -> (NSAlert, NSPopUpButton, NSTextField) {
         let prompt = NSAlert()
-        prompt.messageText = text("Monitor a Tailscale device", "Tailscale 기기 ping 측정")
-        prompt.informativeText = text("Choose a device or enter its Tailscale IPv4 address. zRelay measures ping and checks the path until you stop or quit. The selection stays in memory.",
-                                      "기기를 선택하거나 Tailscale IPv4 주소를 입력하세요. 중지하거나 앱을 종료할 때까지 ping과 경로를 확인합니다. 선택은 메모리에만 보관합니다.")
+        prompt.messageText = text("Ping a Tailscale device", "Tailscale 기기 ping")
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 67))
         let list = NSPopUpButton(frame: NSRect(x: 0, y: 35, width: 320, height: 28), pullsDown: false)
         list.setAccessibilityLabel(text("Tailscale device", "Tailscale 기기"))
-        for choice in choices { list.addItem(withTitle: choice.name + " · " + choice.ip) }
+        for choice in choices {
+            let row = NSMenuItem(title: choice.name, action: nil, keyEquivalent: "")
+            row.toolTip = choice.ip
+            list.menu?.addItem(row)
+        }
         if choices.isEmpty {
-            list.addItem(withTitle: text("No devices found. Enter an IP below.", "기기를 찾을 수 없습니다. 아래에 IP를 입력하세요."))
+            list.addItem(withTitle: text("No devices found", "기기를 찾지 못함"))
             list.isEnabled = false
         }
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.placeholderString = text("Or enter a Tailscale IP · 100.x.x.x", "또는 Tailscale IP 입력 · 100.x.x.x")
+        field.placeholderString = text("Or a Tailscale IP, 100.x.x.x", "또는 Tailscale IP, 100.x.x.x")
         field.setAccessibilityLabel(text("Tailscale IPv4 address", "Tailscale IPv4 주소"))
         box.addSubview(list)
         box.addSubview(field)
@@ -837,6 +773,11 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prompt.addButton(withTitle: text("Start ping", "ping 시작"))
         prompt.addButton(withTitle: text("Cancel", "취소"))
         prompt.window.initialFirstResponder = choices.isEmpty ? field : list
+        return (prompt, list, field)
+    }
+
+    private func promptForPeer(_ choices: [PeerChoice]) {
+        let (prompt, list, field) = Self.peerPrompt(choices)
         NSApp.activate(ignoringOtherApps: true)
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
         let input = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -863,13 +804,10 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ackDeadline = nil
         }
         if phase != value {
-            if value == .tunnel || phase == .tunnel || value == .browser || phase == .browser {
-                monitor.networkChanged()
-            }
+            if value == .tunnel || phase == .tunnel { monitor.networkChanged() }
             link = LinkHistory(startedAt: ProcessInfo.processInfo.systemUptime)
-            connectedAt = (value == .tunnel || value == .browser) ? ProcessInfo.processInfo.systemUptime : nil
         }
-        session.enter(value, at: ProcessInfo.processInfo.systemUptime)
+        session.enter(value)
         phase = value
         detail = message
         refresh()
@@ -899,6 +837,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         worker = process
         input = upstream.fileHandleForWriting
+        announced = false
         display(.searching)
 
         // Drain stdout before processing termination so the last failure survives
@@ -948,7 +887,11 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updateNetwork()
             return
         }
-        display(event.phase, event.detail)
+        // A search first says that it runs. What it says next is that there is
+        // no phone, and what to check.
+        let looking = event.phase == .searching && !announced
+        announced = event.phase == .searching
+        display(event.phase, looking ? "" : event.detail)
     }
 
     private func finished(_ process: Process) {
@@ -970,6 +913,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func send(_ line: String) {
+        announced = false
         guard let pipe = input else { return }
         do {
             try pipe.write(contentsOf: Data((line + "\n").utf8))
@@ -982,7 +926,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func retry() {
         guard retryItem.isEnabled else { return }
-        session.retry(at: ProcessInfo.processInfo.systemUptime)
+        session.retry()
         display(.searching)
         send("r")
     }
@@ -999,7 +943,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let result = result, self.worker === process, self.phase.canPair, !self.quitting else { return }
             switch result {
             case let .success(wifi): self.beginJoin(wifi)
-            case let .failure(error): self.show(Phase.error.title, error.message, warning: true)
+            case let .failure(error): self.show(Problem(error.message))
             }
         }
     }
@@ -1016,7 +960,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self = self, let task = task, self.joinTask === task,
                   self.worker === process, self.pendingQR != nil else { return }
             self.disconnect()
-            self.show(Phase.error.title, JoinError.timeout.message, warning: true)
+            self.show(Problem(JoinError.timeout.message))
         }
         ackDeadline = deadline
         DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: deadline)
@@ -1031,15 +975,10 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     static func codePrompt(invalid: Bool) -> (NSAlert, NSSecureTextField) {
         let prompt = NSAlert()
-        prompt.icon = NSImage(systemSymbolName: "key", accessibilityDescription: nil)
         prompt.messageText = invalid ? text("Enter exactly six digits", "숫자 6자리를 입력하세요") :
-            text("Confirm the phone", "휴대폰 확인")
-        prompt.informativeText = text(
-            "Use the code in zRelay on your phone. It changes every 30 seconds. You still need to allow this Mac on the phone.",
-            "휴대폰의 zRelay에 표시된 코드를 입력하세요. 30초마다 바뀝니다. 휴대폰에서 이 Mac을 승인해야 연결됩니다.")
+            text("Enter the six-digit code from zRelay on your phone", "휴대폰의 zRelay에 보이는 6자리 코드를 입력하세요")
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 265, height: 26))
-        field.placeholderString = text("Six digits", "숫자 6자리")
-        field.setAccessibilityLabel(field.placeholderString)
+        field.setAccessibilityLabel(text("Six-digit code", "6자리 코드"))
         prompt.accessoryView = field
         prompt.addButton(withTitle: text("Confirm", "확인"))
         prompt.addButton(withTitle: text("Cancel", "취소"))
@@ -1080,9 +1019,9 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.runModal()
     }
 
-    @objc private func showError() {
-        show(phase.title, readout.note, warning: true)
-    }
+    private func show(_ problem: Problem) { show(problem.title, problem.help, warning: true) }
+
+    private func showError() { show(Problem(detail)) }
 
     private func cancelCheck() {
         diagnostic?.cancel()
@@ -1135,7 +1074,6 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menu(showing value: StatusReadout, joinFailure: Bool) -> NSMenu {
         pillChoice = ({ true }, { _ in })
-        hasHousing = { value.connected }
         setupMenu()
         worker = value.phase == .idle ? nil : Process()
         shown = value
@@ -1145,9 +1083,9 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         snapshot = value.network
         peer = value.peer
         link = value.history
-        if value.outage != nil {
-            session.enter(.tunnel, at: 0)
-            session.enter(.disconnected, at: 0)
+        if value.recovering {
+            session.enter(.tunnel)
+            session.enter(.disconnected)
         }
         refresh()
         return menu
@@ -1171,32 +1109,19 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         precondition(opened == 2, "Reopening must show the details window")
         var saved = true
         pillChoice = ({ saved }, { saved = $0 })
-        hasHousing = { true }
         setupMenu()
         refresh()
-        precondition(stateOrder.first { !$0.isHidden } === connectItem && scanItem.isHidden && retryItem.isHidden &&
-                     checkItem.isHidden && stopItem.isHidden, "Show only actions that apply")
-        precondition(pillItem.state == .on)
+        precondition(stateOrder.first { !$0.isHidden } === connectItem && connectItem.title == text("Connect", "연결") &&
+                     [scanItem, codeItem, retryItem, refreshItem, checkItem, stopItem].allSatisfy { $0.isHidden },
+                     "Show only actions that apply")
+        precondition(pillItem.state == .on && pillItem.isHidden, "Nothing hides the item here")
         togglePill()
-        precondition(!saved && pillItem.state == .off)
+        precondition(!saved && pillItem.state == .off && !pillItem.isHidden, "The capsule can always come back")
         worker = Process()
         let pipe = Pipe()
         input = pipe.fileHandleForWriting
-        func shown(_ text: String) -> Bool { panel.labels.contains { $0.stringValue == text } }
-        for phase in [Phase.searching, .approval, .error] {
-            display(phase, "Phone identity changed. Mac 12CD-3456-78EF · 192.168.49.212 · Check both on the phone and allow.")
-            precondition(!codeItem.isHidden && !scanItem.isHidden && !retryItem.isHidden && retryItem.isEnabled,
-                         "Recovery and fallback must remain available")
-            precondition(shown(text("Phone", "휴대폰")), "Keep the hops visible while pairing")
-            if phase == .approval {
-                precondition(shown("12CD-3456-78EF") && shown("192.168.49.212") &&
-                             panel.labels.contains { $0.stringValue.hasPrefix("Phone identity changed.") },
-                             "Show both values to compare and the reason")
-            } else {
-                precondition(shown(detail), "Details must be visible in the menu")
-            }
-            precondition(panel.clipped.isEmpty, "Text must fit: \(panel.clipped)")
-        }
+        checkWords()
+        display(.error, "Phone identity changed.")
         precondition(menu.items.first { stateItems.contains($0) && !$0.isHidden } === retryItem, "Put the useful action first")
         precondition(!submitCode("00000") && submitCode("001234"))
         let pin = String(repeating: "ABCD0123", count: 8)
@@ -1245,13 +1170,8 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         handle(ack, from: worker!)
         callback?(nil)
         precondition(phase == .searching)
-        display(.browser)
-        precondition(checkItem.isHidden && codeItem.isHidden && scanItem.isHidden && !submitCode("001234"))
         func rows() -> [NSMenuItem] { menu.items.filter { stateItems.contains($0) && !$0.isHidden } }
         let window = NetworkPanel(detail: true)
-        offerPrimary(window)
-        precondition(rows() == [connectItem, retryItem] && window.buttons == [retryItem.title, connectItem.title],
-                     "Keep Disconnect in the window for the browser proxy")
         display(.tunnel, "192.168.49.1")
         precondition(checkItem.isHidden, "Wait for the reported route")
         let stats = Event(Array(("@zrelay\tlinkstats\t" + testStats).utf8))!
@@ -1261,11 +1181,18 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Retry stays within reach during a tunnel. A break puts it first.
         precondition(!retryItem.isHidden && retryItem.isEnabled, "Retry must stay available while connected")
         precondition(rows() == [connectItem, retryItem] && connectItem.title == text("Disconnect", "연결 해제"))
+        precondition(codeItem.isHidden && scanItem.isHidden && !submitCode("001234"))
         snapshot.tailscale = .offline
         menuWillOpen(menu)
         updateNetwork()
         precondition(rows() == [connectItem, retryItem], "Rows must not move in an open menu")
+        display(.approval, "Mac 12CD-3456-78EF · 192.168.49.212")
+        precondition(rows() == [connectItem, retryItem] && !refreshItem.isHidden && !refreshItem.isEnabled,
+                     "A row that no longer applies stops working in its place")
         menuDidClose(menu)
+        precondition(rows() == [scanItem, codeItem, connectItem] && refreshItem.isHidden)
+        display(.tunnel, "192.168.49.1")
+        handle(stats, from: worker!)
         precondition(rows() == [retryItem, connectItem] && connectItem.isEnabled, "Put Retry first for a break")
         offerPrimary(window)
         precondition(window.buttons == [retryItem.title, connectItem.title], "Offer both in the window")
@@ -1291,34 +1218,93 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stopPeer()
         precondition(!named() && stopItem.isHidden && link.latest?.active == 6)
 
-        // A lost link recovers on its own: no request to act, no password.
-        let promise = text("password", "암호")
+        // A lost link recovers on its own: no request to act.
+        let calm = text("Reconnecting", "다시 연결 중")
         for step in ["disconnected\t", "searching\tJoin the Wi-Fi shown on your phone.", "connecting\t192.168.49.1"] {
             handle(Event(Array(("@zrelay\t" + step).utf8))!, from: worker!)
-            precondition(readout.title == StatusReadout.reconnecting && readout.note.contains(promise) &&
-                         readout.hops[0].state == .waiting && codeItem.isHidden, "Recovery must stay calm: \(step)")
+            precondition(readout.title == calm && readout.note.isEmpty && readout.prompt == .unneeded && codeItem.isHidden &&
+                         !retryItem.isHidden, "Recovery must stay calm: \(step)")
         }
         precondition(link.latest == nil && !hidden.hasHistory && checkItem.isHidden)
         display(.approval, "Phone identity changed. Mac 12CD-3456-78EF · 192.168.49.212 · Check both on the phone and allow.")
         display(.connecting, "192.168.49.1")
-        precondition(recovering && !readout.note.contains(promise) && readout.note.contains("macOS"),
-                     "Another phone needs a new prompt")
+        precondition(session.recovering && readout.prompt == .possible, "Another phone needs a new prompt")
         display(.tunnel, "192.168.49.1")
-        precondition(!recovering && readout.outage == nil)
+        precondition(!session.recovering)
         handle(stats, from: worker!)
         retry()
         handle(stats, from: worker!)
         precondition(link.latest == nil)
         precondition(phase == .searching && checkItem.isHidden)
         // Retry from a tunnel keeps the approval, so it is a recovery.
-        precondition(readout.title == StatusReadout.reconnecting && readout.note.contains(promise))
+        precondition(readout.title == calm && readout.note.isEmpty)
         display(.connecting, "192.168.49.1")
         precondition(!retryItem.isHidden && retryItem.isEnabled && readout.prompt == .unneeded)
         disconnect()
-        precondition(phase == .stopping && !connectItem.isEnabled)
+        precondition(phase == .stopping && !connectItem.isEnabled && readout.note.isEmpty)
         try! pipe.fileHandleForWriting.close()
         precondition(pipe.fileHandleForReading.readDataToEndOfFile() == Data(("code 001234\nexpect \(pin)\nr\n" +
             "expect \(pin)\nr\nexpect \(secondPin)\nr\nexpect \(secondPin)\nexpect \(secondPin)\nr\nr\nq\n").utf8))
+    }
+
+    // What people see for the lines of Connect, in the words that it sends.
+    private func checkWords() {
+        let lost = text("Lost contact with the phone. Trying again.", "휴대폰과 연결이 끊겼습니다. 다시 시도하고 있습니다.")
+        let missing = text("Phone not found. Turn on All apps, restart sharing and check Wi-Fi and Local Network permission.",
+                           "휴대폰을 찾지 못했습니다. 모든 앱을 켜고 공유를 다시 시작한 뒤 Wi-Fi와 로컬 네트워크 권한을 확인하세요.")
+        let help = text("Turn on All apps, restart sharing and check Wi-Fi and Local Network permission.",
+                        "모든 앱을 켜고 공유를 다시 시작한 뒤 Wi-Fi와 로컬 네트워크 권한을 확인하세요.")
+        let approval = text("Mac 12CD-3456-78EF · 192.168.49.212 · Check both on the phone and allow.",
+                            "Mac 12CD-3456-78EF · 192.168.49.212 · 휴대폰에서 두 값을 확인하고 승인하세요.")
+        let changed = text("Phone identity changed.", "휴대폰 식별자가 바뀌었습니다."), match = text("Allow only if both match.", "둘 다 같을 때만 승인하세요.")
+        let vpn = text("Check the phone's Wi-Fi link and other VPN routes.", "휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요.")
+        let reconnecting = text("Reconnecting", "다시 연결 중"), allow = text("Allow on your phone", "휴대폰에서 승인하세요")
+        let cancel = text("Cancel", "취소"), silent = text("No reply", "응답 없음"), window = NetworkPanel(detail: true)
+        display(.searching)
+        for (line, title, note, filled) in [
+            ("searching\t" + text("Join the Wi-Fi shown on your phone. Check Local Network access if the phone is missing.",
+                                  "휴대폰에 표시된 Wi-Fi에 연결하세요. 찾지 못하면 로컬 네트워크 권한을 확인하세요."),
+             text("Looking for your phone", "휴대폰 찾는 중"), "", scanItem.title),
+            ("searching\t" + missing, text("Phone not found", "휴대폰을 찾지 못함"), help, retryItem.title),
+            ("approval\t" + approval, allow, match, nil),
+            ("approval\t" + changed + " " + approval, allow, changed + " " + match, nil),
+            ("connecting\t192.168.49.1", text("Allow zRelay-Connect", "zRelay-Connect를 허용하세요"),
+             text("The permission lasts until you disconnect.", "허용한 권한은 연결을 해제할 때까지 유지됩니다."), nil),
+            ("disconnected\t" + text("No approval yet. Open zRelay on your phone.", "아직 승인되지 않았습니다. 휴대폰에서 zRelay를 여세요."),
+             text("No approval yet", "아직 승인되지 않았습니다"), text("Open zRelay on your phone.", "휴대폰에서 zRelay를 여세요."), retryItem.title),
+            ("connecting\t192.168.49.1", text("Connecting", "연결 중"), "", nil),
+            ("tunnel\t192.168.49.1", text("Connected", "연결됨"), "", nil),
+            ("disconnected\t" + lost, reconnecting, "", retryItem.title),
+            ("disconnected\t" + missing, reconnecting, help, retryItem.title),
+            ("disconnected\t" + vpn, reconnecting, vpn, retryItem.title),
+            ("connecting\t192.168.49.1", reconnecting, "", retryItem.title),
+            ("tunnel\t192.168.49.1", text("Connected", "연결됨"), "", nil),
+            ("error\t" + text("The phone declined this Mac.", "휴대폰에서 이 Mac의 연결을 거절했습니다."),
+             text("The phone declined this Mac", "휴대폰에서 이 Mac의 연결을 거절했습니다"), "", retryItem.title)
+        ] as [(String, String, String, String?)] {
+            handle(Event(Array(("@zrelay\t" + line).utf8))!, from: worker!)
+            window.update(readout)
+            offerPrimary(window)
+            for view in [panel, window] {
+                let shown = view.labels.map { $0.stringValue }
+                precondition(shown.first == title && (note.isEmpty || shown.contains(note)) && readout.note == note, "\(line): \(shown)")
+                precondition(phase != .approval || shown.contains("12CD-3456-78EF") && shown.contains("192.168.49.212"),
+                             "Show both values to compare")
+                let gone = line.hasSuffix(lost) || line.hasSuffix(missing) && title == reconnecting
+                precondition(view.spokenHops.isEmpty == !(phase == .tunnel || gone), "Show the path only if there is a place to name")
+                precondition(shown.contains(silent) == gone && view.spokenHops.contains { $0.contains(silent) } == gone)
+                precondition(view.clipped.isEmpty, "Text must fit: \(view.clipped)")
+            }
+            precondition(window.filled == (filled.map { [$0] } ?? []), "\(line): \(window.filled)")
+            precondition(connectItem.title == (phase == .tunnel ? text("Disconnect", "연결 해제") : cancel) && connectItem.isEnabled)
+            precondition(phase == .tunnel || !scanItem.isHidden == phase.canPair, "Another phone stays within reach")
+            func every(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(every) ?? []) } }
+            let texts = [panel, window].flatMap { readableText(in: $0.view) } + every(menu).flatMap { [$0.title, $0.toolTip ?? ""] }
+            precondition(!(texts + [readout.summary]).contains(where: isJoined), "Two facts are two elements")
+        }
+        // Values to compare are never hidden, however Connect words them.
+        display(.approval, "New words · 192.168.49.212")
+        precondition(readout.note == "New words\n192.168.49.212")
     }
 }
 
@@ -1349,45 +1335,38 @@ func checkProtocol() {
     let events = data.flatMap { stream.read(Data([$0])) }
     precondition(events.count == 2 && events.first?.phase == .approval && events.last?.detail == "연결 실패")
     precondition(stream.read(Data((String(repeating: "a", count: 8200) + "@zrelay\ttunnel\t\n").utf8)).isEmpty)
-    precondition(stream.read(Data("@zrelay\tbrowser\t1\n@zrelay\tdisconnected\t\n".utf8)).count == 2)
+    precondition(stream.read(Data("@zrelay\tsearching\t1\n@zrelay\tdisconnected\t\n".utf8)).count == 2)
 }
 
-// The password is announced only while macOS is about to ask for it.
+// The permission is announced only while macOS is about to ask for it.
 func checkSession() {
     var session = Session()
-    for phase in [Phase.searching, .approval, .connecting] { session.enter(phase, at: 1) }
-    precondition(session.prompt == .expected && session.lostAt == nil)
-    session.enter(.tunnel, at: 2)
-    session.enter(.disconnected, at: 10)
-    session.enter(.searching, at: 11)
-    session.enter(.disconnected, at: 12)
-    precondition(session.lostAt == 10, "Count one interruption from its start")
-    session.enter(.connecting, at: 13)
-    precondition(session.prompt == .unneeded)
+    for phase in [Phase.searching, .approval, .connecting] { session.enter(phase) }
+    precondition(session.prompt == .expected && !session.recovering)
+    session.enter(.tunnel)
+    for phase in [Phase.disconnected, .searching, .disconnected, .connecting] {
+        session.enter(phase)
+        precondition(session.recovering && session.prompt == .unneeded)
+    }
     // An approval can belong to another phone. Promise nothing after it.
-    session.enter(.approval, at: 13)
-    session.enter(.connecting, at: 13)
-    precondition(session.prompt == .possible && session.lostAt == 10)
-    session.enter(.tunnel, at: 13)
-    session.enter(.disconnected, at: 13)
+    session.enter(.approval)
+    session.enter(.connecting)
+    precondition(session.prompt == .possible && session.recovering)
+    session.enter(.tunnel)
+    session.enter(.disconnected)
     precondition(session.prompt == .unneeded)
-    session.enter(.error, at: 14)
-    session.enter(.searching, at: 15)
-    session.enter(.connecting, at: 16)
-    precondition(session.prompt == .possible && session.lostAt == nil)
-    session.enter(.disconnected, at: 17)
-    precondition(session.lostAt == nil && session.prompt == .possible, "Promise nothing before it worked again")
-    session.enter(.stopping, at: 17)
-    session.enter(.connecting, at: 18)
+    session.enter(.error)
+    session.enter(.searching)
+    session.enter(.connecting)
+    precondition(session.prompt == .possible && !session.recovering)
+    session.enter(.disconnected)
+    precondition(!session.recovering && session.prompt == .possible, "Promise nothing before it worked again")
+    session.enter(.stopping)
+    session.enter(.connecting)
     precondition(session.prompt == .expected, "Each Connect process asks for itself")
     var fresh = Session()
-    for phase in [Phase.searching, .connecting, .disconnected, .connecting] { fresh.enter(phase, at: 1) }
-    precondition(fresh.lostAt == nil && fresh.prompt == .possible, "The first prompt may still be open")
-    fresh.enter(.approval, at: 2)
-    fresh.enter(.disconnected, at: 3)
-    precondition(fresh.step == 1, "Another try keeps the step it stopped at")
-    let first = Phase.connecting.guidance("", prompt: .expected), again = Phase.connecting.guidance("", prompt: .unneeded)
-    precondition(first != again && first.contains(text("asks for an administrator password", "관리자 암호를 한 번 묻습니다")))
+    for phase in [Phase.searching, .connecting, .disconnected, .connecting] { fresh.enter(phase) }
+    precondition(!fresh.recovering && fresh.prompt == .possible, "The first prompt may still be open")
 }
 
 // A 1512-point screen whose camera housing spans x 663...848.

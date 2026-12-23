@@ -86,16 +86,16 @@ enum JoinError: Error {
             return text("No camera is available. Check your camera and try again.",
                         "카메라를 사용할 수 없습니다. 카메라를 확인한 뒤 다시 시도하세요.")
         case .permission:
-            return text("Allow camera access for zRelay in System Settings → Privacy & Security → Camera, then scan again.",
-                        "시스템 설정 → 개인정보 보호 및 보안 → 카메라에서 zRelay를 허용한 뒤 다시 스캔하세요.")
+            return text("zRelay cannot use the camera. Allow it in System Settings → Privacy & Security → Camera, then scan again.",
+                        "카메라를 쓸 수 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 카메라에서 zRelay를 허용한 뒤 다시 스캔하세요.")
         case .invalidQR:
-            return text("Show the Wi-Fi QR code in zRelay on your phone. Only protected Wi-Fi is supported.",
-                        "휴대폰의 zRelay에서 Wi-Fi QR 코드를 보여 주세요. 암호화된 Wi-Fi만 지원합니다.")
+            return text("No zRelay Wi-Fi code found. Show the Wi-Fi QR code in zRelay on your phone.",
+                        "zRelay Wi-Fi 코드를 찾지 못했습니다. 휴대폰의 zRelay에서 Wi-Fi QR 코드를 보여 주세요.")
         case .location:
-            return text("To verify the Wi-Fi name, allow zRelay in System Settings → Privacy & Security → Location Services, then scan again.",
-                        "Wi-Fi 이름을 확인하려면 시스템 설정 → 개인정보 보호 및 보안 → 위치 서비스에서 zRelay를 허용한 뒤 다시 스캔하세요.")
+            return text("zRelay cannot check the Wi-Fi name. Allow it in System Settings → Privacy & Security → Location Services, then scan again.",
+                        "Wi-Fi 이름을 확인할 수 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 위치 서비스에서 zRelay를 허용한 뒤 다시 스캔하세요.")
         case .wifiOff:
-            return text("Turn on Wi-Fi on this Mac and scan again.", "이 Mac에서 Wi-Fi를 켜고 다시 스캔하세요.")
+            return text("Wi-Fi is off. Turn it on and scan again.", "Wi-Fi가 꺼져 있습니다. 켜고 다시 스캔하세요.")
         case .unavailable:
             return text("Could not find the protected Wi-Fi network. Keep sharing on the phone and scan again.",
                         "암호화된 Wi-Fi를 찾지 못했습니다. 휴대폰에서 공유를 켠 상태로 다시 스캔하세요.")
@@ -103,8 +103,8 @@ enum JoinError: Error {
             return text("Could not verify the Wi-Fi connection. Check sharing on the phone and scan the current QR code.",
                         "Wi-Fi 연결을 확인하지 못했습니다. 휴대폰에서 공유 상태를 확인하고 현재 QR 코드를 다시 스캔하세요.")
         case .timeout:
-            return text("Connect did not respond. Disconnect and reconnect before scanning again.",
-                        "Connect가 응답하지 않습니다. 연결을 해제하고 다시 연결한 뒤 스캔하세요.")
+            return text("Connect did not respond. Choose Connect, then scan again.",
+                        "Connect가 응답하지 않습니다. 연결을 누른 뒤 다시 스캔하세요.")
         }
     }
 }
@@ -198,11 +198,10 @@ final class QRScanner: NSObject, NSWindowDelegate {
     }
 
     static func previewView() -> (view: NSView, layer: AVCaptureVideoPreviewLayer) {
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 318))
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 298))
         let instructions = NSTextField(wrappingLabelWithString: text(
-            "Show the Wi-Fi QR code from zRelay on your phone. The camera stops after one minute.",
-            "휴대폰에서 zRelay의 Wi-Fi QR 코드를 보여 주세요. 카메라는 1분 뒤에 꺼집니다."))
-        instructions.frame = NSRect(x: 18, y: 260, width: 364, height: 42)
+            "Show the Wi-Fi QR code from zRelay on your phone.", "휴대폰의 zRelay에서 Wi-Fi QR 코드를 보여 주세요."))
+        instructions.frame = NSRect(x: 18, y: 264, width: 364, height: 17)
         view.addSubview(instructions)
         let preview = NSView(frame: NSRect(x: 20, y: 52, width: 360, height: 202))
         preview.wantsLayer = true
@@ -259,11 +258,10 @@ final class QRScanner: NSObject, NSWindowDelegate {
 
     static func confirmation(_ ssid: String) -> NSAlert {
         let alert = NSAlert()
-        alert.icon = NSImage(systemSymbolName: "wifi", accessibilityDescription: nil)
         alert.messageText = text("Join “\(ssid)”?", "‘\(ssid)’에 연결할까요?")
         alert.informativeText = text(
-            "This may switch your current Wi-Fi network. macOS requires location access to verify the network name. zRelay does not request coordinates.",
-            "현재 Wi-Fi 네트워크가 바뀔 수 있습니다. macOS에서 네트워크 이름을 확인하려면 위치 권한이 필요합니다. zRelay는 좌표를 요청하지 않습니다.")
+            "macOS requires location access to verify the network name. zRelay does not request coordinates.",
+            "macOS에서 네트워크 이름을 확인하려면 위치 권한이 필요합니다. zRelay는 좌표를 요청하지 않습니다.")
         alert.addButton(withTitle: text("Join", "연결"))
         alert.addButton(withTitle: text("Cancel", "취소"))
         return alert
