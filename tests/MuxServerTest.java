@@ -461,6 +461,9 @@ public final class MuxServerTest {
     }
 
     public static void main(String[] args) throws Exception {
+        // macOS can give a socket for both IP versions the port of an IPv4 socket
+        // on this computer. The replies then go to the other one.
+        System.setProperty("java.net.preferIPv4Stack", "true");
         Inet4Address loop = (Inet4Address) InetAddress.getByName(IP);
         nothingOpens(loop);
         sharedUDP(loop);
