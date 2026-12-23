@@ -253,7 +253,7 @@ final class RelayPage {
             + "-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}"
             + "@media(prefers-color-scheme:dark){:root{--paper:#080808;--ink:#f5f5f5;--muted:#b9b9b9;--hero:#202020}}"
             + "body,h1,h2,p,ol,ul{margin:0}main{max-width:40rem;margin:auto;padding:1rem 1rem 2rem}"
-            + ".brand,#setup,details{padding:0 1.25rem}.brand{font-size:1.375rem;font-weight:800;letter-spacing:-.05em;margin-bottom:.75rem}"
+            + ".brand,main>#setup,details{padding:0 1.25rem}.brand{font-size:1.375rem;font-weight:800;letter-spacing:-.05em;margin-bottom:.75rem}"
             + ".hero{border-radius:1.125rem;background:var(--hero);color:#fff;padding:1.25rem}"
             + "h1{font-size:clamp(1.5rem,7vw,1.875rem);line-height:1.25;letter-spacing:-.03em;text-wrap:balance}h2{font-size:1.0625rem}"
             + ".say{margin-top:.375rem}.say,.hero small{color:#c4c4c4}small,.small{font-size:.875rem;color:var(--muted)}small{display:block}"
@@ -273,7 +273,7 @@ final class RelayPage {
             + "#mine:empty,#mine h2,#mine p>b:first-child{display:none}#counters{white-space:pre-line;font-variant-numeric:tabular-nums}"
             + ":focus-visible{outline:3px solid currentColor;outline-offset:2px}"
             + ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}"
-            + "@media(max-width:17rem){main{padding:.5rem}.hero{padding:.875rem}.brand,#setup,details{padding:0 .875rem}.value b{flex:0 0 100%}}"
+            + "@media(max-width:17rem){main{padding:.5rem}.hero{padding:.875rem}.brand,main>#setup,details{padding:0 .875rem}.value b{flex:0 0 100%}}"
             + "@media(forced-colors:active){.hero,.go{border:1px solid CanvasText}}";
 
     private static String view(String name, String title, String say, String next) {
