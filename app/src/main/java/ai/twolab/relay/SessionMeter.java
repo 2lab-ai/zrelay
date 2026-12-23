@@ -87,7 +87,8 @@ final class SessionMeter implements LocalProxy.Gate {
             unanswered++;
             lastQuestion=now;
         }
-        synchronized void heard(){unanswered=0;}
+        /** Answers the question that opened a connection. Data on others may still wait. */
+        synchronized void heard(){if(unanswered>0)unanswered--;}
         synchronized void answered(long nanos,long now){
             unanswered=0;
             answeredAt[answers%took.length]=now;

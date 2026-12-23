@@ -21,7 +21,7 @@ public final class SessionMeterTest {
         assert r.reply(t+29_000)==50 && r.reply(t+31_000)==0;
         r.asked(t+39_000);r.asked(t+39_000);
         assert r.reply(t+44_500)==0 : "one dead site is not a dead internet";
-        r.heard();
+        for(int i=0;i<2;i++)r.heard();
         for(int i=0;i<3;i++)r.asked(t+40_000);
         assert r.reply(t+44_000)==0 && r.reply(t+45_500)==SessionMeter.Recent.NONE : "five seconds without any answer";
         r.bytes(0,10,t+46_000);
@@ -31,8 +31,11 @@ public final class SessionMeterTest {
         assert r.reply(t+81_000)==0 : "nobody asks any more";
         for(int i=0;i<3;i++)r.asked(t+120_000);
         assert r.reply(t+120_100)==0 : "a new question gets its own five seconds";
-        r.heard();
+        for(int i=0;i<3;i++)r.heard();
         assert r.reply(t+126_000)==0 : "a connection that opens is an answer without a time";
+        for(int i=0;i<4;i++){r.asked(t+200_000+i*1000);r.heard();r.asked(t+200_050+i*1000);}
+        assert r.reply(t+204_000)==0 && r.reply(t+206_000)==SessionMeter.Recent.NONE : "connections open, but no data ever comes";
+        r.bytes(0,10,t+206_500);
         for(int i=0;i<2;i++)r.answered(3_000_000_000L,t+60_000);
         assert r.reply(t+60_001)==0 : "two slow sites are not a slow internet";
         r.asked(t+90_000);for(int i=0;i<3;i++)r.answered(30_000_000L,t+90_030);for(int i=0;i<3;i++)r.asked(t+99_000);

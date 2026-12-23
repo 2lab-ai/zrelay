@@ -34,7 +34,7 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 - **Off:** title and **Start sharing**. No slogan, no icon, no explanation.
 - **Sharing** answers three questions without a tap: does it work, how fast is it, and who uses it.
   - Download and upload now, as the two large numbers, with the last minute of both on one scale. Only while a device is connected.
-  - **Internet**: **Good** / **정상**, **Slow** / **느림**, **No reply** / **응답 없음** with the usual time of a first answer, or **Connected** / **연결됨** if nothing moves. If nothing moves and Android itself could not reach the internet, **Not confirmed** / **확인 안 됨**. One site that is slow or gone does not count: it takes three answers for a time, and three questions without an answer for 5 seconds for **No reply**. A connection that does not open is such a question.
+  - **Internet**: **Good** / **정상**, **Slow** / **느림**, **No reply** / **응답 없음** with the usual time of a first answer, or **Connected** / **연결됨** if nothing moves. If nothing moves and Android itself could not reach the internet, **Not confirmed** / **확인 안 됨**. One site that is slow or gone does not count: it takes three answers for a time, and three questions without an answer for 5 seconds for **No reply**. A connection that does not open is such a question. One that opens answers only that question: its data can still wait.
   - What this session used, or the limit with **Add 1 GB**. With one device its row says it.
   - Then the devices, the two ways to add one and **Stop sharing**.
 - **A device row:** its name, what it used, its rates while it moves something and another device is connected, and a word for the exception: web only, blocked. IP and code are in its sheet.
