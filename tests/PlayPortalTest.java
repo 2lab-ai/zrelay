@@ -49,6 +49,10 @@ public final class PlayPortalTest {
         // The page loads again when the phone changes its language. An expired request never renews itself that way.
         assert js.contains("tongue !== document.documentElement.lang && next !== 'expired') { location.reload(); return; }");
         assert js.contains("if (document.hidden) clearTimeout(timer)");
+        // A phone that does not answer is asked again after 2, 4, 8 and then every 15 seconds. Any answer starts over.
+        assert js.contains("misses > 1 ? Math.min(15000, 1000 * 2 ** (misses - 1))") && js.contains("misses = 0;");
+        // Retry and a return to the tab ask at once, also when the last question is still open.
+        assert js.contains("if (busy) { again = true; return; }") && js.contains("again ? 0 :");
         for (String link : all("href=\"([^\"]*)\"", html))
             assert link.startsWith("/") || link.equals("data:,") || link.matches("https?://example\\.com/") : link;
     }

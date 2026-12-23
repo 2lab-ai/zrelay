@@ -201,7 +201,7 @@ final class RelayPage {
             + "    if (counters.textContent !== text) counters.textContent = text;\n"
             + "  } catch (_) { counters.textContent = counters.dataset.error; }\n"
             + "}\n"
-            + "let misses = 0, quick = 24, looks = 0, busy = false, timer;\n"
+            + "let misses = 0, quick = 24, looks = 0, busy = false, again = false, timer;\n"
             // Ask how this page itself arrives, at most three times after the person returns
             // from Settings. An expired request needs a deliberate new one.
             + "async function look() {\n"
@@ -214,8 +214,10 @@ final class RelayPage {
             + "  } catch (_) {}\n"
             + "}\n"
             + "async function update() {\n"
-            + "  if (busy || document.hidden) return;\n"
-            + "  busy = true; clearTimeout(timer);\n"
+            + "  if (document.hidden) return;\n"
+            // A question from before the tab slept can still be open. Its end must not cost another wait.
+            + "  if (busy) { again = true; return; }\n"
+            + "  busy = true; again = false; clearTimeout(timer);\n"
             + "  try {\n"
             + "    const grant = await get('/status', misses ? 1500 : 2500);\n"
             // Both pages report web access. Connect must still see the distinct grant on the wire.
@@ -232,7 +234,9 @@ final class RelayPage {
             + "  }\n"
             + "  show();\n"
             + "  busy = false;\n"
-            + "  if (!document.hidden) timer = setTimeout(update, misses === 1 || (state === 'pending' && quick-- > 0) ? 350 : 2000);\n"
+            // The page goes on by itself when the phone is back. Until then it asks after 2, 4, 8 and then every 15 seconds.
+            + "  if (!document.hidden) timer = setTimeout(update, again ? 0 : misses > 1 ? Math.min(15000, 1000 * 2 ** (misses - 1))\n"
+            + "    : misses || (state === 'pending' && quick-- > 0) ? 350 : 2000);\n"
             + "}\n"
             + "const retry = document.getElementById('retry');\n"
             + "retry.addEventListener('click', async () => {\n"
