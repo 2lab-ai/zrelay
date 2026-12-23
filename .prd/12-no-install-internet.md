@@ -2,14 +2,14 @@ Status: in-progress
 
 # Internet for a second phone without installing an app
 
-## Guest phone
+## Other phone
 
-The sharing phone runs zRelay. The receiving phone needs only its Wi-Fi settings, a QR reader and a browser that honors the Wi-Fi proxy. Use zRelay’s own WPA-protected network. Android system tethering is outside this flow. The guest QR contains the name and password. It has no desktop identity field and grants no access.
+The sharing phone runs zRelay. The receiving phone needs only its Wi-Fi settings, a QR reader and a browser that honors the Wi-Fi proxy. Use zRelay’s own WPA-protected network. Android system tethering is outside this flow. The code contains the name and password. It has no desktop identity field and grants no access.
 
-1. Open **Other phone · Wi-Fi QR**. Scan with the receiving phone and confirm the Wi-Fi join. Check the SSID and that the receiver obtained a local IP. The OS may display “No internet.”
+1. Open **Add a device → Other phone**. Scan with the receiving phone and confirm the Wi-Fi join. Check the SSID and that the receiver obtained a local IP. The OS may display “No internet.”
 2. On first use, set the proxy host and port on that network, or paste the PAC URL. The optional `/guest` page can copy these values. A standard Wi-Fi QR cannot set a system proxy on another phone.
-3. Open a website, compare the requesting IP with the receiving phone and choose **Allow web**. Short approval waits can resume the first request. A timeout may require a reload. HTTP and HTTPS follow the owner’s web settings.
-4. Verify a public HTTP result and an HTTPS response with the receiver’s mobile data off. Do not count association, approval or a CONNECT response alone as web access. Block the guest or end sharing and verify access stops. A subsequent sharing session needs a new approval.
+3. Open a website, compare the requesting IP with the receiving phone and choose **Allow web**. Short approval waits can resume the first request. A request that expired offers **Ask again** on the `/guest` page. The website itself has to be opened again. HTTP and HTTPS follow the owner’s web settings.
+4. Verify a public HTTP result and an HTTPS response with the receiver’s mobile data off. Do not count association, approval or a CONNECT response alone as web access. Block the other phone or end sharing and verify access stops. A subsequent sharing session needs a new approval.
 
 ## Mac with the bundled Connect helper
 

@@ -195,7 +195,7 @@ A successful peer ping alone does not identify the upstream network. On macOS th
 
 Connect uses a virtual interface (TUN) for public outbound IPv4 and IPv6 (`2000::/3`) TCP and UDP ports 1–65535, including 80 and 443, and ICMP Echo. It configures Cloudflare DNS (`1.1.1.1` and `1.0.0.1`). Apps with their own DNS settings and more specific routes can take a different path. This mode adds no VPN encryption. Use encrypted applications.
 
-When both sides support it, **All apps** can reuse one phone UDP socket for traffic from the same laptop source port and IP family to multiple public destinations. The phone accepts replies only from the addresses and ports contacted. **UDP (shared)** in Mac network details indicates that this option is active on the transport. Other connections can use separate sockets. A carrier may rewrite the public port or block UDP, so a direct Tailscale path is never guaranteed.
+When both sides support it, **All apps** can reuse one phone UDP socket for traffic from the same laptop source port and IP family to multiple public destinations. The phone accepts replies only from the addresses and ports contacted. Other connections can use separate sockets. A carrier may rewrite the public port or block UDP, so a direct Tailscale path is never guaranteed.
 
 The laptop’s ping payload stays local. Connect returns a reply only after the phone receives a matching Echo response. Raw IP forwarding, traceroute and inbound port opening are unsupported. [How it works](HOW-IT-WORKS.md#all-apps)
 
@@ -331,7 +331,7 @@ Pair once, join the phone’s Wi-Fi and keep **Auto proxy discovery** on. Run **
 
 ## Manual options
 
-- For Korean, choose **Settings → Language → 한국어 → Save** and use `-lang ko` on the laptop.
+- The phone app follows the language of the phone. Change it under **Settings → Language**. In a laptop terminal, add `-lang ko` for Korean.
 - If discovery fails, pass `-host` followed by the phone’s displayed private IPv4 address. Connect still checks the signature.
 - `-system` asks before changing the macOS Wi-Fi proxy or Windows user proxy. Conflicting settings prevent activation. After a crash, exit other copies, run `-restore` and check the settings.
 - For [PAC or manual setup](#first-connection), use the phone’s displayed address. Restore the laptop’s original proxy settings when you finish.
@@ -344,7 +344,7 @@ Pair once, join the phone’s Wi-Fi and keep **Auto proxy discovery** on. Run **
 
 ### 첫 연결
 
-1. Android 11 이상 휴대폰에서 모바일 데이터를 켜고 기본 핫스팟을 끈 뒤 **공유 시작**을 누르세요. 한국어로 바꾸려면 **Settings → Language → 한국어 → Save**를 선택하세요.
+1. Android 11 이상 휴대폰에서 모바일 데이터를 켜고 기본 핫스팟을 끈 뒤 **공유 시작**을 누르세요. 앱은 휴대폰의 언어를 따릅니다. 영어로 나오면 **Settings → Language → 한국어 → Save**를 선택하세요.
 2. 처음에는 안내를 읽고 **동의하고 시작**을 누르세요. 이어서 Android가 묻는 권한을 허용하세요. Android 13 이상은 주변 기기 권한, Android 11·12는 정확한 위치 권한입니다. Android 11·12에서는 위치도 켜야 합니다.
 3. Android Wi-Fi 설정이 열리면 연결된 네트워크를 누르고 **연결 해제**를 누르세요. Wi-Fi는 켜 두세요. zRelay가 이어서 시작합니다.
 4. 화면에 **공유 중**이 뜨면 **기기 추가**에서 **노트북**을 누르세요. 그다음 [Mac 메뉴](#approve-mac-ko)나 [Windows·Linux와 터미널](#manual-pairing-ko)의 순서를 따르세요.
@@ -535,7 +535,7 @@ Mac에서 자동 설정을 사용 중이라면 먼저 `zRelay.command`를 다시
 
 Connect는 가상 인터페이스(TUN)를 통해 공인 IPv4 및 IPv6(`2000::/3`) 목적지로 나가는 TCP·UDP 1~65535번 포트와 ICMP Echo를 전달합니다. 웹 설정과 관계없이 80번과 443번도 포함합니다. Cloudflare DNS(`1.1.1.1`, `1.0.0.1`)를 설정하며, 앱 자체 DNS 설정이나 더 구체적인 경로가 우선할 수 있습니다. VPN 암호화를 추가하지 않으므로 자체 암호화를 지원하는 앱을 사용하세요.
 
-양쪽이 지원하면 **모든 앱**에서 같은 노트북 출발지 포트와 IP 버전으로 여러 공인 목적지에 보낸 UDP 통신이 휴대폰 소켓 하나를 함께 쓸 수 있습니다. 휴대폰은 실제로 요청한 주소와 포트에서 온 응답만 받습니다. Mac 상세 정보의 UDP 옆에 **공유**가 표시되면 이 기능을 사용할 수 있는 상태입니다. 그 외에는 개별 소켓을 쓸 수 있습니다. 통신사가 공인 포트를 바꾸거나 UDP를 차단할 수 있어 Tailscale 직접 연결을 보장할 수 없습니다.
+양쪽이 지원하면 **모든 앱**에서 같은 노트북 출발지 포트와 IP 버전으로 여러 공인 목적지에 보낸 UDP 통신이 휴대폰 소켓 하나를 함께 쓸 수 있습니다. 휴대폰은 실제로 요청한 주소와 포트에서 온 응답만 받습니다. 그 외에는 개별 소켓을 쓸 수 있습니다. 통신사가 공인 포트를 바꾸거나 UDP를 차단할 수 있어 Tailscale 직접 연결을 보장할 수 없습니다.
 
 노트북에서 보낸 ping의 데이터는 노트북에 남습니다. 휴대폰이 실제 대상에서 일치하는 Echo 응답을 받은 경우에만 Connect가 응답합니다. 원시 IP 패킷 전달, traceroute, 외부에서 들어오는 포트 개방은 지원하지 않습니다. [연결 원리](HOW-IT-WORKS.ko.md#모든-앱)
 

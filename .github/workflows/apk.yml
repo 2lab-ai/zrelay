@@ -182,7 +182,7 @@ jobs:
 
           **Updates.** The phone app, the pages it serves and the Windows app show one state and one next step. On Windows, Linux and in the terminal, one administrator approval now covers the whole session, as on Mac: Connect returns to the same phone by itself after a lost connection. **Keep the screen on, dimmed** avoids the slowdown that comes with a screen that is off. It uses more battery, and the phone stays unlocked. After the update, the phone shows the sharing notice once more before it shares. Temporary Connect keys require fresh approval after relaunch. If the previous key still occupies your laptop’s IP, block it, unblock it and retry. Verify the ZIP checksum before opening. The Mac app is ad-hoc signed without notarization. Windows has no publisher signature.
 
-          공유할 휴대폰에 `zRelay.apk`를 설치하고 **공유 시작**을 누르세요. **Settings → Language → 한국어 → Save**에서 언어를 바꿀 수 있습니다. Wi-Fi 설정이 열리면 기존 연결만 해제하고 Wi-Fi는 켜 두세요. zRelay가 이어서 시작합니다.
+          공유할 휴대폰에 `zRelay.apk`를 설치하고 **공유 시작**을 누르세요. 앱은 휴대폰의 언어를 따르며 **설정 → 언어**에서 바꿀 수 있습니다. Wi-Fi 설정이 열리면 기존 연결만 해제하고 Wi-Fi는 켜 두세요. zRelay가 이어서 시작합니다.
 
           **다른 휴대폰**에는 앱이 필요 없습니다. **기기 추가**에서 **다른 휴대폰**을 누르고 그 휴대폰으로 코드를 스캔하세요. 코드는 Wi-Fi 연결까지만 합니다. 화면에 나온 두 값이나 PAC 주소로 그 Wi-Fi의 프록시를 처음 한 번 직접 설정하세요. 사이트를 열고 공유하는 휴대폰에서 IP를 대조해 **웹 승인**을 누르세요. 프록시를 따르는 앱에서 HTTPS와 HTTP를 사용할 수 있습니다. 일반 HTTP는 암호화되지 않으며 **설정 → 고급**에서 끌 수 있습니다. 저장한 설정은 유지됩니다.
 

@@ -18,7 +18,7 @@
 
 ## 설치하기
 
-**휴대폰** · [최신 릴리스](https://github.com/2lab-ai/zrelay/releases/latest)에서 `zRelay.apk`를 받아 설치하세요. 세 운영체제용 데스크톱 앱이 APK에 들어 있습니다. Mac 메뉴로 연결하려면 휴대폰 앱이 Mac 승인 결과에 전자 서명을 할 수 있어야 합니다. 두 기기에서 앱을 함께 업데이트하거나 업데이트한 휴대폰에서 Mac용 ZIP을 받으세요. 한국어로 바꾸려면 **Settings → Language → 한국어 → Save**를 선택하세요.
+**휴대폰** · [최신 릴리스](https://github.com/2lab-ai/zrelay/releases/latest)에서 `zRelay.apk`를 받아 설치하세요. 세 운영체제용 데스크톱 앱이 APK에 들어 있습니다. Mac 메뉴로 연결하려면 휴대폰 앱이 Mac 승인 결과에 전자 서명을 할 수 있어야 합니다. 두 기기에서 앱을 함께 업데이트하거나 업데이트한 휴대폰에서 Mac용 ZIP을 받으세요. 앱은 휴대폰의 언어를 따릅니다. 영어로 나오면 **Settings → Language → 한국어 → Save**를 선택하세요.
 
 **Homebrew가 있는 노트북** · Wi-Fi를 바꾸기 전에 설치하세요. [Homebrew](https://github.com/2lab-ai/homebrew-tap/blob/master/Formula/zrelay.rb)가 GitHub Releases에서 시스템에 맞는 ZIP을 받아 SHA-256 체크섬을 확인합니다. GitHub 로그인은 필요 없습니다.
 

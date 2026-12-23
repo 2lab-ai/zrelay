@@ -1,6 +1,6 @@
 # No-install Internet SSOT
 
-## Guest Wi-Fi · 2026-12-21
+## Another phone on the private Wi-Fi · 2026-12-21
 
 > /goal 이 기능 포함하여 1.0에 걸맞는 기능 포함하여 릴리즈 끝까지 진행해줘
 > (1번으로 zrealy 폰 앱에서 qr을 출력하고 다른 폰에서 해당 qr만 읽어서 자동으로 연결되도록
@@ -16,7 +16,7 @@ The other phone joins the **same zRelay private Wi-Fi** with its camera. Keep th
 > 1. 모든앱 켜기 안눌러도 디폴트 모든앱 켜기해 시팔 병신아 이걸 왜 누르게 만듬? 디폴트로 해
 > 2. 와이파이 연결 누르면 기존에 와이파이 연결된거 종료하고 열도록 처리
 
-The receiver includes another phone with no app installed. Its system Internet access, guest web proxy, and Mac app are three different acceptance paths.
+The receiver includes another phone with no app installed. Its system Internet access, the web proxy for another phone, and the Mac app are three different acceptance paths.
 
 - Wi-Fi connection plus phone approval should start Internet access automatically.
 - The user should not install a separate Connect helper.

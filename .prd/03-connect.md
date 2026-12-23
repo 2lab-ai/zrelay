@@ -15,7 +15,7 @@ The Mac menu uses the protected Mac QR and a signed device approval. A rotating 
 | T6 · Settings | Validate and persist the network profile, protocol choices, time limit and data budget. Enable discovery and both web protocols on fresh setup after disclosure. Keep saved choices. |
 | T7 · Release | Create a GitHub Release on an explicit release request, such as a version tag. Check the APK, both macOS architectures, the Windows archive and their checksums. |
 | T8 · Alternatives | Document when a scoped browser proxy fits the task. Ground comparisons in published project documentation. |
-| T9 · Language and performance | Default to English, offer Korean, and include the bilingual manifesto. Verify transferred payloads in performance tests. |
+| T9 · Language and performance | Follow the language of the phone: Korean on a Korean phone, otherwise English. Include the bilingual manifesto. Verify transferred payloads in performance tests. |
 | T10 · License | Include the MIT license. |
 | T11 · Client isolation | Approve more than twelve addresses on a test subnet. Verify independent revocation, optional idle expiry and overload protection. |
 | T12 · Screen lock | Keep the foreground service active while sharing. Bound the partial wake lock and release it at shutdown. Offer a link to system battery settings. |
