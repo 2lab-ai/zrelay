@@ -7,17 +7,17 @@ When you start sharing
 
 zRelay opens a private Wi-Fi network. It uses Wi-Fi and network state to connect laptops and other phones and choose an internet connection. Android 11 and 12 require location permission for Wi-Fi setup. Later versions use Nearby devices. zRelay does not read your GPS coordinates or infer your location. Notifications show sharing status. A session can continue in the background and while locked, and may reconnect after an interruption. Use Stop sharing in the app or notification to end it.
 
-Both QR codes contain the private Wi-Fi name and password. The guest QR uses the standard Wi-Fi format. When discovery is ready, the Mac QR also includes the fingerprint of this installation’s public key so Connect can verify the phone. Show the codes only to trusted devices. Scanning can join Wi-Fi. It does not approve forwarding, change proxy settings or install an app.
+Both Wi-Fi QR codes contain the private Wi-Fi name and password. The code for another phone uses the standard Wi-Fi format. When discovery is ready, the code for a laptop also includes the fingerprint of this installation’s public key so Connect can verify the phone. Show the codes only to trusted devices. Scanning can join Wi-Fi. It does not approve forwarding, change proxy settings or install an app.
 
 What leaves your phone
 
-Nearby devices can see the network name. Devices on the private network can request setup details, including local addresses, port, proxy settings and their own approval status. Optional discovery also returns a signed session identifier and a public key that can identify this installation across sessions, even before approval. The private key stays in Android Keystore. An approved address can read its own connection and error counts. The sender still controls approval, blocking and the session data quota.
+Nearby devices can see the network name. Devices on the private network can request setup details, including local addresses, port, proxy settings and their own approval status. Optional discovery also returns a signed session identifier and a public key that can identify this installation across sessions, even before approval. The private key stays in Android Keystore. An approved address can read its own connection and error counts. The sharing phone still controls approval, blocking and the session data limit.
 
-Guest web access
+Web access for another phone
 
-On another phone, set a manual proxy or proxy auto-configuration (PAC) URL for this Wi-Fi. Only apps that use the proxy can access the web through zRelay. A first request can wait briefly while you compare the guest’s Wi-Fi IP and tap Allow web on the sharing phone. Approval applies to that address for this session, subject to blocking, idle expiry and the shared data limit. It does not allow other TCP ports, UDP, ping or All apps.
+On another phone, set a manual proxy or proxy auto-configuration (PAC) URL for this Wi-Fi. Only apps that use the proxy can access the web through zRelay. A first request can wait briefly while you compare the other phone’s Wi-Fi IP and tap Allow web on the sharing phone. Approval applies to that address for this session, subject to blocking, idle expiry and the shared data limit. It does not allow other TCP ports, UDP, ping or All apps.
 
-After you accept the sharing notice, new and reset settings allow plain HTTP on port 80 and HTTPS via CONNECT on port 443. Saved protocol choices are preserved. Plain HTTP can expose URLs, cookies, headers and page contents in transit. Use HTTPS when possible. To disable plain HTTP for the web proxy, turn it off in Settings → Proxy.
+After you accept the sharing notice, new and reset settings allow plain HTTP on port 80 and HTTPS via CONNECT on port 443. Saved protocol choices are preserved. Plain HTTP can expose URLs, cookies, headers and page contents in transit. Use HTTPS when possible. To disable plain HTTP for the web proxy, turn it off in Settings → Advanced.
 
 The proxy relays approved requests, including those from apps running in the background. Android resolves hostnames sent to the proxy. DNS providers and network operators may observe connection details. Sites receive requests and the internet connection’s public IP address. The optional web test opens example.com. Those providers and sites apply their own retention policies.
 
@@ -41,7 +41,7 @@ Refresh network and ping sends HTTPS HEAD requests to Google (www.gstatic.com) a
 
 Storage and deletion
 
-The developer runs no relay server for this traffic. zRelay has no user accounts, ads or analytics, does not sell data and does not save visited sites or message bodies. Local addresses, approvals and usage counts are kept in memory for the session. The last ten service events, including times and power status, stay on the phone until replaced or cleared under Settings → Screen lock → Connection history. Copy places this history on the system clipboard.
+The developer runs no relay server for this traffic. zRelay has no user accounts, ads or analytics, does not sell data and does not save visited sites or message bodies. Local addresses, approvals and usage counts are kept in memory for the session. The last ten service events, including times and power status, stay on the phone until replaced or cleared under Settings → Connection history. Copy places this history on the system clipboard.
 
 For signed All apps approval, Connect sends its public key and a signature to the phone over local HTTP. The Mac menu app keeps its private key locally. The public key can identify the same Mac across sessions. Only use Remember this Mac for a trusted Mac with a persistent key. This choice saves the full SHA-256 fingerprint on the phone for automatic approval on later connections. Remembered Macs → Forget removes the fingerprint and blocks the current connection. Blocking the identified Mac also removes its fingerprint.
 

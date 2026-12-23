@@ -151,13 +151,24 @@ public final class SettingsConsentTest {
                     .putInt("sharingNotice",(http?702:700)+(sdk>=33?10:0)).apply();
             RelaySettings loaded=RelaySettings.load(phone);
             assert loaded.http==http && loaded.https==https : "preserve saved web protocol choices";
-            assert !loaded.noticeAccepted(phone) : "old consent cannot authorize guest sharing";
+            assert !loaded.noticeAccepted(phone) : "consent to a narrower text is not enough";
             loaded.acceptNotice(phone);
             assert RelaySettings.load(phone).noticeAccepted(phone);
             RelaySettings.DEFAULT.save(phone);
             RelaySettings defaults=RelaySettings.load(phone);
             assert defaults.allApps() && defaults.http && defaults.https;
             assert http || !defaults.noticeAccepted(phone) : "enabling cleartext requires fresh consent";
+        }
+        // The notice now also names request notifications and the limits of the plan.
+        for(int sdk : new int[]{32,33}) for(int mask=0;mask<8;mask++) {
+            android.os.Build.VERSION.SDK_INT=sdk;
+            Context phone=new Context();
+            RelaySettings same=settings(mask,mask%2==0);
+            same.save(phone);
+            phone.getSharedPreferences("relay-preferences",0).edit().putInt("sharingNotice",800+mask+(sdk>=33?10:0)).apply();
+            assert !RelaySettings.load(phone).noticeAccepted(phone) : "a notice with more facts is shown again";
+            same.acceptNotice(phone);
+            assert RelaySettings.load(phone).noticeAccepted(phone) : "and only once";
         }
         System.out.println("Web defaults PASS: fresh, reset, partial settings, saved choices and new disclosure");
         for(int mode=0;mode<8;mode++) {
