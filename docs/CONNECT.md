@@ -107,30 +107,27 @@ The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the
 
 ### Linux window
 
-The top line says whether the connection works. The sentence below it says what to do next. Buttons appear only when they apply.
+The window shows the state, the next step and the path from **This laptop** to **Phone** and **Internet**. While All apps is connected it shows the current speed, the phone’s response time and the number of open connections. A dash means that there is no recent value. **Internet** changes to **In use** when open connections carry data. The app does not contact a test site. **Details** lists addresses, the transport and traffic totals.
 
-1. Turn on sharing on the phone, join its Wi-Fi with the laptop and choose **Connect**. The first time, enter the phone code.
-2. Compare **Connect code** and **Laptop IP** in the window with the request on the phone. Tap **Allow once** only if both match.
-3. Enter the administrator password in the system window.
+Tap **Allow once** on the phone, then enter the administrator password in the system window. The permission also covers reconnecting to this phone until you choose **Disconnect** or close the window. If no password window appears, look behind other windows.
 
-**Linux asks for the administrator password for every new connection.** This includes **Retry** and a connection that returns after the link to the phone was lost.
+**A lost connection comes back by itself,** without another password. The window says **Reconnecting…** with the reason and the time since the loss. If it takes longer, **Retry now** shortens the wait. If the phone started a new sharing session, allow this laptop there again. Linux asks for the password again only after you pair another phone, or when you choose **Retry** after a refused password or a problem on this laptop.
 
-One line runs from **This laptop** through **Phone** to **Internet**. Each has a symbol and a word. A cross on the line marks where the connection breaks. A dash means that no value is known.
+**Closing the window ends the connection.** It stays open until your network settings are restored. To keep the connection, minimize the window.
 
-| Place | Value |
+| Window | What to do |
 |---|---|
-| This laptop | Download and upload rate of zRelay traffic |
-| Phone | Response time, checked every 3 seconds. **Slow** starts at 200 ms. After 9 seconds without a report the window says **Checking**. |
-| Internet | Open connections. **In use** means that at least one destination accepted a TCP connection. The window contacts no website to find out. |
-
-| Message | What to do |
-|---|---|
-| Phone not found | Check that sharing is on and that the laptop is on the phone’s Wi-Fi. The search continues. **Pair a new phone** forgets the saved phone and asks for the code of the new one. |
-| Connection lost | Check that the phone is near and still sharing, then choose **Retry**. |
-| Laptop network not set up | Choose **Retry** and enter the administrator password. If it fails again, turn off other VPNs and check the [requirements](#manual-connection). |
-| The phone blocked this laptop | Tap **Unblock** for this laptop on the phone, then choose **Retry**. |
-
-**Details** lists addresses, interfaces, the transport, connection counts, traffic totals and the message of the Connect engine. Closing the window disconnects. It stays open until the network settings are restored.
+| **Allow on your phone** | Tap **Allow once** only if the Connect code and the laptop IP match on both screens. |
+| **Phone not found** | Turn on sharing and join the phone’s Wi-Fi on the laptop. If you changed phones, choose **Pair another phone**. |
+| **Reconnecting…** or **Trying again…** | Nothing at first. If it lasts, check that the phone is near and still sharing. |
+| **Network routes not set** | Turn off other VPNs. The laptop keeps trying. **Retry now** shortens the wait. |
+| **DNS not set** | Turn on systemd-resolved with its local DNS stub and turn off other VPNs. The laptop keeps trying. |
+| **Network adapter did not start** | Quit other VPNs and other copies of zRelay. Check that `/dev/net/tun` exists. |
+| **Phone data limit reached** or **Phone cannot allow laptops now** | Raise the data limit, or start sharing again with **All apps** on. The laptop notices the change by itself. |
+| **Approval not confirmed** | An earlier approval can remain on this IP. Choose **Block → Unblock** for this laptop on the phone and allow the new request. |
+| **Blocked on the phone** | Tap **Unblock** for this laptop in zRelay on the phone, then **Retry**. |
+| **Administrator password needed** or **Laptop setup did not finish** | Choose **Retry** and enter the administrator password. If it fails again, check the [requirements](#manual-connection). |
+| **Network settings not confirmed** | Choose **Retry**. If the laptop is offline without zRelay, restart it. |
 
 <a id="mac-status"></a>
 
@@ -476,30 +473,27 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 
 #### Linux 창
 
-맨 위 줄에서 연결이 되는지, 그 아래 문장에서 다음에 할 일을 확인하세요. 버튼은 쓸 수 있을 때만 나타납니다.
+창에는 상태와 다음에 할 일, **이 노트북**에서 **휴대폰**과 **인터넷**까지의 경로가 보입니다. 모든 앱으로 연결된 동안에는 현재 속도와 휴대폰 응답 시간, 열린 연결 수도 표시합니다. 줄표는 최근 값이 없다는 뜻입니다. **인터넷**은 열린 연결로 데이터가 오가면 **사용 중**으로 바뀝니다. 시험용 사이트에는 접속하지 않습니다. **자세히**를 누르면 주소와 전송 방식, 누적 통신량이 나옵니다.
 
-1. 휴대폰에서 공유를 켜고 노트북을 그 Wi-Fi에 연결한 뒤 **연결**을 누르세요. 처음에는 휴대폰 코드를 입력하세요.
-2. 창에 크게 표시된 **Connect 기기 코드**와 **노트북 IP**를 휴대폰의 요청과 대조하세요. 둘 다 같을 때만 **한 번 승인**을 누르세요.
-3. 시스템 창에 관리자 암호를 입력하세요.
+휴대폰에서 **한 번 승인**을 누른 다음 시스템 창에 관리자 암호를 입력하세요. 이 권한은 **연결 해제**를 누르거나 창을 닫을 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다. 암호 창이 안 보이면 다른 창 뒤에 있는지 확인하세요.
 
-**Linux는 새로 연결할 때마다 관리자 암호를 묻습니다.** **다시 시도**를 누르거나 끊긴 연결이 돌아올 때도 마찬가지입니다.
+**끊긴 연결은 자동으로 돌아옵니다.** 암호는 다시 묻지 않습니다. 창에는 **다시 연결 중…**과 이유, 끊긴 뒤 지난 시간이 보입니다. 오래 걸리면 **지금 다시 시도**로 기다리는 시간을 줄일 수 있습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 노트북을 다시 승인하세요. 암호를 다시 묻는 때는 다른 휴대폰을 등록한 뒤, 그리고 암호 입력을 취소했거나 노트북에 문제가 생긴 뒤 **다시 시도**를 누를 때뿐입니다.
 
-**이 노트북**에서 **휴대폰**을 거쳐 **인터넷**까지 한 줄로 이어집니다. 구간마다 기호와 낱말로 상태를 표시합니다. 선 위의 ×가 끊긴 곳입니다. –는 아는 값이 없다는 뜻입니다.
+**창을 닫으면 연결이 끝납니다.** 창은 네트워크 설정을 되돌린 뒤에 닫힙니다. 연결을 유지하려면 창을 최소화하세요.
 
-| 구간 | 값 |
+| 창에 보이는 상태 | 할 일 |
 |---|---|
-| 이 노트북 | zRelay를 거친 다운로드와 업로드 속도 |
-| 휴대폰 | 3초마다 확인하는 응답 시간. 200ms부터 **느림**으로 표시합니다. 9초 동안 보고가 없으면 **확인 중**으로 바뀝니다. |
-| 인터넷 | 열린 연결 수. **사용 중**은 상대 서버가 받아들인 TCP 연결이 하나 이상 있다는 뜻입니다. 확인하려고 웹사이트에 접속하지는 않습니다. |
-
-| 표시 | 할 일 |
-|---|---|
-| 휴대폰을 찾지 못함 | 휴대폰의 공유가 켜져 있고 노트북이 그 Wi-Fi에 연결됐는지 확인하세요. 검색은 계속됩니다. **새 휴대폰 등록**을 누르면 저장된 휴대폰을 지우고 새 휴대폰의 코드를 묻습니다. |
-| 연결 끊김 | 휴대폰이 가까이 있고 공유 중인지 확인한 뒤 **다시 시도**를 누르세요. |
-| 노트북 네트워크 설정 안 됨 | **다시 시도**를 누르고 관리자 암호를 입력하세요. 또 실패하면 다른 VPN을 끄고 [준비 사항](#수동-연결)을 확인하세요. |
-| 휴대폰이 이 노트북을 차단함 | 휴대폰에서 이 노트북을 **차단 해제**한 뒤 **다시 시도**를 누르세요. |
-
-**자세히**에는 주소, 인터페이스, 전송 방식, 연결 수, 누적 통신량과 연결 프로그램의 메시지가 나옵니다. 창을 닫으면 연결이 해제됩니다. 네트워크 설정을 되돌린 뒤에 창이 닫힙니다.
+| **휴대폰 승인 대기 중** | 양쪽 화면의 Connect 기기 코드와 노트북 IP가 같을 때만 휴대폰에서 **한 번 승인**을 누르세요. |
+| **휴대폰을 찾지 못함** | 휴대폰에서 공유를 켜고 노트북을 그 Wi-Fi에 연결하세요. 휴대폰을 바꿨다면 **다른 휴대폰 등록**을 누르세요. |
+| **다시 연결 중…** 또는 **다시 시도 중…** | 처음에는 기다리면 됩니다. 계속되면 휴대폰이 가까이 있고 공유 중인지 확인하세요. |
+| **네트워크 경로를 설정하지 못함** | 다른 VPN을 끄세요. 노트북은 계속 시도합니다. **지금 다시 시도**를 누르면 기다리는 시간이 줄어듭니다. |
+| **DNS를 설정하지 못함** | systemd-resolved와 로컬 DNS 스텁을 켜고 다른 VPN을 끄세요. 노트북은 계속 시도합니다. |
+| **네트워크 어댑터가 시작되지 않음** | 다른 VPN과 따로 실행 중인 zRelay를 종료하세요. `/dev/net/tun`이 있는지도 확인하세요. |
+| **휴대폰 데이터 한도 도달** 또는 **휴대폰에서 승인할 수 없음** | 데이터 한도를 늘리거나 **모든 앱**을 켜고 공유를 다시 시작하세요. 노트북이 바뀐 설정을 자동으로 알아차립니다. |
+| **승인을 확인하지 못함** | 이 IP에 이전 승인이 남아 있을 수 있습니다. 휴대폰에서 이 노트북을 **차단**했다가 **차단 해제**한 뒤 새 요청을 승인하세요. |
+| **휴대폰에서 차단됨** | 휴대폰의 zRelay에서 이 노트북의 **차단 해제**를 누른 뒤 **다시 시도**하세요. |
+| **관리자 암호 필요** 또는 **노트북 설정이 끝나지 않음** | **다시 시도**를 누르고 관리자 암호를 입력하세요. 또 실패하면 [준비 사항](#수동-연결)을 확인하세요. |
+| **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요. |
 
 <a id="mac-status-ko"></a>
 
