@@ -410,7 +410,7 @@ void panel_build(GtkApplication *application, const char *logo) {
     panel.other = gtk_button_new_with_label("");
     gtk_widget_set_halign(panel.other, GTK_ALIGN_START);
 
-    panel.body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
+    panel.body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 11);
     gtk_widget_set_margin_top(panel.body, 18);
     gtk_widget_set_margin_start(panel.body, 18);
     gtk_widget_set_margin_end(panel.body, 18);
@@ -430,7 +430,9 @@ void panel_build(GtkApplication *application, const char *logo) {
     panel.actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_set_name(panel.actions, "zrelay-actions");
     gtk_box_set_homogeneous(GTK_BOX(panel.actions), TRUE);
-    gtk_container_set_border_width(GTK_CONTAINER(panel.actions), 18);
+    gtk_container_set_border_width(GTK_CONTAINER(panel.actions), 14);
+    gtk_widget_set_margin_start(panel.actions, 4);
+    gtk_widget_set_margin_end(panel.actions, 4);
     // With their labels from the start. A label that comes later is measured
     // before it has the size of the desktop's text.
     panel.stop = gtk_button_new_with_label("");

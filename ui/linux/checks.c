@@ -647,6 +647,12 @@ static void test_scene(const Scene *scene, int *width) {
     int y = 0;
     gtk_widget_translate_coordinates(hero, panel.scroll, 0, 0, NULL, &y);
     g_assert_cmpint(y + gtk_widget_get_allocated_height(hero), <=, gtk_widget_get_allocated_height(panel.scroll));
+    // Only open details may need to scroll.
+    gtk_expander_set_expanded(GTK_EXPANDER(panel.details), FALSE);
+    settle();
+    GtkAdjustment *range = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(panel.scroll));
+    double more = gtk_adjustment_get_upper(range) - gtk_adjustment_get_page_size(range);
+    if (more > 0) g_error("%s at %d%% scrolls by %.0f px", scene->name, percent, more);
     status_clear(&s);
 }
 

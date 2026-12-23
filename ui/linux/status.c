@@ -502,11 +502,10 @@ static void trouble_view(const Status *s, gint64 now, View *v) {
 static void rows_view(const Status *s, View *v) {
     const LinkStats *row = &s->stats;
     gsize size = sizeof v->rows[0];
+    if (s->phase == APPROVAL) return;  // Two values to compare are enough.
     g_strlcpy(v->rows[ROW_PHONE], s->phone, size);
-    if (s->phase != APPROVAL) {
-        g_strlcpy(v->rows[ROW_LAPTOP], s->laptop, size);
-        g_strlcpy(v->rows[ROW_CODE], s->code, size);
-    }
+    g_strlcpy(v->rows[ROW_LAPTOP], s->laptop, size);
+    g_strlcpy(v->rows[ROW_CODE], s->code, size);
     if (s->reason && s->message) g_strlcpy(v->rows[ROW_MESSAGE], s->message, size);
     if (s->phase != TUNNEL || !s->heard) return;
     g_snprintf(v->rows[ROW_IFACE], size, "%s%s%s", row->iface, *row->iface && *row->link ? " → " : "", row->link);
