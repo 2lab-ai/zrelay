@@ -238,16 +238,20 @@ public final class MainActivity extends RelayScreen {
             }
             WifiHandoff.Link link = WifiHandoffNetwork.read(MainActivity.this, RelaySettings.load(MainActivity.this).randomWifi);
             if (link == WifiHandoff.Link.CONNECTED || link == WifiHandoff.Link.OFF) blockedBy = link;
-            int free = handoff.free(link);
-            if (free >= 2 && resumed) {
-                handoff.returned(now);
-                continueStart();
-                return;
+            switch (handoff.follow(link, resumed, othersOpen())) {
+                case CONTINUE:
+                    handoff.returned(now);
+                    continueStart();
+                    return;
+                case RETURN:
+                    startActivity(new Intent(MainActivity.this, MainActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                    break;
+                case TELL:
+                    show(tr("Disconnected. Go back to zRelay to continue.", "연결을 해제했어요. zRelay로 돌아오면 이어서 시작해요."));
+                    break;
+                default: break;
             }
-            // This only closes what the home screen opened in its own task.
-            if (free == 2) startActivity(new Intent(MainActivity.this, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            else if (free == 5) show(tr("Disconnected. Go back to zRelay to continue.", "연결을 해제했어요. zRelay로 돌아오면 이어서 시작해요."));
             clock.postDelayed(this, 500);
         }
     };

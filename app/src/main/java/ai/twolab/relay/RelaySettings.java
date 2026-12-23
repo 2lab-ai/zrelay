@@ -203,9 +203,17 @@ final class RelaySettings {
 
     boolean allApps() { return discovery && extended; }
 
-    private static SharedPreferences.Editor editSettings(Context context) {
-        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-                .edit().remove(BOOT).remove(READY).putLong(REV, revision(context) + 1);
+    /** Another revision ends the recovery of the running session. The scope of the next one does not count. */
+    private static SharedPreferences.Editor editSettings(Context context, boolean network) {
+        SharedPreferences.Editor edit = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(BOOT).remove(READY);
+        return network ? edit.putLong(REV, revision(context) + 1) : edit;
+    }
+
+    /** True when the open network serves both settings. All apps, the language and the dimmed screen may differ. */
+    private boolean sameNetwork(RelaySettings o) {
+        return port == o.port && maxSessions == o.maxSessions && idleMinutes == o.idleMinutes && stopMinutes == o.stopMinutes
+                && budgetMB == o.budgetMB && splice == o.splice && openPage == o.openPage && http == o.http && https == o.https
+                && keepAwake == o.keepAwake && randomWifi == o.randomWifi && ssid.isEmpty();
     }
 
     // The home switch combines two advanced settings. Turning it off restores
@@ -213,7 +221,7 @@ final class RelaySettings {
     static RelaySettings setAllApps(Context context, boolean enabled) {
         RelaySettings current = load(context);
         if (current.allApps() == enabled) return current;
-        SharedPreferences.Editor edit = editSettings(context).remove("sharingNotice");
+        SharedPreferences.Editor edit = editSettings(context, false).remove("sharingNotice");
         if (enabled) {
             edit.putBoolean("restoreDiscovery", current.discovery).putBoolean("restoreExtended", current.extended)
                     .putBoolean("discovery", true).putBoolean("extended", true);
@@ -228,7 +236,7 @@ final class RelaySettings {
     }
 
     void save(Context context) throws GeneralSecurityException, IOException {
-        SharedPreferences.Editor edit = editSettings(context)
+        SharedPreferences.Editor edit = editSettings(context, !sameNetwork(load(context)))
                 .putInt("port", port).putInt("maxSessions", maxSessions).putInt("capacityVersion", 1)
                 .putBoolean("splice", splice)
                 .putBoolean("extended", extended)
@@ -253,7 +261,11 @@ final class RelaySettings {
         }
     }
 
-    /** This choice does not touch the connection, so the running session keeps its recovery record. */
+    /** The language and the dimmed screen do not touch the connection, so the running session keeps its recovery record. */
+    static void saveLanguage(Context context, boolean korean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("korean", korean).apply();
+    }
+
     static void saveDim(Context context, boolean dim) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("dim", dim).apply();
     }

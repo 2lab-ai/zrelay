@@ -239,7 +239,7 @@ public final class SettingsActivity extends RelayScreen {
         section(tr("Reset", "초기화"));
         button(advanced, tr("Restore defaults", "기본값으로 돌리기"), soft, ink, v -> {
             // The language and the Wi-Fi name and password are personal. They stay.
-            boolean ko = language.getCheckedRadioButtonId() == 13;
+            boolean ko = koreanChosen();
             populate(RelaySettings.DEFAULT);
             language.check(ko ? 13 : 12);
             changed();
@@ -280,13 +280,13 @@ public final class SettingsActivity extends RelayScreen {
         StringBuilder all = new StringBuilder();
         for (Switch v : new Switch[]{keepAwake, discovery, page, http, https, extended, randomWifi, splice}) all.append(v.isChecked() ? '1' : '0');
         for (EditText v : new EditText[]{port, idle, stop, budget, maxSessions}) all.append('\n').append(v.getText());
-        all.append('\n').append(language.getCheckedRadioButtonId());
         if (!randomWifi.isChecked()) all.append('\n').append(name.getText()).append('\n').append(pass.getText());
         return all.toString();
     }
 
     private boolean pathChanged() { return !form().equals(savedForm); }
-    private boolean dirty() { return pathChanged() || dim.isChecked() != loaded.dim; }
+    private boolean koreanChosen() { return language.getCheckedRadioButtonId() == 13; }
+    private boolean dirty() { return pathChanged() || dim.isChecked() != loaded.dim || koreanChosen() != loaded.korean; }
 
     private void changed() {
         if (filling || saveButton == null) return;
@@ -365,6 +365,8 @@ public final class SettingsActivity extends RelayScreen {
         if (saving) return;
         if (!pathChanged()) {
             RelaySettings.saveDim(this, dim.isChecked());
+            if (koreanChosen() != loaded.korean) RelaySettings.saveLanguage(this, koreanChosen());
+            korean = koreanChosen();
             applyNow(RelaySettings.load(this));
             show(tr("Saved.", "저장했어요."));
             finish();
@@ -392,7 +394,7 @@ public final class SettingsActivity extends RelayScreen {
         }
         if (!http.isChecked() && !https.isChecked()) { show(tr("Keep HTTP or HTTPS on.", "HTTP와 HTTPS 중 하나는 켜 두세요.")); return; }
         RelaySettings draft = new RelaySettings(p, timeout, duration, cap, discovery.isChecked(), page.isChecked(), http.isChecked(),
-                https.isChecked(), language.getCheckedRadioButtonId() == 13, keepAwake.isChecked(), randomWifi.isChecked(), ssid, password,
+                https.isChecked(), koreanChosen(), keepAwake.isChecked(), randomWifi.isChecked(), ssid, password,
                 sessions, splice.isChecked(), extended.isChecked(), dim.isChecked());
         saving = true;
         saveButton.setEnabled(false);

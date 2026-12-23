@@ -1,6 +1,7 @@
 package ai.twolab.relay;
 
 import static ai.twolab.relay.WifiHandoff.Action.*;
+import static ai.twolab.relay.WifiHandoff.Follow.*;
 import static ai.twolab.relay.WifiHandoff.Link.*;
 
 public final class WifiHandoffTest {
@@ -58,10 +59,63 @@ public final class WifiHandoffTest {
         } finally { java.util.Locale.setDefault(before); }
     }
 
+    private static WifiHandoff leaving() {
+        WifiHandoff h=new WifiHandoff();
+        h.begin(1,true,0);
+        assert h.check(CONNECTED,1,true,0)==OPEN_SETTINGS&&h.leaving();
+        return h;
+    }
+
+    // Home, Android's Wi-Fi settings and zRelay's own screens share one task.
+    private static void way() {
+        WifiHandoff h=leaving();
+        assert h.follow(CONNECTED,false,false)==WAIT&&h.follow(FREE,false,false)==WAIT : "one read can be a network that changes";
+        assert h.follow(FREE,false,false)==RETURN : "only Android's settings are above the home screen";
+        assert h.follow(FREE,false,false)==WAIT : "return once";
+        assert h.follow(FREE,false,false)==WAIT&&h.follow(FREE,false,false)==TELL : "Android refused the way back";
+        assert h.follow(FREE,true,false)==CONTINUE : "a person came back";
+
+        h=leaving();
+        for(int i=0;i<8;i++)assert h.follow(FREE,false,true)==WAIT : "zRelay Settings can hold unsaved changes";
+        assert h.leaving() : "the start still waits";
+        assert h.follow(FREE,true,true)==CONTINUE : "home goes on when a person comes back to it";
+        h=leaving();
+        assert h.follow(FREE,false,true)==WAIT&&h.follow(CONNECTED,false,true)==WAIT&&h.follow(FREE,true,false)==WAIT
+                : "the network came back meanwhile";
+        assert h.follow(FREE,true,false)==CONTINUE;
+        h=leaving();
+        assert h.follow(FREE,false,true)==WAIT&&h.follow(FREE,false,true)==WAIT;
+        assert h.follow(FREE,false,false)==RETURN : "the other screen is closed";
+    }
+
+    // What a person chooses for the next session leaves the running one as it is.
+    private static void nextSession() throws Exception {
+        for(int change=0;change<5;change++) {
+            android.content.Context app=named(new android.content.Context());
+            RelaySettings live=dimmed(false);
+            live.save(app);
+            live.acceptNotice(app);
+            long revision=RelaySettings.revision(app);
+            RelaySettings.markReady(app,revision,3,5L);
+            if(change==0)RelaySettings.saveLanguage(app,true);
+            else new RelaySettings(change==4?9000:8787,0,0,0,change!=1,true,true,true,change==3,true,false,"","",
+                    LocalProxy.DEFAULT_SESSIONS,RelaySettings.DEFAULT_SPLICE,change!=2,false).save(app);
+            RelaySettings next=RelaySettings.load(app);
+            assert next.korean==(change==0||change==3)&&next.allApps()==(change!=1&&change!=2);
+            assert (RelaySettings.revision(app)==revision)==(change!=4)
+                    : (change==4?"another port needs a new network":"the running session keeps its recovery, change "+change);
+            assert next.noticeAccepted(app)==(change!=1&&change!=2) : "another scope asks first";
+            // Android can restart the app with the saved settings. Then it resumes only if none was saved since.
+            assert next.consumeSession(app,3,6L)==(change==0);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         dimmedScreen();
+        nextSession();
+        way();
         language();
-        System.out.println("Live settings PASS: dimmed screen, saved profiles, consent, recovery and language");
+        System.out.println("Live settings PASS: dimmed screen, saved profiles, consent, recovery of the running session and language");
         // VPNs can advertise their underlying transports. Only a physical station blocks startup.
         assert !WifiHandoff.station(false,false,false);
         assert !WifiHandoff.station(true,true,false);

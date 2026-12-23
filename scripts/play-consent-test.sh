@@ -184,7 +184,7 @@ public final class SettingsConsentTest {
             if(!initial.allApps()) {
                 assert !full.noticeAccepted(app);
                 assert !app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
-                assert RelaySettings.revision(app)==generation+1;
+                assert RelaySettings.revision(app)==generation : "the running session keeps its recovery";
             }
             full.acceptNotice(app);
             assert RelaySettings.setAllApps(app,true).noticeAccepted(app);
@@ -206,6 +206,8 @@ public final class SettingsConsentTest {
             RelaySettings.markReady(app,generation,3,5L);
             assert app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
             settings(next,true).save(app);
+            // Only the web protocols belong to the network that is open now.
+            assert RelaySettings.revision(app)==generation+(((old^next)&2)==0?0:1);
             assert RelaySettings.load(app).extended==((next&4)!=0);
             assert !app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
             assert !app.getSharedPreferences("relay-preferences",0).contains("sessionBoot");

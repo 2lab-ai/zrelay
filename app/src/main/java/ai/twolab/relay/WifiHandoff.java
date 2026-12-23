@@ -4,6 +4,7 @@ package ai.twolab.relay;
 final class WifiHandoff {
     enum Link { FREE, CONNECTED, OFF, UNKNOWN }
     enum Action { NONE, OPEN_SETTINGS, RETRY, STOP, START }
+    enum Follow { WAIT, CONTINUE, RETURN, TELL }
     private enum Stage { IDLE, PERMISSION, CHECK, SETTINGS, VERIFY }
     private Stage stage = Stage.IDLE;
     private long revision, expires, verifyUntil;
@@ -25,6 +26,20 @@ final class WifiHandoff {
     int free(Link link) {
         freeReads = leaving() && link == Link.FREE ? freeReads + 1 : 0;
         return freeReads;
+    }
+
+    /**
+     * The next move while Android's Wi-Fi settings are open. The way back closes every screen above the home
+     * screen, so it waits for another zRelay screen, which may hold unsaved changes.
+     */
+    Follow follow(Link link, boolean home, boolean others) {
+        int free = free(link);
+        if (home) return free >= 2 ? Follow.CONTINUE : Follow.WAIT;
+        if (others) {
+            freeReads = Math.min(free, 1);
+            return Follow.WAIT;
+        }
+        return free == 2 ? Follow.RETURN : free == 5 ? Follow.TELL : Follow.WAIT;
     }
 
     void begin(long revision, boolean granted, long now) {

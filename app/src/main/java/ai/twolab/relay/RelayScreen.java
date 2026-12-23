@@ -32,7 +32,10 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 /** The frame every screen shares: a title row, scrolling content and a dock for the main action. */
 abstract class RelayScreen extends Activity {
@@ -40,6 +43,11 @@ abstract class RelayScreen extends Activity {
     LinearLayout head, content, dock;
     ScrollView scroll;
     boolean korean;
+
+    // Every zRelay screen above the home screen, by a name that survives a rotation.
+    private static final Set<String> above = new HashSet<>();
+    private String screen;
+    static boolean othersOpen() { return !above.isEmpty(); }
 
     final String tr(String en, String ko) { return korean ? ko : en; }
     int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -60,6 +68,8 @@ abstract class RelayScreen extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        screen = saved == null ? UUID.randomUUID().toString() : saved.getString("screen", "");
+        if (!(this instanceof MainActivity)) above.add(screen);
         korean = RelaySettings.isKorean(this);
         ink = getColor(R.color.ink);
         paper = getColor(R.color.paper);
@@ -100,6 +110,16 @@ abstract class RelayScreen extends Activity {
             }
         });
         setContentView(frame);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("screen", screen);
+    }
+
+    @Override protected void onDestroy() {
+        if (isFinishing()) above.remove(screen);
+        super.onDestroy();
     }
 
     /** A title row with a way back. */
