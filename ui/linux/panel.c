@@ -296,10 +296,10 @@ static void build_state(void) {
     panel.badge = drawing(G_CALLBACK(draw_badge), NULL);
     gtk_widget_set_valign(panel.badge, GTK_ALIGN_CENTER);
     panel.title = words("zrelay-title", FALSE);
-    panel.elapsed = words("zrelay-quiet", FALSE);
+    panel.clock = words("zrelay-quiet", FALSE);
     push(top, panel.badge, FALSE);
     push(top, panel.title, TRUE);
-    push(top, panel.elapsed, FALSE);
+    push(top, panel.clock, FALSE);
     panel.sentence = words(NULL, TRUE);
     gtk_label_set_yalign(GTK_LABEL(panel.sentence), 0);
     push(panel.state, top, FALSE);
@@ -386,6 +386,7 @@ static void build_details(void) {
 
 void panel_build(GtkApplication *application, const char *logo) {
     panel.window = gtk_application_window_new(application);
+    g_signal_connect(panel.window, "destroy", G_CALLBACK(gtk_widget_destroyed), &panel.window);
     // The window has the size of its content and follows it.
     gtk_window_set_resizable(GTK_WINDOW(panel.window), FALSE);
     gtk_window_set_title(GTK_WINDOW(panel.window), "zRelay");
@@ -484,7 +485,7 @@ static void show_facts(const View *v) {
         [ROW_CODE] = TR("Connect code", "Connect 기기 코드"), [ROW_IFACE] = TR("Interfaces", "인터페이스"),
         [ROW_TRANSPORT] = TR("Transport", "전송 방식"), [ROW_FLOWS] = TR("Open connections", "연결 수"),
         [ROW_OPENING] = TR("In progress", "처리 중"), [ROW_TOTAL] = TR("Through zRelay, total", "zRelay 누적"),
-        [ROW_NEEDS] = TR("Needed here", "필요한 구성"), [ROW_MESSAGE] = TR("Message", "메시지")
+        [ROW_NEEDS] = TR("This laptop needs", "노트북에 필요한 것"), [ROW_MESSAGE] = TR("Message", "메시지")
     };
     gboolean any = FALSE;
     for (int i = 0; i < ROWS; i++) {
@@ -504,16 +505,12 @@ static void show_facts(const View *v) {
 void panel_show(const Status *s, const View *v) {
     gboolean news = strcmp(panel.view.title ? panel.view.title : "", v->title) || strcmp(panel.view.sentence, v->sentence);
     gboolean entering = v->entry && (!gtk_widget_get_visible(panel.pair) || news);
-    gboolean offered = v->action != panel.view.action;
     panel.view = *v;
 
     put(panel.title, v->title);
-    put(panel.elapsed, v->elapsed);
-    gtk_widget_set_visible(panel.elapsed, *v->elapsed != 0);
-    if (*v->elapsed) {
-        g_autofree char *spoken = g_strconcat(TR("Connected for ", "연결 시간 "), v->elapsed, NULL);
-        name_widget(panel.elapsed, spoken);
-    }
+    put(panel.clock, v->clock);
+    name_widget(panel.clock, v->spoken_clock);
+    gtk_widget_set_visible(panel.clock, *v->clock != 0);
     put(panel.sentence, v->sentence);
 
     name_widget(panel.scroll, TR("Connection status", "연결 상태"));
@@ -528,7 +525,7 @@ void panel_show(const Status *s, const View *v) {
     gtk_widget_set_visible(panel.pair, v->entry);
     put(panel.entry_name, TR("Phone code, like ABCD-1234-EF56", "휴대폰 코드 (예: ABCD-1234-EF56)"));
     name_widget(panel.entry, TR("Phone code, 12 characters", "휴대폰 코드 12자리"));
-    if (!v->entry && !s->typed) gtk_entry_set_text(GTK_ENTRY(panel.entry), "");
+    if (!v->entry && !s->entered) gtk_entry_set_text(GTK_ENTRY(panel.entry), "");
 
     const char *const names[HOPS] = {TR("This laptop", "이 노트북"), TR("Phone", "휴대폰"), TR("Internet", "인터넷")};
     GString *spoken = g_string_new(NULL);
@@ -544,7 +541,7 @@ void panel_show(const Status *s, const View *v) {
     g_string_free(spoken, TRUE);
 
     show_facts(v);
-    button(panel.other, v->other_phone ? TR("Pair a new phone", "새 휴대폰 등록") : NULL);
+    button(panel.other, v->other_phone ? TR("Pair another phone", "다른 휴대폰 등록") : NULL);
     button(panel.stop, v->stop_label);
     button(panel.action, v->action_label);
     fit_text();
@@ -561,10 +558,13 @@ void panel_show(const Status *s, const View *v) {
         atk_object_set_name(object, text);
         atk_object_notify_state_change(object, ATK_STATE_SHOWING, TRUE);
     }
+    // The main action takes a focus that nothing else has. A button that
+    // appears by itself never takes it from the place that somebody chose.
+    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(panel.window));
     if (entering) {
         gtk_widget_grab_focus(panel.entry);
         gtk_editable_select_region(GTK_EDITABLE(panel.entry), 0, -1);
-    } else if (offered && v->action_label) {
+    } else if (v->action_label && (!focus || !gtk_widget_is_visible(focus))) {
         gtk_widget_grab_focus(panel.action);
     }
     if (v->action_label) gtk_widget_grab_default(panel.action);

@@ -20,5 +20,5 @@ desktop-file-validate "$here/zrelay.desktop"
 # Build on the matching Linux host, keeping GTK linked to the system theme.
 cc -std=c11 -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie \
     -Wall -Wextra -Werror -Wformat=2 -Wl,-z,relro,-z,now -s "${extra[@]}" \
-    "$here"/{main,panel,status,checks}.c -o "$out/linux-$arch$suffix" \
+    "$here"/{main,panel,status,reasons,checks}.c -o "$out/linux-$arch$suffix" \
     $(pkg-config --cflags --libs gtk+-3.0) -lm

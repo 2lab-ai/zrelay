@@ -7,16 +7,13 @@
 #include "panel.h"
 
 static struct {
-    GSubprocess *child;
+    GSubprocess *child;     // the engine, or its short run that forgets a phone
     char *helper;
     Status status;
     Lines lines;
     char buffer[4096];
-    gboolean stopping;
     guint timer;
 } app;
-
-static void start(void);
 
 static char *sibling(const char *name) {
     // A Homebrew bin/ symlink and a directly extracted executable share this path.
@@ -39,6 +36,7 @@ static int check_installation(void) {
 }
 
 static void refresh(void) {
+    if (!panel.window) return;
     View view;
     status_view(&app.status, g_get_monotonic_time(), &view);
     panel_show(&app.status, &view);
@@ -46,42 +44,40 @@ static void refresh(void) {
 
 static gboolean tick(gpointer unused) {
     (void)unused;
+    // An engine that does not end keeps nobody from closing the window. Its
+    // helper restores the settings when the connection between them is gone.
+    if (app.child && (app.status.phase == STOPPING || app.status.phase == FAILURE) &&
+        g_get_monotonic_time() - app.status.since >= QUIT_PATIENCE) g_subprocess_force_exit(app.child);
     refresh();
     return G_SOURCE_CONTINUE;
 }
 
 static void event(const char *line, gpointer unused) {
     (void)unused;
-    if (app.stopping && !g_str_has_prefix(line, "@zrelay\tfatal\t")) return;
     status_event(&app.status, line, g_get_monotonic_time());
+}
+
+static void ended(gboolean ok) {
+    g_clear_object(&app.child);
+    g_clear_handle_id(&app.timer, g_source_remove);
+    if (status_end(&app.status, ok, g_get_monotonic_time()) && panel.window) gtk_widget_destroy(panel.window);
+    refresh();
 }
 
 static void exited(GObject *child, GAsyncResult *result, gpointer unused) {
     (void)unused;
-    gboolean ok = g_subprocess_wait_check_finish(G_SUBPROCESS(child), result, NULL);
-    gboolean stopping = app.stopping, closing = app.status.closing;
-    g_clear_object(&app.child);
-    if (app.timer) g_source_remove(app.timer);
-    app.timer = 0;
-    app.status.running = app.stopping = app.status.closing = FALSE;
-    // Keep the engine's own reason, including cleanup errors on exit.
-    if (app.status.phase != FAILURE) {
-        if (stopping && ok && closing) {
-            gtk_widget_destroy(panel.window);
-            return;
-        }
-        gint64 now = g_get_monotonic_time();
-        if (stopping && ok) status_enter(&app.status, IDLE, now);
-        else status_fail(&app.status, FAILURE, stopping ? CLEANUP : CRASHED, NULL, now);
-    }
-    refresh();
+    ended(g_subprocess_wait_check_finish(G_SUBPROCESS(child), result, NULL));
 }
+
+static void end_input(void) { g_output_stream_close(g_subprocess_get_stdin_pipe(app.child), NULL, NULL); }
 
 static void read_output(GObject *source, GAsyncResult *result, gpointer unused) {
     (void)unused;
     gssize size = g_input_stream_read_finish(G_INPUT_STREAM(source), result, NULL);
     if (size <= 0) {
-        // Drain stdout before reaping the child so the last diagnostic always wins.
+        // All output is read before the end counts, so the last words always
+        // win. An engine without a reader has to end too.
+        end_input();
         g_subprocess_wait_check_async(app.child, NULL, exited, NULL);
         return;
     }
@@ -90,82 +86,70 @@ static void read_output(GObject *source, GAsyncResult *result, gpointer unused) 
     g_input_stream_read_async(G_INPUT_STREAM(source), app.buffer, sizeof app.buffer, G_PRIORITY_DEFAULT, NULL, read_output, NULL);
 }
 
-static void start(void) {
-    if (app.child) return;
-    gint64 now = g_get_monotonic_time();
-    if (app.helper)
-        app.child = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE,
-                                     NULL, app.helper, "-ui", "-lang", korean ? "ko" : "en", NULL);
-    if (!app.child) {
-        status_fail(&app.status, FAILURE, INSTALL, NULL, now);
-        refresh();
-        return;
+static gboolean launch(const char *const *arguments) {
+    // The engine ends with its input, so also when this window crashes.
+    app.child = app.helper ? g_subprocess_newv(arguments, G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE, NULL) : NULL;
+    if (app.child) {
+        status_begin(&app.status, g_get_monotonic_time());
+        // Time alone changes what is known, for example without new statistics.
+        if (!app.timer) app.timer = g_timeout_add_seconds(1, tick, NULL);
+    } else {
+        status_missing(&app.status, g_get_monotonic_time());
+        g_clear_handle_id(&app.timer, g_source_remove);
     }
+    refresh();
+    return app.child != NULL;
+}
+
+static void start(void) {
+    if (app.child || !launch((const char *const[]){app.helper, "-ui", "-lang", korean ? "ko" : "en", NULL})) return;
     app.lines.used = 0;
     app.lines.skip = FALSE;
-    status_clear(&app.status);
-    app.status.running = TRUE;
-    status_retry(&app.status, now);
-    // Time alone changes what is known, for example without new statistics.
-    app.timer = g_timeout_add_seconds(1, tick, NULL);
-    refresh();
     g_input_stream_read_async(g_subprocess_get_stdout_pipe(app.child), app.buffer, sizeof app.buffer,
                               G_PRIORITY_DEFAULT, NULL, read_output, NULL);
 }
 
 static void send_command(const char *command) {
-    GOutputStream *in = g_subprocess_get_stdin_pipe(app.child);
     g_autofree char *line = g_strconcat(command, "\n", NULL);
-    if (!g_output_stream_write_all(in, line, strlen(line), NULL, NULL, NULL))
-        g_output_stream_close(in, NULL, NULL);
+    if (!g_output_stream_write_all(g_subprocess_get_stdin_pipe(app.child), line, strlen(line), NULL, NULL, NULL)) end_input();
 }
 
 static void stop(void) {
-    if (!app.child || app.stopping) return;
-    app.stopping = TRUE;
-    if (app.status.phase != FAILURE) status_enter(&app.status, STOPPING, g_get_monotonic_time());
-    refresh();
+    if (!app.child || app.status.phase == STOPPING || app.status.phase == FAILURE) return;
+    status_stop(&app.status, g_get_monotonic_time());
     send_command("q");
-    g_output_stream_close(g_subprocess_get_stdin_pipe(app.child), NULL, NULL);
+    end_input();
+    refresh();
 }
 
 static void submit(void) {
     char code[13];
-    gint64 now = g_get_monotonic_time();
-    if (!pairing_code(gtk_entry_get_text(GTK_ENTRY(panel.entry)), code)) {
-        status_enter(&app.status, PAIR, now);
-        app.status.malformed = TRUE;
-    } else {
-        app.status.typed = TRUE;
-        status_retry(&app.status, now);
-        send_command(code);
-    }
+    gboolean valid = pairing_code(gtk_entry_get_text(GTK_ENTRY(panel.entry)), code);
+    status_code(&app.status, valid, g_get_monotonic_time());
+    if (valid) send_command(code);
     refresh();
 }
 
 static void forgotten(GObject *child, GAsyncResult *result, gpointer unused) {
     (void)unused;
     g_subprocess_wait_finish(G_SUBPROCESS(child), result, NULL);
-    g_object_unref(child);
-    start();
+    if (app.status.phase == STOPPING) {
+        ended(TRUE);
+        return;
+    }
+    g_clear_object(&app.child);
+    start();  // If the record is still there, the engine says so.
 }
 
 // The engine cannot start with a damaged record, so clear it first.
 static void pair_again(void) {
-    GSubprocess *child = app.helper ? g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_SILENCE, NULL, app.helper, "-forget", NULL) : NULL;
-    if (!child) {
-        start();
-        return;
-    }
-    status_retry(&app.status, g_get_monotonic_time());
-    refresh();
-    g_subprocess_wait_async(child, NULL, forgotten, NULL);
+    if (!app.child && launch((const char *const[]){app.helper, "-forget", NULL}))
+        g_subprocess_wait_async(app.child, NULL, forgotten, NULL);
 }
 
 static void act(GtkWidget *widget, gpointer unused) {
     (void)widget;
     (void)unused;
-    if (app.stopping) return;
     switch (panel.view.action) {
     case CONNECT:
         start();
@@ -179,12 +163,10 @@ static void act(GtkWidget *widget, gpointer unused) {
     case RETRY_NOW:
         if (!app.child) {
             start();
-        } else if (app.status.typed) {
-            submit();  // The phone was not there yet. Its code is still in the entry.
         } else {
             status_retry(&app.status, g_get_monotonic_time());
-            refresh();
             send_command("r");
+            refresh();
         }
         break;
     default:
@@ -195,7 +177,7 @@ static void act(GtkWidget *widget, gpointer unused) {
 static void other_phone(GtkWidget *widget, gpointer unused) {
     (void)widget;
     (void)unused;
-    if (app.child && !app.stopping) send_command("pair");
+    if (panel.view.other_phone) send_command("pair");
 }
 
 static void request_stop(GtkWidget *widget, gpointer unused) {
@@ -204,6 +186,8 @@ static void request_stop(GtkWidget *widget, gpointer unused) {
     stop();
 }
 
+// There is no tray, so a closed window ends the connection. It stays until
+// the network settings are restored.
 static gboolean request_close(GtkWidget *window, GdkEvent *ev, gpointer unused) {
     (void)window;
     (void)ev;
@@ -215,8 +199,9 @@ static gboolean request_close(GtkWidget *window, GdkEvent *ev, gpointer unused) 
     return TRUE;
 }
 
-static gboolean quit_signal(gpointer window) {
-    gtk_window_close(GTK_WINDOW(window));
+static gboolean quit_signal(gpointer unused) {
+    (void)unused;
+    if (panel.window) gtk_window_close(GTK_WINDOW(panel.window));
     return G_SOURCE_CONTINUE;
 }
 
@@ -224,13 +209,15 @@ static void quit(GSimpleAction *action, GVariant *value, gpointer unused) {
     (void)action;
     (void)value;
     (void)unused;
-    gtk_window_close(GTK_WINDOW(panel.window));
+    quit_signal(NULL);
 }
 
 static void activate(GtkApplication *application, gpointer unused) {
     (void)unused;
     GtkWindow *existing = gtk_application_get_active_window(application);
-    if (existing) {
+    if (existing) {  // A second start. Whoever wants the window again keeps it.
+        app.status.closing = FALSE;
+        refresh();
         gtk_window_present(existing);
         return;
     }
@@ -246,8 +233,8 @@ static void activate(GtkApplication *application, gpointer unused) {
     g_signal_connect(leave, "activate", G_CALLBACK(quit), NULL);
     g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(leave));
     gtk_application_set_accels_for_action(application, "app.quit", (const char *[]){"<Primary>q", "<Primary>w", NULL});
-    g_unix_signal_add(SIGINT, quit_signal, panel.window);
-    g_unix_signal_add(SIGTERM, quit_signal, panel.window);
+    g_unix_signal_add(SIGINT, quit_signal, NULL);
+    g_unix_signal_add(SIGTERM, quit_signal, NULL);
     refresh();
     gtk_widget_show(panel.window);
 }
