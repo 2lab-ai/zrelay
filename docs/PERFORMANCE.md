@@ -1,12 +1,11 @@
 # Measuring transfer performance
 
-Use the phone’s built-in comparison to choose a transfer mode for direct web proxy connections. Use a laptop download to measure how long a file takes over Wi-Fi and the phone's internet connection. The two tests measure different parts of the trip.
+A laptop download measures how long a file takes over Wi-Fi and the phone’s internet connection. Compare the two transfer modes of direct web proxy connections with it.
 
 ## Check your phone
 
-1. Tap **Settings → Advanced → Compare on this phone**. Each path gets one warm-up and three timed 1 MiB transfers on loopback. The app checks the payload and verifies that the kernel path actually moved data. The result is the median for each mode, measured from the trigger after tunnel setup to the last payload byte. This takes no mobile data.
-2. Turn **Kernel transfer (splice)** on or off there, save and start sharing. For a large download, **Kernel transfer** under **Wi-Fi password and addresses → This session** shows the bytes that took the kernel path. A data limit keeps the standard transfer.
-3. To check end-to-end performance, alternate modes on the same phone and laptop. Use the same uncached HTTPS file, signal conditions and session settings. Record time to first byte and total download time separately. Repeat with the screen locked and, if useful, with two simultaneous downloads. These transfers can count against a data allowance.
+1. Turn **Settings → Advanced → Faster file transfers** on or off, save and start sharing. The info symbol beside it shows the bytes that took the kernel path in this session. A data limit keeps the standard transfer.
+2. Alternate the modes on the same phone and laptop. Use the same uncached HTTPS file, signal conditions and session settings. Record time to first byte and total download time separately. Repeat with the screen locked and, if useful, with two simultaneous downloads. These transfers can count against a data allowance.
 
 See [screen lock diagnostics](CONNECT.md#test-with-the-screen-locked) to investigate interrupted sessions.
 

@@ -101,7 +101,7 @@ Allow or block laptops individually and check traffic by IP. Time and data limit
 | Allowed, but a site fails | Open **Connection record** on the local page, which appears after a failure. Compare [Requests, TCP and Reply](docs/CONNECT.md#web-traffic) before and after loading the site. |
 | Wi-Fi disappears when the phone locks | Check **Settings → Connection history** and [test the local link separately](docs/CONNECT.md#test-with-the-screen-locked). |
 | The password changes | Turn off **Use temporary Android hotspot** under **Settings → Wi-Fi name and password**. |
-| Large transfers are slow | Use **Settings → Advanced → Compare on this phone** for a [local test](docs/PERFORMANCE.md#check-your-phone) that uses no mobile data. |
+| Large transfers are slow | Turn on **Settings → Speed and battery → Keep the screen on, dimmed**, then [compare downloads](docs/PERFORMANCE.md#check-your-phone). |
 
 ## Development
 

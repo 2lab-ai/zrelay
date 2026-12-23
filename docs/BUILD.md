@@ -48,7 +48,7 @@ bash scripts/test-native.sh --bench
 ZRELAY_REQUIRE_ARM_TEST=true bash scripts/test-native.sh
 ```
 
-The kernel path is enabled by default for eligible transfers. Compare both modes on a phone from **Settings → Advanced → Compare on this phone**. This loopback check requires no laptop. See [performance and limitations](PERFORMANCE.md#data-path).
+The kernel path is enabled by default for eligible transfers. Compare both modes with real downloads. See [performance and limitations](PERFORMANCE.md#data-path).
 
 ## Automation
 

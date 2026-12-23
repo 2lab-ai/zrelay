@@ -23,7 +23,7 @@ The menu needs **All apps on laptops** and matching zRelay apps on both devices.
 
 1. Open `zRelay.app`. It looks for the phone by itself. If it is disconnected, select **Connect**. If the Mac is already on the phone’s Wi-Fi, go to step 3.
 2. In the Mac menu, choose **Scan Wi-Fi QR code…** and hold the phone’s code up to the camera. Check the Wi-Fi name and click **Join**. The Mac can leave its current network. Allow Camera and Location Services when prompted. zRelay uses the location permission to check the Wi-Fi name (SSID) and requests no coordinates. The code holds the Wi-Fi password, so show it only to a device you trust.
-3. The phone shows **Approval needed**. Compare the device code and the IP with the Mac menu. Tap **Allow once** only if both match. If either differs, tap **Block**. An **Allow web** from a download does not connect the menu.
+3. The phone shows **A Mac asks to connect**. Compare the device code and the IP with the Mac menu. Tap **Allow once** only if both match. If either differs, tap **Block**. An **Allow web** from a download does not connect the menu.
 4. Enter the administrator password only in the macOS prompt. Connect opens it after it has verified the phone’s signed approval for this Mac key, IP and session. One prompt covers routes, DNS and reconnecting until you disconnect. Wait for **Connected**.
 5. When you finish, select **Disconnect** on the Mac and tap **Stop sharing** on the phone. For later sessions, [remember the Mac](#mac-wi-fi) only if you trust it.
 
@@ -37,7 +37,7 @@ The Mac menu says what is wrong and what helps. Fix the cause, then choose **Ret
 
 | What you see | What to check |
 |---|---|
-| No camera or scan permission | In System Settings → Privacy & Security, allow Camera, and allow zRelay under Location Services for the Wi-Fi name. Without scanning, join in macOS Wi-Fi settings with the name and password under **Wi-Fi password and addresses** on the phone. |
+| No camera or scan permission | In System Settings → Privacy & Security, allow Camera, and allow zRelay under Location Services for the Wi-Fi name. Without scanning, join in macOS Wi-Fi settings with the name and password from **Laptop → Windows, Linux or no camera** on the phone. |
 | QR mismatch or changed phone identity | Stop and check the sharing phone. Scan its current code again. Approve a replacement phone only after verifying the new request on both screens. |
 | Phone not found | Check that the Mac joined the phone’s Wi-Fi and has an IPv4 address. Allow Local Network access if prompted. Restart sharing with **All apps on laptops** on if discovery failed. |
 | Update requested or approval could not be verified | Update the phone app to match the Mac. Check that the phone is the Wi-Fi gateway and that the device code and the IP match. A saved phone or a six-digit code alone cannot start a tunnel. |
@@ -48,7 +48,7 @@ The Mac menu says what is wrong and what helps. Fix the cause, then choose **Ret
 
 ### Windows, Linux and terminal pairing
 
-1. On the phone, tap **Laptop → Windows, Linux or no camera**. Join that Wi-Fi on the laptop. **Show password** reveals the password.
+1. On the phone, tap **Laptop → Windows, Linux or no camera**. Join that Wi-Fi on the laptop. The eye symbol shows the password.
 2. Choose **Connect** in the [desktop app](#desktop-apps) or run [terminal Connect](#manual-connection). The first time, enter the 12-character **Phone code** from the same screen. It identifies the phone. The six-digit code is for the Mac menu only.
 3. For All apps, compare the device code and the IP on both screens. Tap **Allow once** only if both match, then allow the administrator prompt on the laptop.
 
@@ -183,8 +183,8 @@ Restore any proxy or PAC settings you changed for zRelay. This mode needs no pro
 **For login startup**, disconnect the menu bar app and get the Mac ZIP from the phone’s local setup page. Connect starts the macOS administrator prompt when you join the paired phone’s Wi-Fi. This works independently of captive portal detection and the Mac’s Auto proxy discovery switch.
 
 1. **Keep Connect in place.** Join the phone’s private Wi-Fi and extract the verified Mac ZIP to a permanent local folder such as `~/Applications`. Keep the files together. If you enabled [browser startup at login](#start-at-login), save your work and run `./zRelay-Connect -autostart disable` in the Connect folder first.
-2. **Pair the phone.** Open `zRelay.command` and choose **Set up automatically**. The first time, enter the 12-character **Phone code**. The phone shows it under **Wi-Fi password and addresses**.
-3. **Register the Mac.** When the phone shows **Approval needed**, compare the IP and the device code (for example, `AAAA-BBBB-CCCC`) on the two screens. Only if both match, check **Remember this Mac** and tap **Remember and allow**. **Allow once** grants access for the current session only.
+2. **Pair the phone.** Open `zRelay.command` and choose **Set up automatically**. The first time, enter the 12-character **Phone code**. The phone shows it under **Laptop → Windows, Linux or no camera**.
+3. **Register the Mac.** When the phone shows **A Mac asks to connect**, compare the IP and the device code (for example, `AAAA-BBBB-CCCC`) on the two screens. Only if both match, check **Remember this Mac** and tap **Remember and allow**. **Allow once** grants access for the current session only.
 4. **Authorize the connection.** When you expect a connection, approve the macOS system prompt with Touch ID if offered or an administrator password. Enter that password only in the system prompt. Connect never receives or stores it.
 
 **Next time**, start sharing with **All apps on laptops** on and join the Wi-Fi from the Mac. For automatic Wi-Fi joining, use [saved Wi-Fi](#saved-wifi) and enable Auto-Join on the Mac. A per-user LaunchAgent starts watching at setup and at Mac login. Connect checks the paired phone’s signature and the phone verifies the registered Mac’s signature before granting its IP access. Approve the system prompt each time. If the approval expires while no data moves, allow the Mac again for that session.
@@ -311,7 +311,7 @@ If the private Wi-Fi does not open, turn on the temporary hotspot and restart sh
 
 ## Steady speed while the phone rests
 
-The connection can slow down when the phone’s screen is off. **Keep the screen on, dimmed** prevents that. It is off from the start. Turn it on under **Settings → Speed and battery**, or on the home screen while a laptop is connected. It applies at once and ends with sharing.
+The connection can slow down when the phone’s screen is off. **Keep the screen on, dimmed** prevents that. It is off from the start. Turn it on under **Settings → Speed and battery**. It applies at once and ends with sharing.
 
 After 20 seconds without a touch the screen turns almost black but stays awake. Tap to return. The phone stays unlocked during that time and uses more battery than with the screen off.
 
@@ -324,9 +324,9 @@ If Android closes the private Wi-Fi, zRelay can open the **saved Wi-Fi** again w
 **Settings → Connection history** keeps the last ten events on this phone with the screen and power state. Copy or clear them there. No passwords, Wi-Fi names, laptop addresses or browsing history are recorded. A power setting by itself cannot establish the cause. [Android Low Power Standby](https://developer.android.com/reference/android/os/PowerManager#isLowPowerStandbyEnabled()) can restrict the network of a running foreground service.
 
 - **Settings → Speed and battery → Keep sharing when locked** is on from the start and uses extra battery. If traffic stops after lock, choose **Allow background use** there and approve the system prompt. Android may still limit background activity.
-- Android clears the battery exemption when an app is uninstalled. After reinstalling, choose **Allow background use** again. On Galaxy, also add zRelay to **Never sleeping apps**.
+- Android clears the battery exemption when an app is uninstalled. After reinstalling, choose **Allow background use** again. On Galaxy, also choose **Add zRelay to Never sleeping apps** there.
 - Closing the app from Recents keeps sharing active. **Stop sharing** in the app or notification ends the session.
-- Under **Settings → Who may connect**, **End an approval after** set to 0 keeps approvals for the session. Block unused addresses because IPs can be reassigned. **Stop sharing after** and **Data limit** work separately. The data limit counts uploads and downloads of all devices. Your carrier’s figures may differ.
+- Under **Settings → Who may connect**, leave **End an approval after** empty to keep approvals for the session. Block unused addresses because IPs can be reassigned. **Stop sharing after** and **Data limit** are under **Settings → Limits** and work separately. The data limit counts uploads and downloads of all devices. Your carrier’s figures may differ.
 - **Settings → Advanced → Connections at once** sets the limit shared by all devices, 32,768 unless you lower it. Your phone may support fewer. If the limit is reached, leave Connect running. It keeps room for DNS and new connections, so retry only the request that timed out. [Capacity and its limits](PERFORMANCE.md#capacity-and-memory)
 - In browser mode, Connect waits up to 90 seconds after the last verified reply of the phone. With `-system` it waits about 12 seconds. Losing the adapter or address can end the session sooner.
 
@@ -334,7 +334,7 @@ If Android closes the private Wi-Fi, zRelay can open the **saved Wi-Fi** again w
 
 ## Web traffic
 
-**Allowed** means the phone granted access. To see whether data moves, open a fresh HTTPS site in the browser that uses the proxy. Then open **Connection record** on the laptop page, or tap the device on the phone. The record says what each number means. Opening example.com makes an external request and may use mobile data.
+**Allowed** means the phone granted access. To see whether data moves, open a fresh HTTPS site in the browser that uses the proxy. Then open **Connection record** on the phone: tap the device first. The laptop page shows the same record after a failure. Opening example.com makes an external request and may use mobile data.
 
 - **Requests** stays flat for a cached page or a reused tunnel. Try a new site. In browser mode, use the dedicated window. For All apps, check that Connect is still running.
 - For **DNS** and **Address**, check the phone’s active network, including a VPN on the phone.
@@ -390,7 +390,7 @@ Mac 메뉴로 연결하려면 **노트북의 모든 앱**이 켜져 있고 두 �
 
 1. Mac에서 `zRelay.app`을 열면 휴대폰을 찾기 시작합니다. 연결이 끊긴 상태라면 **연결**을 누르세요. 이미 전용 Wi-Fi에 연결했다면 3단계로 가세요.
 2. Mac 메뉴에서 **Wi-Fi QR 코드 스캔…**을 누르고 휴대폰의 코드를 카메라에 비추세요. Wi-Fi 이름을 확인하고 **연결**을 누르면 현재 네트워크가 바뀔 수 있습니다. 카메라와 위치 서비스 요청을 허용하세요. zRelay는 위치 권한으로 Wi-Fi 이름(SSID)만 확인하며 좌표를 요청하지 않습니다. 코드에 Wi-Fi 암호가 들어 있으니 믿는 기기에만 보여 주세요.
-3. 휴대폰에 **승인이 필요해요**가 뜨면 기기 코드와 IP를 Mac 메뉴의 값과 대조하세요. 둘 다 같을 때만 **한 번 승인**을 누르고, 하나라도 다르면 **차단**을 누르세요. 파일을 받을 때 누른 **웹 승인**으로는 Mac 메뉴가 연결되지 않습니다.
+3. 휴대폰에 **Mac이 연결을 요청해요**가 뜨면 기기 코드와 IP를 Mac 메뉴의 값과 대조하세요. 둘 다 같을 때만 **한 번 승인**을 누르고, 하나라도 다르면 **차단**을 누르세요. 파일을 받을 때 누른 **웹 승인**으로는 Mac 메뉴가 연결되지 않습니다.
 4. 관리자 암호는 macOS 권한 창에만 입력하세요. Connect는 이 Mac의 키와 IP, 현재 공유에 대한 휴대폰의 승인 서명을 확인한 뒤에 권한 창을 엽니다. 한 번 허용하면 연결을 해제할 때까지 경로와 DNS 설정, 재연결에 모두 적용됩니다. **연결됨**이 뜨면 끝입니다.
 5. 마칠 때는 Mac에서 **연결 해제**, 휴대폰에서 **공유 종료**를 누르세요. 믿는 Mac이라면 [다음 공유에도 기억](#mac-wi-fi-ko)하도록 설정할 수 있습니다.
 
@@ -404,7 +404,7 @@ Mac 메뉴에 무엇이 잘못됐는지와 해결 방법이 나옵니다. 원인
 
 | 증상 | 확인할 내용 |
 |---|---|
-| 카메라를 사용할 수 없거나 스캔 권한이 없음 | 시스템 설정 → 개인정보 보호 및 보안에서 카메라를 허용하고, Wi-Fi 이름을 확인할 수 있도록 위치 서비스에서 zRelay를 허용하세요. 스캔 없이 연결하려면 휴대폰의 **Wi-Fi 암호와 주소**에 있는 이름과 암호로 macOS Wi-Fi 설정에서 연결하세요. |
+| 카메라를 사용할 수 없거나 스캔 권한이 없음 | 시스템 설정 → 개인정보 보호 및 보안에서 카메라를 허용하고, Wi-Fi 이름을 확인할 수 있도록 위치 서비스에서 zRelay를 허용하세요. 스캔 없이 연결하려면 휴대폰의 **노트북 → Windows, Linux 또는 카메라 없음**에 있는 이름과 암호로 macOS Wi-Fi 설정에서 연결하세요. |
 | QR이 일치하지 않거나 휴대폰 식별자가 바뀜 | 연결을 멈추고 공유하는 휴대폰을 확인하세요. 그 휴대폰의 현재 코드를 다시 스캔하세요. 휴대폰을 바꿨다면 양쪽 화면에서 새 요청을 대조한 후에만 승인하세요. |
 | 휴대폰을 찾지 못함 | Mac이 전용 Wi-Fi에 연결돼 IPv4 주소를 받았는지 확인하세요. 요청이 뜨면 로컬 네트워크 접근을 허용하세요. 자동 검색이 실패하면 **노트북의 모든 앱**을 켜고 공유를 다시 시작하세요. |
 | 업데이트 요청이 뜨거나 승인을 확인하지 못함 | Mac과 맞는 휴대폰 앱으로 업데이트하세요. Wi-Fi 게이트웨이가 휴대폰인지 확인하고 기기 코드와 IP를 대조하세요. 휴대폰 등록이나 6자리 코드만으로는 터널이 열리지 않습니다. |
@@ -415,7 +415,7 @@ Mac 메뉴에 무엇이 잘못됐는지와 해결 방법이 나옵니다. 원인
 
 #### Windows·Linux와 터미널에서 등록하기
 
-1. 휴대폰에서 **노트북 → Windows · Linux · 카메라 없음**을 누르고 노트북을 그 Wi-Fi에 연결하세요. 암호는 **암호 보기**를 누르면 보입니다.
+1. 휴대폰에서 **노트북 → Windows, Linux 또는 카메라 없음**을 누르고 노트북을 그 Wi-Fi에 연결하세요. 눈 모양 기호를 누르면 암호가 보입니다.
 2. [데스크톱 앱](#desktop-apps-ko)에서 **연결**을 누르거나 [터미널에서 Connect](#수동-연결)를 실행하세요. 처음에는 같은 화면에 있는 **휴대폰 코드** 12자리를 입력해 휴대폰을 확인하세요. 6자리 코드는 Mac 메뉴 전용입니다.
 3. 모든 앱을 쓰려면 양쪽 화면의 기기 코드와 IP를 대조하세요. 둘 다 같을 때만 **한 번 승인**을 누르고, 노트북에서 관리자 권한을 허용하세요.
 
@@ -552,8 +552,8 @@ zRelay용으로 바꾼 프록시나 PAC 설정을 먼저 원래대로 돌리세�
 **로그인할 때 자동으로 연결하려면** 메뉴 막대 앱의 연결을 해제하고 휴대폰의 안내 페이지에서 ZIP을 받으세요. 등록한 휴대폰의 Wi-Fi에 접속하면 Connect가 macOS 관리자 권한 창을 띄웁니다. macOS의 캡티브 포털 감지나 자동 프록시 인식은 필요 없습니다.
 
 1. **Connect를 계속 쓸 폴더에 두세요.** 휴대폰의 전용 Wi-Fi에 연결한 뒤 검증한 Mac용 ZIP을 `~/Applications` 같은 로컬 폴더에 푸세요. 파일을 함께 두고 옮기지 마세요. [로그인 시 브라우저 자동 실행](#로그인할-때-자동-실행하기)을 켜 뒀다면 먼저 작업을 저장하고 Connect 폴더에서 `./zRelay-Connect -autostart disable`을 실행하세요.
-2. **휴대폰을 등록하세요.** `zRelay.command`를 열고 **자동 설정**을 선택하세요. 처음에는 **휴대폰 코드** 12자리를 입력하세요. 코드는 휴대폰의 **Wi-Fi 암호와 주소**에 있습니다.
-3. **Mac을 등록하세요.** 휴대폰에 **승인이 필요해요**가 뜨면 IP와 기기 코드(예시 `AAAA-BBBB-CCCC`)를 두 화면에서 대조하세요. 둘 다 같을 때만 **이 Mac 기억**을 선택하고 **기억하고 승인**을 누르세요. **한 번 승인**은 이번 공유에만 적용됩니다.
+2. **휴대폰을 등록하세요.** `zRelay.command`를 열고 **자동 설정**을 선택하세요. 처음에는 **휴대폰 코드** 12자리를 입력하세요. 코드는 휴대폰의 **노트북 → Windows, Linux 또는 카메라 없음**에 있습니다.
+3. **Mac을 등록하세요.** 휴대폰에 **Mac이 연결을 요청해요**가 뜨면 IP와 기기 코드(예시 `AAAA-BBBB-CCCC`)를 두 화면에서 대조하세요. 둘 다 같을 때만 **이 Mac 기억**을 선택하고 **기억하고 승인**을 누르세요. **한 번 승인**은 이번 공유에만 적용됩니다.
 4. **연결을 허용하세요.** 연결을 요청한 뒤 macOS 관리자 권한 창이 뜨면 Touch ID 또는 관리자 암호로 승인하세요. 관리자 암호는 macOS 권한 창에만 입력하세요. Connect는 이 암호를 받거나 저장하지 않습니다.
 
 **다음부터는** **노트북의 모든 앱**을 켠 채 공유를 시작하고 Mac을 그 Wi-Fi에 연결하세요. [저장된 Wi-Fi](#암호와-화면-잠금)를 사용하고 Mac의 Wi-Fi 자동 연결을 켜 두면 편합니다. 처음 설정할 때와 Mac 사용자 로그인 시에 사용자별 LaunchAgent가 실행되어 연결을 기다립니다. Connect가 등록한 휴대폰의 서명을 확인하고, 휴대폰이 등록한 Mac의 서명을 확인해 해당 IP를 승인합니다. 연결할 때마다 macOS 권한 창에서 승인하세요. 통신이 없어 승인이 만료되면 그 공유 중에는 Mac을 다시 승인하세요.
@@ -668,7 +668,7 @@ ping은 휴대폰에서 허용된 첫 주소로 ICMPv4 또는 ICMPv6 Echo를 한
 
 #### 휴대폰을 두고 쓸 때 속도 유지하기
 
-휴대폰 화면이 꺼지면 연결이 느려질 수 있습니다. **화면을 켠 채 어둡게**를 켜면 화면이 꺼지지 않아 이런 속도 저하를 막습니다. 처음에는 꺼져 있습니다. **설정 → 속도와 배터리**에서 켜거나, 노트북이 연결된 동안 첫 화면에서 켜세요. 바로 적용되고 공유가 끝나면 함께 끝납니다.
+휴대폰 화면이 꺼지면 연결이 느려질 수 있습니다. **화면을 켠 채 어둡게**를 켜면 화면이 꺼지지 않아 이런 속도 저하를 막습니다. 처음에는 꺼져 있습니다. **설정 → 속도와 배터리**에서 켜세요. 바로 적용되고 공유가 끝나면 함께 끝납니다.
 
 20초 동안 누르지 않으면 화면이 거의 검게 바뀌지만 꺼지지는 않습니다. 누르면 돌아옵니다. 그동안 휴대폰은 잠기지 않으며, 화면을 끌 때보다 배터리를 더 씁니다.
 
@@ -681,9 +681,9 @@ Android가 전용 Wi-Fi를 닫으면 zRelay가 같은 이름과 암호로 **저�
 **설정 → 연결 기록**에서 최근 10건의 시각과 화면, 전원 상태를 확인하고 복사하거나 삭제할 수 있습니다. 암호, Wi-Fi 이름, 노트북 주소, 방문 기록은 저장하지 않습니다. 절전 옵션이 켜져 있다는 사실만으로 원인을 단정할 수 없습니다.
 
 - **설정 → 속도와 배터리 → 잠금 상태에서 공유 유지**는 처음부터 켜져 있고 배터리를 더 씁니다. 잠근 뒤 끊긴다면 같은 곳에서 **백그라운드 사용 허용**을 누르고 시스템 확인을 승인하세요. 그래도 Android가 백그라운드 통신을 제한할 수 있습니다.
-- 앱을 삭제하면 Android가 배터리 예외를 지웁니다. 재설치한 뒤 **백그라운드 사용 허용**을 다시 누르세요. 갤럭시에서는 [**절전 예외 앱**](https://www.samsungsvc.co.kr/solution/1307505)에도 zRelay를 추가하세요.
+- 앱을 삭제하면 Android가 배터리 예외를 지웁니다. 재설치한 뒤 **백그라운드 사용 허용**을 다시 누르세요. 갤럭시에서는 같은 곳에서 [**절전 예외 앱에 zRelay 추가**](https://www.samsungsvc.co.kr/solution/1307505)도 누르세요.
 - 최근 앱에서 닫아도 공유는 계속됩니다. 앱이나 알림의 **공유 종료**를 누르면 끝납니다.
-- **설정 → 연결할 수 있는 기기 → 승인 자동 만료**를 0으로 두면 공유 중 승인이 유지됩니다. IP가 다른 기기에 다시 배정될 수 있으니 쓰지 않는 주소는 차단하세요. **공유 자동 종료**와 **데이터 한도**는 별개입니다. 데이터 한도는 모든 기기의 송수신량을 더하며 통신사 집계와 다를 수 있습니다.
+- **설정 → 연결할 수 있는 기기 → 승인 자동 만료**를 비워 두면 공유 중 승인이 유지됩니다. IP가 다른 기기에 다시 배정될 수 있으니 쓰지 않는 주소는 차단하세요. **설정 → 한도**의 **공유 자동 종료**와 **데이터 한도**는 별개입니다. 데이터 한도는 모든 기기의 송수신량을 더하며 통신사 집계와 다를 수 있습니다.
 - **설정 → 고급 → 동시 연결 수**는 모든 기기가 함께 쓰는 한도입니다. 낮추지 않으면 32,768개이고 휴대폰에 따라 더 적을 수 있습니다. 한도에 도달해도 Connect를 켜 두세요. DNS와 새 연결을 위한 여유를 남겨 두므로 시간이 초과된 요청만 다시 시도하면 됩니다. [연결 수와 메모리](PERFORMANCE.md#capacity-and-memory)
 - 브라우저 모드에서는 휴대폰의 마지막 확인된 응답 뒤 최대 90초, `-system`에서는 약 12초를 기다립니다. 어댑터나 IP가 바뀌면 더 일찍 끝날 수 있습니다.
 
@@ -691,7 +691,7 @@ Android가 전용 Wi-Fi를 닫으면 zRelay가 같은 이름과 암호로 **저�
 
 ### 승인했는데 사이트가 안 열릴 때
 
-**승인**은 휴대폰이 노트북에 사용을 허락했다는 뜻입니다. 데이터가 오가는지 보려면 프록시를 설정한 브라우저에서 새 HTTPS 사이트를 여세요. 그다음 노트북 안내 페이지의 **연결 기록**을 열거나 휴대폰에서 그 기기를 누르세요. 숫자의 뜻은 연결 기록에 나옵니다. example.com을 열면 외부로 연결해 모바일 데이터를 쓸 수 있습니다.
+**승인**은 휴대폰이 노트북에 사용을 허락했다는 뜻입니다. 데이터가 오가는지 보려면 프록시를 설정한 브라우저에서 새 HTTPS 사이트를 여세요. 그다음 휴대폰에서 그 기기를 누르고 **연결 기록**을 여세요. 노트북 안내 페이지에는 실패한 뒤에 같은 기록이 나옵니다. example.com을 열면 외부로 연결해 모바일 데이터를 쓸 수 있습니다.
 
 - **요청**이 그대로면 캐시나 기존 터널을 쓰고 있을 수 있습니다. 다른 사이트를 여세요. 브라우저 모드라면 전용 창을 쓰세요. 모든 앱이라면 Connect가 켜져 있는지 확인하세요.
 - **DNS**나 **허용 주소 없음**이 늘면 휴대폰의 연결망과 휴대폰에 켜 둔 VPN을 확인하세요.

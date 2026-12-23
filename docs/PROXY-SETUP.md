@@ -6,9 +6,9 @@ Another phone uses the web through zRelay without an app, profile or certificate
 
 ## Another phone
 
-1. On the sharing phone, tap **Start sharing**, then **Other phone** under **Add a device**. That screen guides both phones.
+1. On the sharing phone, tap **Start sharing**, then **Other phone** under **Add a device**.
 2. Scan the code with the other phone’s camera and join the Wi-Fi. Stay connected if it says “No internet.”
-3. Set the proxy once by hand. The code joins the Wi-Fi only and cannot do this. In the Wi-Fi settings of the other phone, open this network, set the proxy to manual and enter the two values from the sharing phone. A second code on that screen opens a page with copy buttons. Where the settings offer automatic configuration, one address (PAC) replaces both values.
+3. Set the proxy once by hand. The code joins the Wi-Fi only and cannot do this. In the Wi-Fi settings of the other phone, open this network, set the proxy to manual and enter the two values from the sharing phone. **Copy the values on that phone** shows a second code for a page with copy buttons. Where the settings offer automatic configuration, one address (PAC) from **Wi-Fi password and addresses** replaces both values.
 4. Open a website on the other phone. On the sharing phone, tap **Allow web** only if the IP matches the other phone’s Wi-Fi IP. If the site shows an error, open it again.
 5. When you finish, stop sharing or block the device, and set the proxy back to **None**. The Wi-Fi keeps the proxy values. Next time, check that they still match the sharing phone.
 
@@ -62,4 +62,4 @@ Open a new HTTPS site. If it fails to load, look at the setup page. While it sti
 
 **For the macOS authorization prompt when you join Wi-Fi, use [Connect’s automatic setup](CONNECT.md#mac-wi-fi).** The Mac’s **Auto proxy discovery** switch only looks for a proxy script. It cannot start All apps, route ping or connect Tailscale. [WPAD](https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-autoproxy-support) commonly uses DHCP or DNS for this step. zRelay leaves Android’s [Wi-Fi Direct](https://developer.android.com/reference/android/net/wifi/p2p/WifiP2pConfig.Builder) DHCP and DNS settings alone. The Mac may never learn the script address from that switch alone.
 
-zRelay serves the same script at `/proxy.pac` and `/wpad.dat` on the displayed proxy port. With discovery enabled, it also tries to serve `/wpad.dat` on the phone’s private Wi-Fi address at port 80. **Wi-Fi password and addresses → This session** on the phone shows whether this port is available. **Connect and the PAC URL both work without port 80.** The phone still checks approval before forwarding web traffic.
+zRelay serves the same script at `/proxy.pac` and `/wpad.dat` on the displayed proxy port. With discovery enabled, it also tries to serve `/wpad.dat` on the phone’s private Wi-Fi address at port 80. The info symbol beside **Settings → Advanced → Auto proxy discovery** on the phone says whether this port is available. **Connect and the PAC URL both work without port 80.** The phone still checks approval before forwarding web traffic.
