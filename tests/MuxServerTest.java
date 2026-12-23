@@ -3,6 +3,7 @@ package ai.twolab.relay;
 import java.io.*;
 import java.net.*;
 import java.nio.ByteBuffer;
+import java.nio.channels.DatagramChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -151,6 +152,7 @@ public final class MuxServerTest {
         final CopyOnWriteArrayList<DatagramSocket> bound = new CopyOnWriteArrayList<>();
         final byte[] prefix = InetAddress.getByName("64:ff9b::").getAddress();
         volatile Object network = this;
+        volatile boolean crowded; // The mobile network takes nothing.
 
         UdpLab(InetAddress loop) throws IOException {
             for (int i = 0; i < origins.length; i++) {
@@ -166,9 +168,14 @@ public final class MuxServerTest {
             if (Upstream.candidates(new InetAddress[]{address}, prefix, 96).length != 1)
                 throw new LocalProxy.DialFailure(LocalProxy.Problem.ADDRESS);
             DatagramSocket dst = origins[port == 53 ? 0 : port - 100];
-            return new MuxServer.UdpRoute(network, (InetSocketAddress) dst.getLocalSocketAddress(), socket -> {
-                bound.add(socket);
-                if (port == 100) throw new SocketException("ENOBUFS");
+            return new MuxServer.UdpRoute(network, (InetSocketAddress) dst.getLocalSocketAddress(), new MuxServer.UdpBind() {
+                public void bind(DatagramSocket socket) throws IOException {
+                    bound.add(socket);
+                    if (port == 100) throw new SocketException("ENOBUFS");
+                }
+                public int send(DatagramChannel channel, ByteBuffer b, SocketAddress peer) throws IOException {
+                    return crowded ? 0 : channel.send(b, peer);
+                }
             });
         }
 
@@ -323,9 +330,47 @@ public final class MuxServerTest {
         System.out.println("Shared UDP PASS: source isolation, exact replies, NAT64, expiry, cleanup, quota and revoke");
     }
 
+    // A crowded network loses datagrams. The flow itself, its source port and the
+    // flows next to it stay, and the newest datagrams still arrive.
+    private static void crowdedUDP(Inet4Address loop) throws Exception {
+        Gate gate = new Gate();
+        gate.approved = true;
+        try (UdpLab lab = new UdpLab(loop);
+             LocalProxy proxy = new LocalProxy(loop, 0, new SessionMeter(gate, 64), (h,p) -> { throw new AssertionError("Direct"); },
+                     false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, lab);
+             Socket c = request(proxy.port(), get(proxy.port(), "/mux").replace("GET ", "ZMUX "))) {
+            header(c, 200);
+            openUDP(c, 1, 101);
+            openUDP(c, 2, 102);
+            SocketAddress source = upload(c, 1, lab.origins[1], (byte)1);
+            lab.crowded = true;
+            final int count = 2000;
+            for (int i = 0; i < count; i++) send(c, 4, 1, ByteBuffer.allocate(1200).putInt(i).array());
+            send(c, 4, 2, (byte)2);
+            Thread.sleep(300);
+            lab.crowded = false;
+            DatagramPacket packet = new DatagramPacket(new byte[1201], 1201);
+            int arrived = 0, last = -1;
+            while (last != count - 1) {
+                lab.origins[1].receive(packet);
+                int i = ByteBuffer.wrap(packet.getData()).getInt();
+                assert packet.getLength() == 1200 && i > last && source.equals(packet.getSocketAddress());
+                last = i;
+                arrived++;
+            }
+            assert arrived < 300 : arrived + " old datagrams were kept";
+            lab.origins[2].receive(packet);
+            assert packet.getLength() == 1 && source.equals(packet.getSocketAddress());
+            reply(lab.origins[1], source, (byte)3);
+            assert receive(c, 4, 1, 1)[0] == 3; // No reset came before it.
+        }
+        System.out.println("Crowded UDP PASS: the oldest datagrams are lost, the flow and its source port stay");
+    }
+
     public static void main(String[] args) throws Exception {
         Inet4Address loop = (Inet4Address) InetAddress.getByName(IP);
         sharedUDP(loop);
+        crowdedUDP(loop);
         Gate gate = new Gate();
         SessionMeter meter = new SessionMeter(gate, 1);
         try (ServerSocket endpoint = new ServerSocket(0, 32, loop)) {

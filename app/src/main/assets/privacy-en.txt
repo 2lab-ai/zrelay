@@ -25,7 +25,7 @@ Laptop connections
 
 When TCP, UDP and ping are enabled, a laptop with separate full access can send traffic to public servers on any TCP or UDP port and request ICMP Echo checks from the phone. With discovery off, Manual laptop access requires separate confirmation of the laptop’s IP. The phone tells approved laptops the connection limit and whether multiple streams can share one connection. The servers see your connection’s public IP address. Use encrypted applications. zRelay does not add encryption.
 
-With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
+With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. During large uploads, Connect also sends the same DNS server up to ten small questions per second to measure the delay. They ask about the DNS root and contain no name or address that you use. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
 
 When both devices support it, All apps can send the phone a temporary identifier for each UDP source port and IP family. It lets the phone reuse a socket across approved destinations. Servers may see the same source port and associate those requests. The identifier stays within the local session.
 

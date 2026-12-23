@@ -33,7 +33,13 @@ final class MuxServer implements Closeable {
         UdpRoute udp(InetAddress address, int port) throws IOException;
     }
 
-    interface UdpBind { void bind(DatagramSocket socket) throws IOException; }
+    interface UdpBind {
+        void bind(DatagramSocket socket) throws IOException;
+        /** Returns zero while the network takes no more. */
+        default int send(DatagramChannel channel, ByteBuffer b, SocketAddress peer) throws IOException {
+            return channel.send(b, peer);
+        }
+    }
 
     static final class UdpRoute {
         final Object network;
@@ -70,6 +76,7 @@ final class MuxServer implements Closeable {
     private static final int MAX_QUEUE = 16384;
     private static final int MAX_CONNECTING = 2048;
     private static final int MAX_PER_STREAM = 256;
+    private static final int MAX_DATAGRAMS = 64; // sent in one turn
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
 
     private final SocketChannel carrier;
@@ -344,6 +351,7 @@ final class MuxServer implements Closeable {
 
     private final class UdpSocket {
         final UdpSource source;
+        final UdpBind binder;
         final DatagramChannel channel;
         final SelectionKey key;
         final Map<SocketAddress, Stream> peers = new HashMap<>();
@@ -351,6 +359,7 @@ final class MuxServer implements Closeable {
 
         UdpSocket(UdpSource source, UdpBind binder) throws IOException {
             this.source = source;
+            this.binder = binder;
             // An unconnected channel permits empty packets and explicit
             // destinations. The sender of every reply is checked below.
             channel = DatagramChannel.open();
@@ -366,14 +375,16 @@ final class MuxServer implements Closeable {
         }
 
         void process() {
-            // Retry one datagram per turn, rotating blocked streams without
-            // traversing idle peers or preventing replies on the same socket.
-            if (key.isWritable() && !writers.isEmpty()) {
+            // Rotate the blocked streams without traversing idle peers. One turn
+            // is short, so replies on the same socket and other streams go on.
+            for (int turn = 0; turn < MAX_DATAGRAMS && key.isValid() && key.isWritable() && !writers.isEmpty(); turn++) {
                 Iterator<Stream> it = writers.iterator();
                 Stream s = it.next();
                 it.remove();
+                int waiting = s.queue.size();
                 try { s.write(); }
                 catch (IOException | RuntimeException failed) { s.fail(failed); }
+                if (s.queue.size() == waiting) break; // The network takes no more.
             }
             if (!key.isValid() || !key.isReadable() || gate.exhausted() || !active()) return;
             scratch.clear();
@@ -458,11 +469,17 @@ final class MuxServer implements Closeable {
             if (key.interestOps() != ops) key.interestOps(ops);
         }
 
+        // False if there is no room. TCP data must not get lost then. A datagram
+        // may, and a full queue gives up its oldest one: that tells the sender to
+        // slow down, and what still arrives is current.
         boolean add(ByteBuffer body) {
             int n = body.remaining();
-            if (queued >= MAX_QUEUE || pending + n > MAX_PENDING) return false;
             if (queue == null) queue = new ArrayDeque<>(2);
-            if (queue.size() >= MAX_PER_STREAM) return false;
+            if (udp && queue.size() >= MAX_PER_STREAM) {
+                queued--;
+                pending -= queue.remove().remaining();
+            }
+            if (queued >= MAX_QUEUE || pending + n > MAX_PENDING || queue.size() >= MAX_PER_STREAM) return udp;
             ByteBuffer copy = ByteBuffer.allocate(n);
             copy.put(body);
             copy.flip();
@@ -484,7 +501,7 @@ final class MuxServer implements Closeable {
                 try {
                     if (!active()) return;
                     b.limit(b.position() + quota);
-                    n = udp ? socket.channel.send(b, peer) : tcp.write(b);
+                    n = udp ? socket.binder.send(socket.channel, b, peer) : tcp.write(b);
                 } finally {
                     b.limit(b.capacity());
                     if (quota > n) gate.refundPacket(quota - n);

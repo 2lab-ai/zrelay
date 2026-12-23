@@ -166,7 +166,7 @@ A dimmed symbol without a mark means that zRelay is not connected.
 
 **Open Network details…** for the last ten attempts and their average, interfaces, routing, TCP and UDP connections, rates, traffic totals and both HTTPS results. The average covers replies only. A timeout is a cross and an attempt without a result is a dot. Point at the chart for the time of each attempt. Results disappear when they get old: phone 9 seconds, Tailscale 25, selected device 35, Internet 45. Opening `zRelay.app` again from Finder or Spotlight also opens this window.
 
-**Compare the hops.** If the phone replies quickly but the selected device is slow, check its path and compare another device. If both slow down, check the local Wi-Fi and compare phone response times with the screen on and locked.
+**Compare the hops.** If the phone replies quickly but the Internet is slow, the mobile network is the slow part: move the phone to where its signal is better. If only the selected device is slow, check its path and compare another device. If both slow down, check the local Wi-Fi and compare phone response times with the screen on and locked.
 
 **Tailscale** uses the phone while zRelay holds the temporary IPv4 default route. zRelay requests that route for every connection and reads Tailscale’s status without changing it. If another connection such as Ethernet keeps the default, the menu says **Other connection** beside **Tailscale**. **Tailscale → Check control path…** appears while the route is active.
 
@@ -535,7 +535,7 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 
 **네트워크 상세 정보…**에서 최근 10회 측정값과 평균, 인터페이스와 경로, TCP·UDP 연결 수, 속도와 누적 통신량, 두 사이트의 HTTPS 결과를 확인하세요. 평균은 응답이 온 경우만 계산합니다. 시간 초과는 ×로, 결과가 없는 시도는 점으로 표시합니다. 막대그래프 위에 포인터를 올리면 측정한 시각이 나옵니다. 오래된 값은 사라집니다. 휴대폰은 9초, Tailscale은 25초, 선택한 기기는 35초, 인터넷은 45초입니다. Finder나 Spotlight에서 `zRelay.app`을 다시 열어도 이 창이 나옵니다.
 
-**구간 비교** · 휴대폰 응답은 빠른데 선택한 기기만 느리면 경로를 확인하고 다른 기기와 비교하세요. 둘 다 느리면 Wi-Fi를 확인하고 휴대폰 화면을 켰을 때와 잠갔을 때의 응답 시간을 비교하세요.
+**구간 비교** · 휴대폰 응답은 빠른데 인터넷이 느리면 모바일 통신망이 느린 것입니다. 휴대폰을 신호가 더 잘 잡히는 곳으로 옮기세요. 선택한 기기만 느리면 경로를 확인하고 다른 기기와 비교하세요. 둘 다 느리면 Wi-Fi를 확인하고 휴대폰 화면을 켰을 때와 잠갔을 때의 응답 시간을 비교하세요.
 
 **Tailscale**은 zRelay가 임시 IPv4 기본 경로를 유지하는 동안 휴대폰을 거칩니다. zRelay는 연결할 때마다 이 경로를 요청하고, Tailscale은 상태만 읽을 뿐 설정을 바꾸지 않습니다. 이더넷 같은 다른 연결이 기본 경로를 쓰고 있으면 메뉴의 **Tailscale** 옆에 **다른 연결 사용**이 표시됩니다. **Tailscale → 제어 경로 검사…**는 이 경로를 쓰는 동안 나타납니다.
 

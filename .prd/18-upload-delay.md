@@ -1,0 +1,53 @@
+Status: in-progress
+
+# Uploads do not hold up everything else
+
+## User requests verbatim
+
+> 가만히 두면 이렇게 됨
+
+> ㅚ적화하고 픽스해줘
+
+The screen with it: **Connected** above **Timed out**, a selected device between 101 and 523 ms with two timeouts in ten checks, the phone at 130 ms, Google at 932 ms, 2.1 MB/s of upload.
+
+## Cause
+
+- The phone takes data over Wi-Fi faster than the mobile network carries it away. The rest waits in the phone in one line for all apps. Background uploads are enough to fill it.
+- An ICMP Echo and the first packet of a TCP connection pass that line, so neither shows it. Ordinary data does: UDP, TCP data and DNS wait equally long.
+- If a UDP flow waits too long, the phone ends the whole flow with everything in it. A VPN is one such flow.
+- The Mac window calls a device that timed out **Connected**.
+
+## Contract
+
+### T57 · An upload fills the mobile network
+
+1. `muxWriter.step` counts what leaves. From 64 KB in one second on, one `watchUpload` runs per tunnel. It asks `1.1.1.1:53` over TCP for the start of authority of the DNS root, ten times a second. It ends 5 seconds after the upload.
+2. A line exists if the shortest of the last six round trips is at least 60 ms above the shortest of the last minute. One late answer is the radio.
+3. With a line, the speed goes to half of the highest speed that formed no line, for a moment only, and back to it as soon as the line is gone. Without a line it grows in small steps.
+4. All carriers share one clock. Control frames and the first turn of a stream do not wait for it. All other data does.
+5. A datagram waits 60 ms on the laptop at most, or 200 ms without a limit. At least one packet stays.
+6. Errors: no answer within 3 seconds → no limit, and the next watch after 5 minutes. A line that stays for 30 seconds → its round trip is the new normal, because the reason is somewhere else.
+
+### T58 · The phone cannot send a datagram
+
+The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and its source port stay. A TCP upload stores at most 128 KB that the phone has not sent.
+
+### T59 · The Mac window
+
+- A timeout is never below **Connected**. One timeout, a late reply or late replies in half of the history are **Slow**.
+- If both test sites take 500 ms or more while the phone answers fast, the Internet is the slow place and the sentence names the mobile signal.
+
+## Contract tests
+
+| ID | RED on the previous source | Checks |
+|---|---|---|
+| D1 | a small flow takes 430 ms next to uploads | 4, 20 and 60 Mbit/s with 1, 4 and 8 uploads: half of the round trips below 80 ms, 90 percent below 130 ms, uploads use 85 percent |
+| D2 | same | the network changes its speed, stops now and then, or gets slow for another reason |
+| D3 | same | inside a VPN, with and without uploads next to it |
+| D4 | — | no answers, short bursts, and nothing extra for a laptop that uploads little |
+| D5 | the flow ends and its newest datagrams get lost | a phone that cannot send for a while |
+| D6 | **Connected** above **Timed out** | the history of the screen above |
+
+## Verification boundary
+
+The mobile network in the tests is emulated. Not shown there: the behavior of a phone, of a carrier and of the radio while the screen is off. Interruptions of the radio stay.

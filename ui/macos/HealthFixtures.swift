@@ -229,6 +229,8 @@ private func healthStates() -> [(String, StatusReadout)] {
         ("just-connected", started),
         ("checking", checking),
         ("slow-derp", connected(good, link(), device([181, 312, 207, 250, -1, 1021, 186, 225, 2504, 3128], path: "DERP (sin)"))),
+        ("slow-mobile", connected(network(.online, .online, codes: [(204, 932), (204, 632)]), link([130]),
+                                  device([101, 250, 469, -1, 523, 208, 264, 266, 273, -1]))),
         ("slow-phone", connected(good, link([80, 220, 340, 260, 410, 380, 290, 510, 460, 430]))),
         ("phone-missed", connected(good, link([14, 12, 13, 15, 12, 13, 16, 12, 13, 0]))),
         ("phone-silent", connected(good, link([14, 12, 13, 15, 12, 13, 16, 0, 0, 0]))),

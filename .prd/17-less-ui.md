@@ -52,7 +52,7 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 | Permission prompt | Allow zRelay-Connect / zRelay-Connect를 허용하세요 | The permission lasts until you disconnect. / 허용한 권한은 연결을 해제할 때까지 유지됩니다. | Cancel |
 | Setting up | Connecting / 연결 중 | none, or the sentence above while the system can still ask | Cancel |
 | Connected | Connected / 연결됨 | none | Disconnect |
-| Slow | Slow / 느림 | the phone setting that helps | Disconnect |
+| Slow | Slow / 느림 | the phone setting that helps, or a better mobile signal if the Internet is the slow place | Disconnect |
 | Crowded | Too many connections / 연결이 너무 많음 | pause apps that use a lot of traffic | Disconnect |
 | Silent phone | Phone is not replying / 휴대폰 응답 없음 | none | Disconnect |
 | Reconnecting | Reconnecting / 다시 연결 중 | the reason, if the person can remove it | Cancel, later Retry |

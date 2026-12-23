@@ -95,6 +95,8 @@ type muxClient struct {
 	sources [2][]uint16
 	paths   *pathLog      // connection times, nil outside a packet session
 	timeout time.Duration // of one open, zero selects muxOpenTimeout
+	steady  bool          // keep uploads below the speed of the mobile network
+	upload  uploadPace
 }
 
 type muxLane struct {
@@ -582,7 +584,9 @@ func (c *muxCarrier) forgetLocked(b []byte) {
 // DNS query passes any bulk transfer. It then joins the others at the back,
 // even with nothing left to send, so no number of small flows can shut out a
 // large one. This is the scheduler of fq_codel (RFC 8290) without its hashing.
-func (c *muxCarrier) takeLocked() []byte {
+// Only the streams at the back have to wait until the phone can send more. It
+// reports whether the frame came from there.
+func (c *muxCarrier) takeLocked(back bool) ([]byte, bool) {
 	if len(c.urgent) > 0 {
 		b := c.urgent[0]
 		c.urgent[0] = nil
@@ -591,15 +595,15 @@ func (c *muxCarrier) takeLocked() []byte {
 			delete(c.windows, binary.BigEndian.Uint32(b[1:]))
 		}
 		c.forgetLocked(b)
-		return b
+		return b, false
 	}
 	for {
-		list := &c.fresh
+		list, waited := &c.fresh, false
 		if len(*list) == 0 {
-			list = &c.waiting
+			list, waited = &c.waiting, true
 		}
-		if len(*list) == 0 {
-			return nil
+		if len(*list) == 0 || waited && !back {
+			return nil, false
 		}
 		s := (*list)[0]
 		if s.share > 0 {
@@ -607,7 +611,7 @@ func (c *muxCarrier) takeLocked() []byte {
 			if len(s.out) > 0 {
 				b := s.popLocked()
 				s.share -= len(b)
-				return b
+				return b, waited
 			}
 		}
 		(*list)[0] = nil
@@ -616,7 +620,7 @@ func (c *muxCarrier) takeLocked() []byte {
 		case s.share <= 0:
 			s.share += muxTCPFrame
 			c.waiting = append(c.waiting, s)
-		case list == &c.fresh && len(c.waiting) > 0:
+		case !waited:
 			c.waiting = append(c.waiting, s)
 		default:
 			s.listed = false
@@ -654,7 +658,9 @@ type muxWriter struct {
 	c     *muxCarrier
 	out   *bufio.Writer
 	pace  sendPace
-	batch int // bytes taken from the queue since the last flush
+	batch int       // bytes taken from the queue since the last flush
+	turn  time.Time // when this carrier may send from the back again, if booked
+	paid  int       // bytes it may still send from there
 }
 
 func (c *muxCarrier) writer() *muxWriter {
@@ -672,18 +678,24 @@ func (c *muxCarrier) writeLoop() {
 			return
 		}
 		if !more {
+			var turn <-chan time.Time
+			if !w.turn.IsZero() {
+				turn = time.After(w.turn.Sub(c.client.now()))
+			}
 			select {
 			case <-c.done:
 				return
 			case <-c.wake:
+			case <-turn:
 			}
 		}
 	}
 }
 
 // step takes one frame and sends the batch once it is large enough or nothing
-// is left. It reports false when there is nothing to do. A stream can lose its
-// frames between two steps, so an empty queue does not mean that all is sent.
+// may follow. It reports false when there is nothing to do yet. A stream can
+// lose its frames between two steps, so an empty queue does not mean that all
+// is sent.
 func (w *muxWriter) step() (more bool, err error) {
 	c := w.c
 	c.mu.Lock()
@@ -692,6 +704,7 @@ func (w *muxWriter) step() (more bool, err error) {
 		return false, c.err
 	}
 	if c.frames == 0 && w.batch == 0 {
+		w.restLocked()
 		c.mu.Unlock()
 		return false, nil
 	}
@@ -702,10 +715,13 @@ func (w *muxWriter) step() (more bool, err error) {
 		}
 	}
 	c.mu.Lock()
-	b := c.takeLocked()
+	b := w.nextLocked()
 	w.batch += len(b)
-	idle := c.frames == 0
+	idle := b == nil || c.frames == 0
 	c.mu.Unlock()
+	if w.batch == 0 {
+		return false, nil
+	}
 	if _, err := w.out.Write(b); err != nil {
 		return false, err
 	}
@@ -713,10 +729,58 @@ func (w *muxWriter) step() (more bool, err error) {
 		if err := w.out.Flush(); err != nil {
 			return false, err
 		}
-		w.pace.sent(c.client.now(), w.batch, idle)
+		now := c.client.now()
+		w.pace.sent(now, w.batch, idle)
+		if c.client.steady && c.client.upload.left(now, w.batch) {
+			go c.client.watchUpload()
+		}
 		w.batch = 0
 	}
-	return true, nil
+	return b != nil, nil
+}
+
+// nextLocked takes a frame, from the back only in turn with the other carriers.
+func (w *muxWriter) nextLocked() []byte {
+	c, now := w.c, w.c.client.now()
+	pace := &c.client.upload
+	b, back := c.takeLocked(w.paid > 0)
+	if b == nil && c.frames > 0 && w.paid <= 0 {
+		if w.turn.IsZero() {
+			w.turn = pace.reserve(now, muxTCPFrame)
+		}
+		if w.turn.After(now) {
+			return nil
+		}
+		w.turn = time.Time{}
+		w.paid += muxTCPFrame
+		b, back = c.takeLocked(true)
+	}
+	if back {
+		w.paid -= len(b)
+	} else if b != nil {
+		pace.book(now, len(b))
+	}
+	return b
+}
+
+// restLocked gives back what this carrier booked and does not need.
+func (w *muxWriter) restLocked() {
+	c, now := w.c, w.c.client.now()
+	pace := &c.client.upload
+	unused := w.paid
+	if !w.turn.IsZero() {
+		unused += muxTCPFrame
+	}
+	if unused != 0 {
+		pace.book(now, -unused)
+	}
+	w.turn, w.paid = time.Time{}, 0
+	if pace.clear(now) {
+		for i, s := range c.waiting {
+			s.listed, c.waiting[i] = false, nil
+		}
+		c.waiting = c.waiting[:0]
+	}
 }
 
 func (c *muxCarrier) readLoop(in *bufio.Reader) {

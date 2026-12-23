@@ -65,8 +65,8 @@ func (s *muxStream) expireLocked() {
 	if !s.udp {
 		return
 	}
-	now := s.c.client.now()
-	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > muxDatagramAge {
+	now, age := s.c.client.now(), s.c.client.upload.age()
+	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > age {
 		s.popLocked()
 	}
 }
