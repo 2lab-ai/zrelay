@@ -264,11 +264,11 @@ pairing | . Pair your phone | - Ready | . Waiting for the code | - Not checked |
 code-malformed | ! Check the code | - Ready | . Waiting for the code | - Not checked | Pair, Cancel
 code-other-phone | ! Check the code | - Ready | ! Code does not match | - Not checked | Pair, Cancel
 code-not-found | ! Phone not found | - Ready | ! Not found | - Not checked | Enter the code again, Cancel
-approval | . Approve on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Cancel
-approval-again | . Approve on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Cancel
-approval-unreadable | ! Approve on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Retry, Cancel
-permission | . Connecting… | . Waiting for permission | + Approved | - Not checked | Cancel
-permission-waiting | . Connecting… | . Waiting for permission | + Approved | - Not checked | Cancel
+approval | . Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Cancel
+approval-again | . Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Cancel
+approval-unreadable | ! Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Retry, Cancel
+permission | . Connecting… | . Waiting for permission | + Allowed | - Not checked | Cancel
+permission-waiting | . Connecting… | . Waiting for permission | + Allowed | - Not checked | Cancel
 connecting | . Connecting… | . Setting up | + Found | - Not checked | Cancel
 connected-first | + Connected · All apps | + All apps | . Waiting for a reply | - Not checked | Disconnect
 connected | + Connected · All apps | + All apps | + Connected | + In use | Disconnect
@@ -304,7 +304,7 @@ lost-permission | . Connecting… | . Setting up | + Found | - Not checked | Can
 first-lost | . Trying again… | - Ready | . Trying again | - Not checked | Cancel
 first-lost-long | . Trying again… | - Ready | . Trying again | - Not checked | Retry now, Cancel
 adapter | x Network adapter did not start | x No adapter | - Not connected | - Not checked | Retry now, Cancel
-cannot-approve | x Phone cannot approve now | - Ready | x No approval | - Not checked | Cancel
+cannot-approve | x Phone cannot allow laptops now | - Ready | x No approval | - Not checked | Cancel
 cleanup | x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Retry, Cancel
 data-limit | x Phone data limit reached | - Ready | x Limit reached | - Not checked | Cancel
 denied | x Blocked on the phone | - Ready | x Blocked | - Not checked | Retry, Cancel

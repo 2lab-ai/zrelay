@@ -489,7 +489,7 @@ struct StatusReadout {
         case none
     }
 
-    static let steps = [text("Find phone", "휴대폰 찾기"), text("Approve", "휴대폰 승인"),
+    static let steps = [text("Find phone", "휴대폰 찾기"), text("Allow", "휴대폰 승인"),
                         text("Set up network", "네트워크 설정")]
 
     var hero: Hero {
@@ -1522,7 +1522,7 @@ final class NetworkPanel {
         let request = ApprovalRequest("Phone identity changed. Mac 12CD-3456-78EF · 192.168.49.212 · Check both.")
         precondition(request?.notice == "Phone identity changed." && request?.code == "12CD-3456-78EF" &&
                      request?.address == "192.168.49.212")
-        precondition(ApprovalRequest("Approve on your phone") == nil)
+        precondition(ApprovalRequest("Allow on your phone") == nil)
 
         // A changing number never changes the width of the menu bar item.
         let widths = [BarContent.number("8", "ms"), .number("888", "ms"), .number("3.1", "s"), .mark("ellipsis", nil),

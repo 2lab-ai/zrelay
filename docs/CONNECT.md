@@ -90,12 +90,12 @@ Closing or minimizing the window keeps the connection. The icon in the notificat
 
 | Window | What to do |
 |---|---|
-| **Approve on your phone** | Tap **Allow once** only if the Connect code and the laptop IP match on both screens. |
+| **Allow on your phone** | Tap **Allow once** only if the Connect code and the laptop IP match on both screens. |
 | **Phone not found** | Turn on sharing and join the phone’s Wi-Fi on the laptop. If you changed phones, choose **Pair another phone**. |
 | **Reconnecting…** or **Trying again…** | Nothing at first. If it lasts, check that the phone is near and still sharing. |
 | **Network routes not set** or **DNS not set** | Turn off other VPNs. The laptop keeps trying. **Retry now** shortens the wait. |
 | **Network adapter did not start** | Keep all files of the ZIP in one folder and turn off other VPNs. |
-| **Phone data limit reached** or **Phone cannot approve now** | Raise the data limit, or start sharing again with **All apps** on. The laptop notices the change by itself. |
+| **Phone data limit reached** or **Phone cannot allow laptops now** | Raise the data limit, or start sharing again with **All apps** on. The laptop notices the change by itself. |
 | **Approval not confirmed** | An earlier approval can remain on this IP. Choose **Block → Unblock** for this laptop on the phone and allow the new request. |
 | **Blocked on the phone** | Tap **Unblock** for this laptop in zRelay on the phone, then **Retry**. |
 | **Windows permission needed** or **Laptop setup did not finish** | Choose **Retry** and allow `zRelay-Connect` when Windows asks. |

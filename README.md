@@ -86,7 +86,7 @@ All apps uses a virtual network interface. Applications with their own routes or
 
 To test public ICMP Echo, run `ping -c 3 1.1.1.1` on Mac or Linux, or `ping -n 3 1.1.1.1` on Windows. The phone must receive an Echo reply. Raw IP and traceroute are unsupported. [How the network path works](docs/HOW-IT-WORKS.md)
 
-[Browser demo](docs/zRelay-demo-en.mp4) · [Browser startup at login](docs/CONNECT.md#start-at-login) · [Terminal controls](docs/CONNECT.md#manual-connection)
+[Browser startup at login](docs/CONNECT.md#start-at-login) · [Terminal controls](docs/CONNECT.md#manual-connection)
 
 Allow or block laptops individually and check traffic by IP. Time and data limits apply to the session. Your phone and Wi-Fi hardware determine how many devices can join. Check your carrier account for billing and sharing allowances.
 

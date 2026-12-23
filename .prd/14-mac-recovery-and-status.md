@@ -31,7 +31,7 @@ One administrator prompt covers one Connect session with one phone identity. Int
 1. Helper tick (`tunnelHost.serve`) → `timedProof` fails → consecutive misses reach the limit → tunnel ends → rollback → `lost`. While a tunnel is up, only the helper judges the phone and the local link. The menu judges the helper: a closed connection ends the session at once, and 30 seconds without link statistics, not counting sleep, take the tunnel down.
 2. `startNetworkHelper` control loop → `helperEvents` → `macMenu.connect` → `watchMac` marks the attempt recoverable, clears `current`, keeps the helper handle and searches.
 3. Discovery reply with the same pin → register → signed approval → `resume` request {endpoint, session, local, index} → helper pin check → `networks()` link check → `approvalProof` → TUN → routes → DNS → `ready` → UI `tunnel`.
-4. Errors: a request with another pin, launch nonce or link → `refused`, and a running tunnel stays as it is. Other pin → new helper path. No approval → **Approve on your phone**. Route conflict → `failure routes`, helper keeps waiting, retry with backoff.
+4. Errors: a request with another pin, launch nonce or link → `refused`, and a running tunnel stays as it is. Other pin → new helper path. No approval → **Allow on your phone**. Route conflict → `failure routes`, helper keeps waiting, retry with backoff.
 
 ### T51 · Internet works and Tailscale does not
 

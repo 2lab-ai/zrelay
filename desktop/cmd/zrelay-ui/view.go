@@ -192,7 +192,7 @@ func (s *session) view(l locale, now time.Time) view {
 
 	case phaseApproval:
 		v.tone, v.call = waiting, phaseApproval
-		v.title = t("Approve on your phone", "휴대폰 승인 대기 중")
+		v.title = t("Allow on your phone", "휴대폰 승인 대기 중")
 		v.set(hopLaptop, good, t("On the phone’s Wi-Fi", "휴대폰 Wi-Fi 연결됨"))
 		v.set(hopPhone, waiting, t("Waiting for approval", "승인 대기 중"))
 		v.offer(l.cancel())
@@ -229,7 +229,7 @@ func (s *session) view(l locale, now time.Time) view {
 			v.call = phaseConnecting
 			v.note = t("Allow zRelay-Connect in the Windows prompt.", "Windows 권한 창에서 zRelay-Connect를 허용하세요.") + covers
 			v.set(hopLaptop, waiting, t("Waiting for permission", "권한 대기 중"))
-			v.set(hopPhone, good, t("Approved", "승인됨"))
+			v.set(hopPhone, good, t("Allowed", "승인됨"))
 		}
 		if wait >= promptPatience {
 			v.call = phaseConnecting
@@ -284,7 +284,7 @@ func (s *session) view(l locale, now time.Time) view {
 		v.step = 0 // Approval and permission are not ahead.
 	}
 	if v.step > 0 {
-		v.steps = []string{t("Find phone", "휴대폰 찾기"), t("Approve", "휴대폰 승인"), t("Set up network", "네트워크 설정")}
+		v.steps = []string{t("Find phone", "휴대폰 찾기"), t("Allow", "휴대폰 승인"), t("Set up network", "네트워크 설정")}
 	}
 	v.tip = "zRelay · " + v.title
 	if value := v.path[hopPhone].value; value != "" && value != dash {

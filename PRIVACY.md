@@ -6,7 +6,7 @@ Privacy inquiries · z@2lab.ai
 
 ## When you start sharing
 
-zRelay opens a private Wi-Fi network. It uses Wi-Fi and network state to connect laptops and other phones and choose an internet connection. Android 11 and 12 require location permission for Wi-Fi setup. Later versions use Nearby devices. zRelay does not read your GPS coordinates or infer your location. Notifications show sharing status. A session can continue in the background and while locked, and may reconnect after an interruption. Use Stop sharing in the app or notification to end it.
+zRelay opens a private Wi-Fi network. It uses Wi-Fi and network state to connect laptops and other phones and choose an internet connection. Android 11 and 12 require location permission for Wi-Fi setup. Later versions use Nearby devices. zRelay does not read your GPS coordinates or infer your location. Notifications show sharing status. While a device asks for access, they also show its Wi-Fi IP and, for a laptop, its device code. A session can continue in the background and while locked, and may reconnect after an interruption. Use Stop sharing in the app or notification to end it.
 
 Both Wi-Fi QR codes contain the private Wi-Fi name and password. The code for another phone uses the standard Wi-Fi format. When discovery is ready, the code for a laptop also includes the fingerprint of this installation’s public key so Connect can verify the phone. Show the codes only to trusted devices. Scanning can join Wi-Fi. It does not approve forwarding, change proxy settings or install an app.
 
@@ -62,7 +62,7 @@ Other devices can retain Wi-Fi credentials and proxy settings. After sharing, re
 
 ## 공유를 시작하면
 
-zRelay는 전용 Wi-Fi를 열고 네트워크 상태를 확인해 노트북과 다른 휴대폰을 연결하고 인터넷 회선을 선택합니다. Android 11·12에서는 Wi-Fi 설정에 위치 권한이 필요하고, 이후 버전에서는 주변 기기 권한을 사용합니다. GPS 좌표를 읽거나 위치를 추정하지 않습니다. 알림으로 공유 상태를 표시합니다. 앱을 나가거나 화면을 잠근 뒤에도 공유가 계속될 수 있고, 중단된 연결을 복구할 수 있습니다. 앱이나 알림에서 공유 종료를 누르면 중지됩니다.
+zRelay는 전용 Wi-Fi를 열고 네트워크 상태를 확인해 노트북과 다른 휴대폰을 연결하고 인터넷 회선을 선택합니다. Android 11·12에서는 Wi-Fi 설정에 위치 권한이 필요하고, 이후 버전에서는 주변 기기 권한을 사용합니다. GPS 좌표를 읽거나 위치를 추정하지 않습니다. 알림으로 공유 상태를 표시합니다. 기기가 승인을 요청하는 동안에는 그 기기의 Wi-Fi IP도 표시하고, 노트북이면 기기 코드도 표시합니다. 앱을 나가거나 화면을 잠근 뒤에도 공유가 계속될 수 있고, 중단된 연결을 복구할 수 있습니다. 앱이나 알림에서 공유 종료를 누르면 중지됩니다.
 
 두 Wi-Fi QR 코드에는 모두 전용 Wi-Fi 이름과 암호가 들어 있습니다. 다른 휴대폰용 QR은 표준 Wi-Fi 형식을 사용합니다. 자동 검색이 준비되면 노트북용 QR에는 Connect가 휴대폰을 확인할 수 있도록 이 앱의 공개키 지문도 들어갑니다. QR은 신뢰하는 기기에만 보여 주세요. 스캔하면 Wi-Fi에 연결할 수 있습니다. 인터넷 사용이 승인되거나 프록시 설정이 바뀌거나 앱이 설치되지는 않습니다.
 

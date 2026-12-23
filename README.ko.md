@@ -86,7 +86,7 @@ Tailscale 제어 서버까지의 경로를 확인하려면 연결한 뒤 **Tails
 
 공인 주소로 ping을 시험하려면 Mac·Linux에서는 `ping -c 3 1.1.1.1`, Windows에서는 `ping -n 3 1.1.1.1`을 실행하세요. 휴대폰이 실제 Echo 응답을 받아야 성공합니다. 원시 IP 패킷 전달과 traceroute는 지원하지 않습니다. [연결 원리와 사용량 집계](docs/HOW-IT-WORKS.ko.md)
 
-[브라우저 시연 영상](docs/zRelay-demo-ko.mp4) · [로그인 시 브라우저 자동 실행](docs/CONNECT.md#로그인할-때-자동-실행하기) · [터미널 사용법](docs/CONNECT.md#수동-연결)
+[로그인 시 브라우저 자동 실행](docs/CONNECT.md#로그인할-때-자동-실행하기) · [터미널 사용법](docs/CONNECT.md#수동-연결)
 
 노트북별로 승인하거나 차단하고 IP별 사용량을 확인할 수 있습니다. 시간과 데이터 한도는 공유 세션 전체에 적용됩니다. 연결 대수는 휴대폰과 Wi-Fi 하드웨어에 따라 달라집니다. 요금과 공유 한도는 통신사에서 확인하세요.
 

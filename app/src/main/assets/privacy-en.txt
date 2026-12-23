@@ -5,7 +5,7 @@ Privacy inquiries · z@2lab.ai
 
 When you start sharing
 
-zRelay opens a private Wi-Fi network. It uses Wi-Fi and network state to connect laptops and other phones and choose an internet connection. Android 11 and 12 require location permission for Wi-Fi setup. Later versions use Nearby devices. zRelay does not read your GPS coordinates or infer your location. Notifications show sharing status. A session can continue in the background and while locked, and may reconnect after an interruption. Use Stop sharing in the app or notification to end it.
+zRelay opens a private Wi-Fi network. It uses Wi-Fi and network state to connect laptops and other phones and choose an internet connection. Android 11 and 12 require location permission for Wi-Fi setup. Later versions use Nearby devices. zRelay does not read your GPS coordinates or infer your location. Notifications show sharing status. While a device asks for access, they also show its Wi-Fi IP and, for a laptop, its device code. A session can continue in the background and while locked, and may reconnect after an interruption. Use Stop sharing in the app or notification to end it.
 
 Both Wi-Fi QR codes contain the private Wi-Fi name and password. The code for another phone uses the standard Wi-Fi format. When discovery is ready, the code for a laptop also includes the fingerprint of this installation’s public key so Connect can verify the phone. Show the codes only to trusted devices. Scanning can join Wi-Fi. It does not approve forwarding, change proxy settings or install an app.
 

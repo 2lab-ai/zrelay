@@ -154,7 +154,7 @@ enum Phase: String {
         case .idle: return text("Not connected", "연결 안 됨")
         case .joining: return text("Joining Wi-Fi…", "Wi-Fi 연결 중…")
         case .searching: return text("Looking for your phone…", "휴대폰 찾는 중…")
-        case .approval: return text("Approve on your phone", "휴대폰 승인 대기 중")
+        case .approval: return text("Allow on your phone", "휴대폰 승인 대기 중")
         case .connecting: return text("Connecting…", "연결 중…")
         case .tunnel: return text("Connected · All apps", "연결됨 · 모든 앱")
         case .browser: return text("Browser proxy ready", "브라우저 프록시 준비됨")
@@ -1035,7 +1035,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prompt.messageText = invalid ? text("Enter exactly six digits", "숫자 6자리를 입력하세요") :
             text("Confirm the phone", "휴대폰 확인")
         prompt.informativeText = text(
-            "Use the code in zRelay on your phone. It changes every 30 seconds. You still need to approve this Mac on the phone.",
+            "Use the code in zRelay on your phone. It changes every 30 seconds. You still need to allow this Mac on the phone.",
             "휴대폰의 zRelay에 표시된 코드를 입력하세요. 30초마다 바뀝니다. 휴대폰에서 이 Mac을 승인해야 연결됩니다.")
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 265, height: 26))
         field.placeholderString = text("Six digits", "숫자 6자리")

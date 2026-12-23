@@ -44,7 +44,7 @@ var reasons = []reason{
 		engine: []words{{"Phone approval is unavailable. Restart sharing with All apps on.",
 			"휴대폰의 승인을 시작할 수 없습니다. 모든 앱을 켜고 공유를 다시 여세요."}},
 		hop: hopPhone, word: words{"No approval", "승인 불가"}, action: actRetry, retried: true,
-		title: words{"Phone cannot approve now", "휴대폰에서 승인할 수 없음"},
+		title: words{"Phone cannot allow laptops now", "휴대폰에서 승인할 수 없음"},
 		note:  words{"Turn on All apps on the phone and start sharing again. This laptop keeps trying.", "휴대폰에서 모든 앱을 켜고 공유를 다시 시작하세요. 노트북은 계속 시도하고 있습니다."},
 	}, {
 		engine: []words{{"Could not verify Connect. If this IP has an earlier approval, block it and unblock it on the phone before retrying.",
