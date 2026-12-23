@@ -229,6 +229,61 @@ public final class GuestScopeTest implements AutoCloseable {
                 assert f.dials.get() == 0;
             }
     }
+    private static final java.util.regex.Pattern HANGUL = java.util.regex.Pattern.compile("\\p{IsHangul}");
+    /** One reply speaks one language, names it in the header and never mixes two. */
+    private static String language(String reply) {
+        String[] parts = reply.split("\r\n\r\n", 2);
+        java.util.regex.Matcher named = java.util.regex.Pattern.compile("\r\nContent-Language: (en|ko)\r\n").matcher(parts[0] + "\r\n");
+        assert named.find() : "no language in " + parts[0];
+        String tongue = named.group(1);
+        assert HANGUL.matcher(parts[1]).find() == tongue.equals("ko") : tongue + " header above " + parts[1];
+        if (parts[1].startsWith("<!doctype")) assert parts[1].contains("<html lang=\"" + tongue + "\">") : tongue;
+        return tongue;
+    }
+    /** The language of the phone applies to a live session at once. Nothing on the wire closes or asks again. */
+    private void languageSwitch() throws Exception {
+        response("GET /guest" + local, 200);
+        assert policy.approve(IP, null);
+        long request = row().requestId;
+        String pac = response("GET /proxy.pac" + local, 200);
+        try (Socket client = send(HTTPS); Socket site = origin.accept()) {
+            site.setSoTimeout(3000);
+            expect(client, 200);
+            for (boolean ko : new boolean[]{true, false, true}) {
+                String tongue = ko ? "ko" : "en";
+                proxy.speak(ko);
+                for (String path : new String[]{"/", "/guest", "/diagnostics"})
+                    assert language(response("GET " + path + local, 200)).equals(tongue) : path;
+                assert language(response("GET /nowhere" + local, 404)).equals(tongue);
+                refused(ko, tunnel("CONNECT", 22), 403, "Approval", "승인", "zRelay Connect");
+                assert proxy.diagnostics(IP).startsWith(ko ? "요청 " : "Requests ");
+                assert response("GET /status" + local, 200).endsWith("\r\n\r\nweb") : "Connect reads this word";
+                assert response("GET /proxy.pac" + local, 200).equals(pac) : "the proxy file has no language";
+                client.getOutputStream().write(42);
+                assert site.getInputStream().read() == 42 : "the open connection stays";
+                site.getOutputStream().write(43);
+                assert client.getInputStream().read() == 43;
+                assert row().requestId == request && !row().needsApproval() : "no new approval";
+            }
+        }
+        // Many replies while the language changes all the time.
+        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread chooser = new Thread(() -> { for (boolean ko = false; !done.get(); ko = !ko) proxy.speak(ko); });
+        chooser.start();
+        try {
+            java.util.Set<String> heard = new java.util.HashSet<>();
+            for (int i = 0; i < 400; i++) {
+                String[] paths = {"/", "/guest", "/diagnostics"};
+                heard.add(language(response("GET " + paths[i % 3] + local, 200)));
+                heard.add(language(response(tunnel("CONNECT", 22), 403)));
+            }
+            assert heard.size() == 2 : heard;
+        } finally {
+            done.set(true);
+            chooser.join(3000);
+        }
+    }
+
     /** The page learns from its own request whether this device uses the proxy. Nothing else changes. */
     private void proxyMarker() throws Exception {
         String full = "GET http://" + IP + ":" + proxy.port() + "/guest" + local;
@@ -472,6 +527,7 @@ public final class GuestScopeTest implements AutoCloseable {
             assert f.row().needsApproval() && f.dials.get() == 0;
         }
         System.out.println("GuestScope PASS: first GET/HEAD/CONNECT resume, bounded wait, WEB, FULL, stale IP, meter, expiry and revoke");
-        System.out.println("GuestScope PASS: proxy marker, 2 languages of refusal texts with hop, next step and headers");
+        try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0)) { f.languageSwitch(); }
+        System.out.println("GuestScope PASS: live language switch, proxy marker, 2 languages of refusal texts with hop, next step and headers");
     }
 }

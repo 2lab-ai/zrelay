@@ -16,7 +16,8 @@ final class RelayPage {
     private final String pac;
     private final String csp;
 
-    private final boolean korean, https, allApps;
+    final boolean korean;
+    private final boolean https, allApps;
     private final String protocols;
 
     RelayPage(String host, int port, boolean http, boolean https) {
@@ -173,11 +174,13 @@ final class RelayPage {
             + "    step.lastElementChild.textContent = words['dnxo'.indexOf(mark)];\n"
             + "  });\n"
             + "}\n"
+            + "let tongue;\n"
             + "async function get(path, limit) {\n"
             + "  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), limit);\n"
             + "  try {\n"
             + "    const response = await fetch(path, {cache:'no-store', credentials:'omit', mode:'same-origin', redirect:'error', signal:controller.signal});\n"
             + "    if (!response.ok) throw Error();\n"
+            + "    tongue = response.headers.get('content-language');\n"
             + "    return (await response.text()).trim();\n"
             + "  } finally { clearTimeout(timeout); }\n"
             + "}\n"
@@ -218,6 +221,8 @@ final class RelayPage {
             // Both pages report web access. Connect must still see the distinct grant on the wire.
             + "    const next = grant === 'web' ? 'approved' : grant === 'approved' && app.dataset.apps === 'yes' && !guest ? 'full' : grant;\n"
             + "    if (!['pending', 'approved', 'full', 'blocked', 'expired', 'exhausted'].includes(next)) throw Error();\n"
+            // The phone changed its language. An expired request stays until a person asks again.
+            + "    if (tongue && tongue !== document.documentElement.lang && next !== 'expired') { location.reload(); return; }\n"
             + "    state = next;\n"
             + "    await count();\n"
             + "    await look();\n"

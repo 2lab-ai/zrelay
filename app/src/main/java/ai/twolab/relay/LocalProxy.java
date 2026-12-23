@@ -218,7 +218,16 @@ public final class LocalProxy implements Closeable {
 
     private final ConcurrentHashMap<String, Progress> counts = new ConcurrentHashMap<>();
 
-    String diagnostics(String ip) {
+    /** Applies from the next reply on. Connections, approvals and counters stay as they are. */
+    void speak(boolean korean) { if (page.korean != korean) page = page(korean); }
+
+    private RelayPage page(boolean korean) {
+        return new RelayPage(server.getInetAddress().getHostAddress(), server.getLocalPort(), http, https, korean, downloads, mux != null);
+    }
+
+    String diagnostics(String ip) { return diagnostics(ip, page.korean); }
+
+    private String diagnostics(String ip, boolean korean) {
         Progress current = counts.get(ip);
         return (current == null ? new Progress() : current).describe(korean);
     }
@@ -245,7 +254,8 @@ public final class LocalProxy implements Closeable {
     private Thread wpadListener;
     private final Semaphore wpadSlots = new Semaphore(2);
     private final String localAuthority;
-    private final RelayPage page;
+    // One object holds every text. A reply reads it once, so it never mixes two languages.
+    private volatile RelayPage page;
     private final ConnectDownloads downloads;
     private final Semaphore downloadSlots = new Semaphore(4);
     private final byte[] pac;
@@ -260,7 +270,7 @@ public final class LocalProxy implements Closeable {
     private volatile MacResponder mac;
     void setMacResponder(MacResponder responder) { if (extended) mac = responder; }
     private volatile DiscoveryResponder discovery;
-    private final boolean http, https, korean, extended;
+    private final boolean http, https, extended;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor workers, uploads;
     private final Semaphore forwards, direct;
@@ -334,7 +344,6 @@ public final class LocalProxy implements Closeable {
         this.dialer = dialer;
         this.http = http;
         this.https = https;
-        this.korean = korean;
         this.downloads = downloads;
         Capacity capacity = processCapacity(maxSessions, mux != null, this.kernel != null);
         if (capacity.streams < MIN_SESSIONS || (mux != null && capacity.carriers == 0))
@@ -359,7 +368,7 @@ public final class LocalProxy implements Closeable {
         try {
             server.bind(new InetSocketAddress(bind, port), clients);
             localAuthority = bind.getHostAddress() + ":" + server.getLocalPort();
-            page = new RelayPage(bind.getHostAddress(), server.getLocalPort(), http, https, korean, downloads, mux != null);
+            page = page(korean);
             pac = page.pac().getBytes(StandardCharsets.UTF_8);
             timer.setRemoveOnCancelPolicy(true);
             listener.start();
@@ -538,6 +547,7 @@ public final class LocalProxy implements Closeable {
         // The worker owns the duplicate descriptors until it leaves move(). Close
         // wakes blocked syscalls with shutdown, without recycling an in-use FD.
         private Pipe upPipe, downPipe;
+        private RelayPage words = page;
         private volatile boolean stopping;
 
         Session(Socket client, int wpadPort) {
@@ -594,8 +604,8 @@ public final class LocalProxy implements Closeable {
                 // TCP must not override a guest's disabled HTTPS setting.
                 boolean requireFull = req.tunnel && (req.udp || req.ping || req.port != 443 || !https);
                 if (!enabled) {
-                    if (req.udp || req.ping) reply("403 Forbidden", korean ? "휴대폰에서 이 연결 방식을 꺼 두었습니다."
-                            : "This protocol is disabled on the phone.");
+                    if (req.udp || req.ping) reply("403 Forbidden", "This protocol is disabled on the phone.",
+                            "휴대폰에서 이 연결 방식을 꺼 두었습니다.");
                     else switchedOff(req.tunnel ? "HTTPS" : "HTTP");
                     return;
                 }
@@ -723,7 +733,7 @@ public final class LocalProxy implements Closeable {
         private void relayEcho(String host) throws IOException {
             if (!probes.tryAcquire()) {
                 progress.fail(Problem.BUSY);
-                reply("503 Service Unavailable", korean ? "다른 ping 요청이 진행 중입니다." : "ICMP busy");
+                reply("503 Service Unavailable", "ICMP busy", "다른 ping 요청이 진행 중입니다.");
                 return;
             }
             final int size = 24; // Echo header, sequence and random payload (echo.c).
@@ -731,7 +741,7 @@ public final class LocalProxy implements Closeable {
                 Echo target = echo.resolve(host);
                 if (stopping || !fullApproval()) return;
                 if (!gate.reservePacket(2 * size)) {
-                    reply("403 Forbidden", korean ? "데이터 한도를 모두 썼습니다." : "The data limit is used up.");
+                    reply("403 Forbidden", "The data limit is used up.", "데이터 한도를 모두 썼습니다.");
                     return;
                 }
                 if (stopping || !gate.full(ip)) {
@@ -747,7 +757,7 @@ public final class LocalProxy implements Closeable {
                     progress.echo();
                     if (failure instanceof EchoReplyFailure) throw failure;
                     progress.fail(Problem.NO_REPLY);
-                    if (!stopping) reply("504 Gateway Timeout", korean ? "ICMP 응답 시간이 초과됐습니다." : "ICMP timeout");
+                    if (!stopping) reply("504 Gateway Timeout", "ICMP timeout", "ICMP 응답 시간이 초과됐습니다.");
                     return;
                 } catch (IOException | RuntimeException denied) {
                     gate.refundPacket(2 * size);
@@ -937,17 +947,26 @@ public final class LocalProxy implements Closeable {
             }
         }
 
-        private void reply(String status, String message) {
+        private void reply(String status, String message) { reply(status, message, message); }
+
+        private void reply(String status, String message, String messageKo) {
+            words = page;
+            say(status, words.korean ? messageKo : message);
+        }
+
+        private void say(String status, String message) {
             send(status, "text/plain; charset=utf-8", "zRelay\n\n" + message + "\n", false);
         }
 
         // For a person reading an error in the browser: where it stopped, what happened, one action.
         private void explain(String status, String hop, String hopKo, String what, String whatKo,
                 String next, String nextKo, String... more) {
+            words = page;
+            boolean korean = words.korean;
             StringBuilder text = new StringBuilder(korean ? hopKo : hop).append("\n")
                     .append(korean ? whatKo : what).append("\n\n→ ").append(korean ? nextKo : next);
             for (String line : more) text.append("\n  ").append(line);
-            reply(status, text.toString());
+            say(status, text.toString());
         }
 
         private void switchedOff(String protocol) {
@@ -1062,6 +1081,7 @@ public final class LocalProxy implements Closeable {
                 }
                 return;
             }
+            words = page;
             switch (req.localPath) {
                 case "/wpad.dat":
                 case "/proxy.pac":
@@ -1071,7 +1091,7 @@ public final class LocalProxy implements Closeable {
                     if (state(false) != State.APPROVED) {
                         send("403 Forbidden", "text/plain; charset=utf-8", "Approval required", req.head);
                     } else {
-                        send("200 OK", "text/plain; charset=utf-8", diagnostics(ip), req.head);
+                        send("200 OK", "text/plain; charset=utf-8", diagnostics(ip, words.korean), req.head);
                     }
                     break;
                 case "/status":
@@ -1089,17 +1109,17 @@ public final class LocalProxy implements Closeable {
                     } catch (IOException ignored) { }
                     break;
                 case "/":
-                    send("200 OK", "text/html; charset=utf-8", page.html(ip, state(!req.head), mux != null && gate.full(ip)), req.head);
+                    send("200 OK", "text/html; charset=utf-8", words.html(ip, state(!req.head), mux != null && gate.full(ip)), req.head);
                     break;
                 case "/guest":
                     // The full URL form shows this device only how its own request arrived.
                     send("200 OK", "text/html; charset=utf-8",
-                            page.guestHtml(ip, state(!req.head), !req.head && !req.originGet), req.head);
+                            words.guestHtml(ip, state(!req.head), !req.head && !req.originGet), req.head);
                     break;
                 default:
                     ConnectDownloads.File file = downloads.find(req.localPath);
                     if (file == null) send("404 Not Found", "text/plain; charset=utf-8",
-                            "zRelay\n\n" + (korean ? "이 주소에는 페이지가 없어요.\n\n→ http://" : "There is no page at this address.\n\n→ http://")
+                            "zRelay\n\n" + (words.korean ? "이 주소에는 페이지가 없어요.\n\n→ http://" : "There is no page at this address.\n\n→ http://")
                                     + localAuthority + "/\n", req.head);
                     else download(file, req.head);
             }
@@ -1108,14 +1128,14 @@ public final class LocalProxy implements Closeable {
         private void download(ConnectDownloads.File file, boolean head) {
             if (state(false) != State.APPROVED) {
                 send("403 Forbidden", "text/plain; charset=utf-8",
-                        "zRelay\n\n" + (korean ? "다운로드\n이 노트북은 지금 파일을 받을 수 없어요.\n\n→ 이 주소에서 상태를 확인하세요.\n  http://"
+                        "zRelay\n\n" + (words.korean ? "다운로드\n이 노트북은 지금 파일을 받을 수 없어요.\n\n→ 이 주소에서 상태를 확인하세요.\n  http://"
                                 : "Download\nThis laptop cannot download now.\n\n→ Check its status at this address.\n  http://")
                                 + localAuthority + "/\n", head);
                 return;
             }
             // Reserve workers for setup and status. Local transfers never spend the web budget.
             if (!downloadSlots.tryAcquire()) {
-                send("503 Service Unavailable", "text/plain; charset=utf-8", korean
+                send("503 Service Unavailable", "text/plain; charset=utf-8", words.korean
                         ? "zRelay\n\n공유하는 휴대폰\n다른 다운로드가 진행 중이에요.\n\n→ 잠시 후 다시 시도하세요.\n"
                         : "zRelay\n\nSharing phone\nOther downloads are running.\n\n→ Wait a moment, then retry.\n", head);
                 return;
@@ -1152,7 +1172,9 @@ public final class LocalProxy implements Closeable {
             OutputStream out = client.getOutputStream();
             out.write(latin("HTTP/1.1 " + status + "\r\nConnection: close\r\nCache-Control: no-store\r\n"
                     + "X-DNS-Prefetch-Control: off\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
-                    + "Referrer-Policy: no-referrer\r\nContent-Security-Policy: " + page.csp() + "\r\n"
+                    + "Referrer-Policy: no-referrer\r\nContent-Security-Policy: " + words.csp() + "\r\n"
+                    // An open page reads this and follows a change of the language on the phone.
+                    + (type.endsWith("utf-8") ? "Content-Language: " + (words.korean ? "ko" : "en") + "\r\n" : "")
                     + (attachment == null ? "" : "Cross-Origin-Resource-Policy: same-origin\r\n"
                             + "Content-Disposition: attachment; filename=\"" + attachment + "\"\r\n")
                     + extra + "Content-Type: " + type + "\r\nContent-Length: " + length + "\r\n\r\n"));

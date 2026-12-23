@@ -124,9 +124,22 @@ public final class RelayService extends Service {
     boolean steadyHeld(){return steady.held();}
     /** The language and the two power choices apply to the running session at once. */
     void apply(RelaySettings now){
-        korean=now.korean;fast=now.steady;dim=now.dim;
-        announced=-1; // A waiting request is announced again in the chosen language.
+        fast=now.steady;dim=now.dim;
+        if(korean!=now.korean){
+            korean=now.korean;
+            channels();
+            if(proxy!=null)proxy.speak(korean);
+            announced=-1; // A waiting request is announced again in the chosen language.
+        }
         devicesChanged();
+    }
+    // Android updates the names of channels that exist already.
+    private void channels(){
+        NotificationManager notes=getSystemService(NotificationManager.class);
+        notes.createNotificationChannel(
+                new NotificationChannel(CHANNEL,tr("Sharing status","공유 상태"),NotificationManager.IMPORTANCE_LOW));
+        notes.createNotificationChannel(
+                new NotificationChannel(REQUESTS,tr("Approval requests","승인 요청"),NotificationManager.IMPORTANCE_HIGH));
     }
 
     // One path for every request, approval and revocation. The policy calls it from any thread.
@@ -464,11 +477,7 @@ public final class RelayService extends Service {
                 tr("Opening the private Wi-Fi","전용 Wi-Fi를 열고 있어요");
         wifi=getApplicationContext().getSystemService(WifiManager.class);cm=getSystemService(ConnectivityManager.class);
         try{
-            NotificationManager notes=getSystemService(NotificationManager.class);
-            notes.createNotificationChannel(
-                    new NotificationChannel(CHANNEL,tr("Sharing status","공유 상태"),NotificationManager.IMPORTANCE_LOW));
-            notes.createNotificationChannel(
-                    new NotificationChannel(REQUESTS,tr("Approval requests","승인 요청"),NotificationManager.IMPORTANCE_HIGH));
+            channels();
             startForeground(STATUS_ID,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         }catch(RuntimeException e){finish(Trouble.BLOCKED_START);return START_NOT_STICKY;}
         if(wifi==null||cm==null){finish(Trouble.WIFI_RESTRICTED);return START_NOT_STICKY;}
@@ -590,6 +599,7 @@ public final class RelayService extends Service {
     }
     private void locate(){
         final int token=generation();
+        final boolean language=korean;
         if(stopped.get())return;
         worker.execute(()->{
             LocalProxy listener=null;
@@ -607,7 +617,7 @@ public final class RelayService extends Service {
                 Endpoint ep=fresh.get(0);
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes,10_000);
                 SessionMeter budget=new SessionMeter(policy,options.budgetMB);
-                listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,options.korean,options.maxSessions,
+                listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,language,options.maxSessions,
                         options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo,
                         options.allApps() ? muxConnector : null);
                 if(options.discovery)listener.startWpad(80);
@@ -619,6 +629,7 @@ public final class RelayService extends Service {
                         finish(Trouble.EDITED);return;
                     }
                     ui.removeCallbacks(timeout);
+                    server.speak(korean); // The choice may have changed while the network opened.
                     gate=policy;proxy=server;local=ep;address=ep.ip.getHostAddress();meter=budget;
                     readyAt=SystemClock.elapsedRealtime();
                     lastGroupCheck=readyAt;

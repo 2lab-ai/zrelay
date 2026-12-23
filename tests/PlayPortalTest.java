@@ -40,12 +40,14 @@ public final class PlayPortalTest {
         assert count("<script", html) == 1 && !html.contains(" src=") && !html.contains("url(") && !html.contains("@import");
         assert all("(<link [^>]*>)", html).equals(set("<link rel=\"icon\" href=\"data:,\">"));
         assert count("fetch(", js) == 1 && js.contains("mode:'same-origin'") && js.contains("credentials:'omit'");
-        assert all("get\\('([^']*)'", js).equals(set("/status", "/diagnostics", "/guest"));
+        assert all("await get\\('([^']*)'", js).equals(set("/status", "/diagnostics", "/guest"));
         assert !js.contains("http:") && !js.contains("https:") && !js.contains("sendBeacon") && !js.contains("XMLHttpRequest");
         // The device name sorts the instructions and picks the page for a phone. It never leaves the page.
         assert count("navigator.userAgent", js) == 1 && count("navigator.maxTouchPoints", js) == 1;
         assert js.contains("grant === 'web' ? 'approved' : grant");
-        assert all("location\\.[a-z]+\\('([^']*)'", js).equals(set("/guest")) && count("location", js) == 1;
+        assert all("location\\.[a-z]+\\('([^']*)'", js).equals(set("/guest")) && count("location", js) == 2;
+        // The page loads again when the phone changes its language. An expired request never renews itself that way.
+        assert js.contains("tongue !== document.documentElement.lang && next !== 'expired') { location.reload(); return; }");
         assert js.contains("if (document.hidden) clearTimeout(timer)");
         for (String link : all("href=\"([^\"]*)\"", html))
             assert link.startsWith("/") || link.equals("data:,") || link.matches("https?://example\\.com/") : link;
