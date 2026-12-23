@@ -267,6 +267,48 @@ func TestEndOfSession(t *testing.T) {
 	})
 }
 
+// The window follows its text and leaves its place to the person.
+func TestDraggedDown(t *testing.T) {
+	openWindow(t, "en")
+	place := func() (top, bottom int) {
+		var r [4]int32
+		user("GetWindowRect", ui.hwnd, uintptr(unsafe.Pointer(&r)))
+		return int(r[1]), int(r[3])
+	}
+	area := ui.workArea()
+	drag := func() int {
+		user("SetWindowPos", ui.hwnd, 0, uintptr(area.x+50), uintptr(area.bottom()-200), 0, 0, 0x15)
+		top, bottom := place()
+		if bottom <= area.bottom() {
+			t.Fatalf("a window down to %d is not below %d", bottom, area.bottom())
+		}
+		return top
+	}
+	ui.s.begin(noon)
+	ui.s.event(status{phaseTunnel, ""}, noon)
+	ui.now = func() time.Time { return noon }
+	ui.refresh()
+	want := drag()
+	for i := 1; i <= 3; i++ {
+		ui.now = func() time.Time { return at(float64(i)) }
+		send(0x113, timerID, 0)
+		if top, _ := place(); top != want || getText(ui.labels[labelClock]) != clock(time.Duration(i)*time.Second) {
+			t.Fatalf("after %d s the window jumps from %d to %d", i, want, top)
+		}
+	}
+	// Longer text needs a higher window.
+	ui.scene.h += 60
+	ui.resize()
+	if _, bottom := place(); bottom != area.bottom() {
+		t.Fatalf("the window ends at %d, not at %d", bottom, area.bottom())
+	}
+	want = drag()
+	ui.resize()
+	if top, _ := place(); top != want {
+		t.Fatalf("the window jumps from %d to %d", want, top)
+	}
+}
+
 // The keyboard stays on a control that is there, and never moves to Cancel by
 // itself.
 func TestFocus(t *testing.T) {

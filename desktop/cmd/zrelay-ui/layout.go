@@ -287,6 +287,16 @@ func arrange(v view, m metrics, scale float64) scene {
 	return s
 }
 
+// raised is the top of a window whose height was another one before. Growing
+// must not push its buttons off the screen. Otherwise it stays where a person
+// put it.
+func raised(top, before, height int, area rect) int {
+	if height <= before || top <= area.y || top+height <= area.bottom() {
+		return top
+	}
+	return max(area.y, area.bottom()-height)
+}
+
 // buttonOrder lists the buttons from the right. A third one stands apart on
 // the left.
 func buttonOrder(buttons []button) []int {

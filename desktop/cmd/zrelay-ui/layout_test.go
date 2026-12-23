@@ -98,6 +98,29 @@ func TestLayout(t *testing.T) {
 	}
 }
 
+// Only a window that grows moves. Otherwise it stays where a person put it.
+func TestWindowStaysWhereItIs(t *testing.T) {
+	area := rect{0, 40, 1000, 700} // down to 740
+	for _, c := range []struct {
+		name                string
+		top, before, height int
+		want                int
+	}{
+		{"nothing changes", 500, 400, 400, 500},
+		{"lower than before", 500, 400, 380, 500},
+		{"higher, with room", 100, 400, 420, 100},
+		{"higher, over the edge", 330, 400, 420, 320},
+		{"higher, dragged down", 600, 400, 420, 320},
+		{"higher than the screen", 60, 400, 900, 40},
+		{"at the top already", 40, 400, 900, 40},
+		{"above the top", -20, 400, 900, -20},
+	} {
+		if got := raised(c.top, c.before, c.height, area); got != c.want {
+			t.Errorf("%s: moved to %d, not %d", c.name, got, c.want)
+		}
+	}
+}
+
 // Each state names itself, has at most one main action and keeps its access
 // keys apart. Both languages carry the same facts.
 func TestWords(t *testing.T) {

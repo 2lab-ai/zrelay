@@ -277,6 +277,11 @@ func (w *window) resize() {
 	}
 	w.sizing = true
 	defer func() { w.sizing = false }()
+	place := func() (r [4]int32) {
+		user("GetWindowRect", w.hwnd, uintptr(unsafe.Pointer(&r)))
+		return r
+	}
+	before := place()
 	width, height := w.frame(w.scene.w, w.scene.h)
 	// The second pass corrects a frame that differs from the calculated one.
 	for range 2 {
@@ -290,11 +295,8 @@ func (w *window) resize() {
 		width += w.scene.w - int(client[2])
 		height += w.scene.h - int(client[3])
 	}
-	// Longer text makes the window higher. Its buttons stay on the screen.
-	var at [4]int32
-	user("GetWindowRect", w.hwnd, uintptr(unsafe.Pointer(&at)))
-	if area := w.workArea(); !w.testing && int(at[3]) > area.bottom() && int(at[1]) > area.y {
-		top := max(area.y, int(at[1])-(int(at[3])-area.bottom()))
+	at := place()
+	if top := raised(int(at[1]), int(before[3]-before[1]), int(at[3]-at[1]), w.workArea()); top != int(at[1]) {
 		user("SetWindowPos", w.hwnd, 0, uintptr(at[0]), uintptr(top), 0, 0, 0x15)
 	}
 }
