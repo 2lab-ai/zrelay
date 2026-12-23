@@ -113,7 +113,7 @@ Tap **Allow once** on the phone, then enter the administrator password in the sy
 
 **A lost connection comes back by itself,** without another password. The window says **Reconnecting…** with the reason and the time since the loss. If it takes longer, **Retry now** shortens the wait. If the phone started a new sharing session, allow this laptop there again. Linux asks for the password again only after you pair another phone, or when you choose **Retry** after a refused password or a problem on this laptop.
 
-**Closing the window ends the connection.** It stays open until your network settings are restored. To keep the connection, minimize the window.
+**Closing the window ends the connection.** It stays open until your network settings are restored. To keep the connection, leave the window open.
 
 | Window | What to do |
 |---|---|
@@ -479,7 +479,7 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 
 **끊긴 연결은 자동으로 돌아옵니다.** 암호는 다시 묻지 않습니다. 창에는 **다시 연결 중…**과 이유, 끊긴 뒤 지난 시간이 보입니다. 오래 걸리면 **지금 다시 시도**로 기다리는 시간을 줄일 수 있습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 노트북을 다시 승인하세요. 암호를 다시 묻는 때는 다른 휴대폰을 등록한 뒤, 그리고 암호 입력을 취소했거나 노트북에 문제가 생긴 뒤 **다시 시도**를 누를 때뿐입니다.
 
-**창을 닫으면 연결이 끝납니다.** 창은 네트워크 설정을 되돌린 뒤에 닫힙니다. 연결을 유지하려면 창을 최소화하세요.
+**창을 닫으면 연결이 끝납니다.** 창은 네트워크 설정을 되돌린 뒤에 닫힙니다. 연결을 유지하려면 창을 열어 두세요.
 
 | 창에 보이는 상태 | 할 일 |
 |---|---|
