@@ -231,7 +231,10 @@ func row(name string, v view) string {
 	sign := map[tone]string{unknown: "-", good: "+", attention: "!", broken: "x", waiting: "."}
 	path := ""
 	for _, h := range v.path {
-		path += " " + sign[h.tone] + h.seen()
+		path += " " + sign[h.tone]
+		if h.seen {
+			path += h.word
+		}
 	}
 	if !v.routed {
 		path = ""
@@ -275,8 +278,8 @@ connected-first | + Connected | + + - | Disconnect
 connected | + Connected | + + + | Disconnect
 connected-long | + Connected | + + + | Disconnect
 connected-quiet | + Connected | + + - | Disconnect
-slow | ! Slow | + + + | Disconnect
-crowded | ! Too many connections | + + + | Disconnect
+slow | ! Slow | + ! + | Disconnect
+crowded | ! Too many connections | + + ! | Disconnect
 one-miss | + Connected | + + + | Disconnect
 silent | x Phone is not replying | + x - | Disconnect
 no-status | . Checking the connection | + . - | Disconnect
@@ -397,7 +400,7 @@ func TestNothingToSpare(t *testing.T) {
 					t.Errorf("%s: place %d says %q", name, i, hop.text)
 				}
 				wrong := h.tone == attention || h.tone == broken
-				if (hop.seen != "") != (h.tone == attention) || !strings.HasSuffix(hop.text, hop.seen) || v.routed && (h.word == "" || hop.text == h.word) {
+				if (hop.seen != "") != (wrong && e.session.phase == phaseLost) || !strings.HasSuffix(hop.text, hop.seen) || v.routed && (h.word == "" || hop.text == h.word) {
 					t.Errorf("%s: place %d shows %q and says %q", name, i, hop.seen, hop.text)
 				}
 				if wrong {

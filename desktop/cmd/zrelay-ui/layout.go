@@ -141,7 +141,7 @@ func arrange(l locale, v view, m metrics, scale float64) scene {
 
 	y := px(22)
 	title := left
-	if v.tone == attention || v.tone == broken {
+	if !v.routed && (v.tone == attention || v.tone == broken) { // The path has its own mark.
 		s.shapes = badge(at(margin+12), float64(y)+float64(m.height(fontTitle))/2, at(12), v.tone)
 		title += px(34)
 	}
@@ -182,11 +182,14 @@ func arrange(l locale, v view, m metrics, scale float64) scene {
 			x := float64(left + radius + i*step)
 			if i > 0 {
 				gap := float64(radius) + at(6)
-				s.shapes = append(s.shapes, link(x-float64(step)+gap, x-gap, center, scale, h.tone == good && v.path[i-1].tone == good)...)
+				s.shapes = append(s.shapes, link(x-float64(step)+gap, x-gap, center, scale, v.path[hopLaptop].tone == good, h.tone)...)
 			}
 			s.shapes = append(s.shapes, node(x, center, float64(radius), i, h.tone)...)
 			place := put(labelHops+i, fontSmall, l.say(places[i])+", "+h.word, spots[i], inkText)
-			place.seen, place.align = h.seen(), i
+			place.seen, place.align = "", i
+			if h.seen {
+				place.seen = h.word
+			}
 		}
 	}
 

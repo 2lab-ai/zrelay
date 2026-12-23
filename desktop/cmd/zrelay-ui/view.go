@@ -36,20 +36,12 @@ const (
 
 var places = [3]words{{"This laptop", "이 노트북"}, {"Phone", "휴대폰"}, {"Internet", "인터넷"}}
 
-// hop is a place on the path. Its word is on screen only where something is
-// wrong. A screen reader says it in any case.
+// hop is a place on the path. Its word is on screen only if the title does not
+// say what is wrong there. A screen reader says it in any case.
 type hop struct {
 	tone tone
 	word string
-}
-
-// seen is the word on screen. A broken place needs none, because the title
-// names it.
-func (h hop) seen() string {
-	if h.tone == attention {
-		return h.word
-	}
-	return ""
+	seen bool
 }
 
 type action int
@@ -135,7 +127,9 @@ func (v *view) offer(buttons ...button) { v.buttons = buttons }
 // path has a word for each place that says no more than its tone.
 func (l locale) path(tones ...tone) (path [3]hop) {
 	for i, t := range tones {
-		path[i] = hop{t, l.say([...]words{unknown: {"not checked", "확인 전"}, good: {"works", "정상"}, broken: noReply, waiting: {"checking", "확인 중"}}[t])}
+		path[i].tone = t
+		path[i].word = l.say([...]words{unknown: {"not checked", "확인 전"}, good: {"works", "정상"},
+			attention: {"needs attention", "확인 필요"}, broken: noReply, waiting: {"checking", "확인 중"}}[t])
 	}
 	return path
 }
@@ -277,7 +271,7 @@ func (s *session) retryView(v *view, l locale, now time.Time) {
 	if s.phase == phaseLost {
 		if why = explain(s.detail); why.word != (words{}) {
 			v.routed, v.path = true, l.path(unknown, unknown, unknown)
-			v.path[why.hop] = hop{attention, l.say(why.word)}
+			v.path[why.hop] = hop{attention, l.say(why.word), true}
 		} else {
 			v.note = s.detail // The engine's own words are all that is known.
 		}
@@ -312,18 +306,20 @@ func (s *session) tunnelView(v *view, l locale, now time.Time) {
 	v.tone, v.title = good, t("Connected", "연결됨")
 	// Open connections that carry data are the only sign of the Internet that
 	// the engine gives. Without them nothing is known about it.
+	internet := unknown
 	if !s.traffic.IsZero() && now.Sub(s.traffic) < trafficPatience {
-		v.path = l.path(good, good, good)
+		internet = good
 	}
+	v.path = l.path(good, good, internet)
 	if s.reply > 0 {
 		v.reply = replyTime(s.reply)
 	}
 	switch {
 	case s.stats.Limit > 0 && s.stats.Active*10 >= s.stats.Limit*9:
-		v.tone, v.title = attention, t("Too many connections", "연결이 너무 많음")
+		v.tone, v.title, v.path = attention, t("Too many connections", "연결이 너무 많음"), l.path(good, good, attention)
 		v.note = t("Pause apps that use a lot of traffic.", "통신량이 많은 앱을 잠시 멈추세요.")
 	case s.reply >= slowReply:
-		v.tone, v.title = attention, t("Slow", "느림")
+		v.tone, v.title, v.path = attention, t("Slow", "느림"), l.path(good, attention, internet)
 		v.note = t("In zRelay on the phone, turn on “Keep the screen on, dimmed”.", "휴대폰의 zRelay에서 ‘화면을 켠 채 어둡게’를 켜세요.")
 	}
 }

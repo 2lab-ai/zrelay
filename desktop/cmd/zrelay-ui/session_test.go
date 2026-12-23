@@ -220,7 +220,7 @@ func TestSlowAndSilent(t *testing.T) {
 	}
 	// One miss is no news. The last reading stays.
 	s.counters(t, 6, 0, 1, 0, 1, 0, 0)
-	if v := s.view("en", at(6)); v.title != "Slow" || v.reply != "200 ms" || v.path[hopPhone].tone != good {
+	if v := s.view("en", at(6)); v.title != "Slow" || v.reply != "200 ms" || v.path[hopPhone].tone != attention {
 		t.Fatalf("got %+v", v)
 	}
 	// The engine gives up after four misses in a row and reconnects by itself.
@@ -260,7 +260,7 @@ func TestLostConnection(t *testing.T) {
 	s := drive(status{phaseApproval, exampleRequest}, phone, tunnel)
 	s.event(lost, at(60))
 	v := s.view("en", at(60))
-	if v.title != "Reconnecting" || v.path[hopPhone] != (hop{attention, "No reply"}) || v.note != "" || v.offers(actRetry) || !v.offers(actStop) || v.call != "" {
+	if v.title != "Reconnecting" || v.path[hopPhone] != (hop{attention, "No reply", true}) || v.note != "" || v.offers(actRetry) || !v.offers(actStop) || v.call != "" {
 		t.Fatalf("got %+v", v)
 	}
 	if v = s.view("en", at(79)); v.offers(actRetry) {
@@ -422,7 +422,7 @@ func TestEveryReasonIsVisible(t *testing.T) {
 								}
 							}
 						}
-						if v.title != title || v.note != note || v.routed != lost || lost && v.path[c.listed.hop].seen() != l.say(c.listed.word) {
+						if v.title != title || v.note != note || v.routed != lost || lost && v.path[c.listed.hop] != (hop{attention, l.say(c.listed.word), true}) {
 							t.Errorf("%s %s after %v s: %q became %q, %q, %v", l, state, seconds, sentence.detail, v.title, v.note, v.path)
 						}
 						look := fmt.Sprint(v.title, v.path)

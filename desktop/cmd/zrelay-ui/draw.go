@@ -229,9 +229,9 @@ func node(x, y, r float64, hop int, t tone) []shape {
 
 // link is the way from one hop to the next: a line where traffic gets through
 // and dots where that is not known.
-func link(left, right, y, scale float64, open bool) []shape {
-	if open {
-		return []shape{{kind: shapeLine, x: left, y: y, x2: right, y2: y, r: 1.5 * scale, ink: inkGood}}
+func link(left, right, y, scale float64, open bool, to tone) []shape {
+	if open && (to == good || to == attention) {
+		return []shape{{kind: shapeLine, x: left, y: y, x2: right, y2: y, r: 1.5 * scale, ink: tones[to]}}
 	}
 	count := int((right - left) / (8 * scale))
 	gap := (right - left) / float64(count)

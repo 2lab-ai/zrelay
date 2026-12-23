@@ -18,7 +18,7 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 2. **One sentence below it, only if the person has to act or would do something wrong without it.** A state that is fine has no sentence.
 3. **Each fact once.** A problem replaces the normal state line. It does not stand above it.
 4. **No joined words.** No ` · `, ` | ` or ` / ` between facts, no eyebrow line above a title, no all caps. Two facts are two elements.
-5. **The path (laptop, phone, internet) is shown while connected, and while reconnecting if the place is known.** Not in any other state: a problem has its place in the title. A place that is fine has its symbol and no word. A broken place has a word only if the title does not say it. Screen readers always get the word.
+5. **The path (laptop, phone, internet) is shown while connected, and while reconnecting if the place is known.** Not in any other state: a problem has its place in the title. A place that is fine has its symbol and no word. A broken place has a word only if the title does not say it. Screen readers always get the word. An exception has one mark: on the path if the view has one, otherwise before the title. A place that zRelay reconnects by itself is orange, a silent one is red.
 6. **Deleted everywhere:** steppers, time since connect or loss, “n seconds ago”, number of connections, number of devices, dashes for missing values, zero rates, decorative icons, captions of charts.
 7. **Explanations sit behind an info control** next to the thing that they explain: a tooltip on Mac, Windows and Linux, a tap on the phone, a closed disclosure on a page.
 8. **One filled button per view.** Cancel, Disconnect and Stop sharing are never filled. Two equal choices are both unfilled.
@@ -45,7 +45,7 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 
 | State | Title | Sentence | Buttons |
 |---|---|---|---|
-| Idle | Not connected / 연결 안 됨 | Join this laptop to the phone’s Wi-Fi first. / 먼저 이 노트북을 휴대폰 Wi-Fi에 연결하세요. | Connect |
+| Idle | Not connected / 연결 안 됨 | Join this laptop to the phone’s Wi-Fi first. / 먼저 이 노트북을 휴대폰 Wi-Fi에 연결하세요. None on the Mac, which can join by scanning the QR code. | Connect |
 | Searching | Looking for your phone / 휴대폰 찾는 중 | none | Cancel |
 | Not found | Phone not found / 휴대폰을 찾지 못함 | what to turn on or join | Retry, Cancel, Pair another phone |
 | Waiting for the answer | Allow on your phone / 휴대폰에서 승인하세요 | allow only if both match | Cancel |
