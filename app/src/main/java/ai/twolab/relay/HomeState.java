@@ -33,15 +33,35 @@ final class HomeState {
 
     /**
      * A problem takes the place of the usual words. A sentence is there only when a person has to act.
-     * After Android reopened the Wi-Fi, every device needs a new approval.
+     * After Android reopened the Wi-Fi, every device needs a new approval. Limited means that Android may
+     * put the app to sleep to save battery.
      */
-    static Home home(Phase phase, Trouble trouble, boolean reopened, boolean korean) {
+    static Home home(Phase phase, Trouble trouble, boolean reopened, boolean limited, boolean korean) {
         if (phase == Phase.STARTING) return new Home(reopened ? korean ? "전용 Wi-Fi를 복구하는 중" : "Restoring the private Wi-Fi"
                 : korean ? "시작하는 중" : "Starting", "", Trouble.Fix.NONE);
         if (trouble != null) return new Home(trouble.title(korean), trouble.detail(korean), trouble.fix);
         if (phase != Phase.SHARING) return new Home(korean ? "공유 꺼짐" : "Sharing is off", "", Trouble.Fix.START);
-        return new Home(korean ? "공유 중" : "Sharing",
-                reopened ? korean ? "기기를 다시 승인하세요." : "Approve your devices again." : "", Trouble.Fix.NONE);
+        String title = korean ? "공유 중" : "Sharing";
+        if (reopened) return new Home(title, korean ? "기기를 다시 승인하세요." : "Approve your devices again.", Trouble.Fix.NONE);
+        if (limited) return new Home(title, korean ? "절전 때문에 느려지거나 끊길 수 있어요." : "Battery saving can slow it down or stop it.", Trouble.Fix.EXEMPT);
+        return new Home(title, "", Trouble.Fix.NONE);
+    }
+
+    /** How well the internet answers: one word, and the time if it is known. */
+    static final class Internet {
+        static final int SLOW = 500;
+        final String word, value;
+        final boolean problem;
+        private Internet(String word, String value, boolean problem) { this.word = word; this.value = value; this.problem = problem; }
+    }
+
+    /** Without recent traffic only Android's own check of the network is known. */
+    static Internet internet(int reply, boolean checked, boolean korean) {
+        if (reply < 0 || reply == 0 && !checked) return new Internet(korean ? "응답 없음" : "No reply", "", true);
+        if (reply == 0) return new Internet(korean ? "연결됨" : "Connected", "", false);
+        String value = reply < 1000 ? reply + " ms" : String.format(java.util.Locale.ROOT, "%.1f s", reply / 1000d);
+        boolean slow = reply >= Internet.SLOW;
+        return new Internet(slow ? korean ? "느림" : "Slow" : korean ? "정상" : "Good", value, slow);
     }
 
     static String name(NetworkPolicy.Client client, boolean korean) {

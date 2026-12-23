@@ -7,6 +7,8 @@ final class SessionMeter implements LocalProxy.Gate {
     private final LocalProxy.Gate gate;
     private final AtomicLong total=new AtomicLong();
     private final AtomicLong left;
+    final Recent recent=new Recent();
+    static long now(){return System.nanoTime()/1_000_000;}
     SessionMeter(LocalProxy.Gate gate,int megabytes){
         this.gate=gate;
         left=new AtomicLong(megabytes==0?-1:megabytes*1_000_000L);
@@ -36,7 +38,10 @@ final class SessionMeter implements LocalProxy.Gate {
     long remaining(){return left.get();}
     long total(){return total.get();}
     void addGB(){if(left.get()>=0)left.addAndGet(1_000_000_000L);}
+    @Override public void asked(){recent.asked(now());}
+    @Override public void answered(long nanos){recent.answered(nanos,now());}
     @Override public void bytes(String ip,long sent,long received){
+        recent.bytes(sent,received,now());
         total.addAndGet(sent+received);
         gate.bytes(ip,sent,received);
     }
@@ -48,4 +53,57 @@ final class SessionMeter implements LocalProxy.Gate {
         return !exhausted()&&gate.admit(ip,requireFull,waitForWeb)&&!exhausted();
     }
     @Override public boolean allowed(String ip){return !exhausted()&&gate.allowed(ip);}
+
+    /** The last minute, from traffic that the relay carries anyway. All times are in milliseconds. */
+    static final class Recent {
+        static final int SECONDS=60, NONE=-1;
+        private static final long PATIENCE=5_000, OLD=30_000;
+        private final long[] second=new long[SECONDS+4], down=new long[SECONDS+4], up=new long[SECONDS+4];
+        private final long[] answeredAt=new long[32];
+        private final int[] took=new int[32];
+        private int answers;
+        private long waiting, lastQuestion; // zero if nobody waits
+
+        private int slot(long now){
+            int i=(int)(now/1000%second.length);
+            if(second[i]!=now/1000){second[i]=now/1000;down[i]=up[i]=0;}
+            return i;
+        }
+        synchronized void bytes(long sent,long received,long now){
+            int i=slot(now);
+            up[i]+=sent;
+            down[i]+=received;
+            if(received>0)waiting=0;
+        }
+        synchronized void asked(long now){
+            if(waiting==0)waiting=now;
+            lastQuestion=now;
+        }
+        synchronized void answered(long nanos,long now){
+            waiting=0;
+            answeredAt[answers%took.length]=now;
+            took[answers++%took.length]=(int)Math.min(Integer.MAX_VALUE,Math.max(1,nanos/1_000_000));
+        }
+        /** Received and sent bytes per second, oldest first, without the second that is still running. */
+        synchronized long[][] flow(long now){
+            long[][] all=new long[2][SECONDS];
+            for(int n=0;n<SECONDS;n++){
+                long s=now/1000-SECONDS+n;
+                int i=(int)(s%second.length);
+                if(s<0||second[i]!=s)continue;
+                all[0][n]=down[i];
+                all[1][n]=up[i];
+            }
+            return all;
+        }
+        /** The usual time of a first answer, zero if it is not known, NONE if the internet does not answer. */
+        synchronized int reply(long now){
+            if(waiting!=0&&now-waiting>PATIENCE&&now-lastQuestion<OLD)return NONE;
+            int[] some=new int[took.length];
+            int n=0;
+            for(int i=0;i<Math.min(answers,took.length);i++)if(now-answeredAt[i]<OLD)some[n++]=took[i];
+            java.util.Arrays.sort(some,0,n);
+            return n==0?0:some[n/2];
+        }
+    }
 }

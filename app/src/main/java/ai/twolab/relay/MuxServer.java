@@ -413,10 +413,11 @@ final class MuxServer implements Closeable {
 
     private final class Stream {
         final int id;
-        final boolean udp;
+        final boolean udp, dns;
         final long idle;
         long until = System.nanoTime() + 10 * SECOND;
         boolean connected, connecting, fin, wroteFin, readFin, replied, awaitingReply;
+        long asked; // when the first data left
         SocketChannel tcp;
         UdpSocket socket;
         boolean sent;
@@ -428,7 +429,8 @@ final class MuxServer implements Closeable {
         Stream(int id, boolean udp, int port) {
             this.id = id;
             this.udp = udp;
-            idle = (udp ? port == 53 ? 5 : 90 : 180) * SECOND;
+            dns = port == 53;
+            idle = (udp ? dns ? 5 : 90 : 180) * SECOND;
         }
 
         void touch() {
@@ -492,7 +494,11 @@ final class MuxServer implements Closeable {
                 if (n == 0 && before != 0) break;
                 if (udp && n != before) throw new IOException("Short datagram");
                 if (udp) sent = true;
-                if (!readFin && !replied) awaitingReply = true;
+                if (!readFin && !replied && !awaitingReply) {
+                    awaitingReply = true;
+                    asked = System.nanoTime();
+                    if (!udp || dns) gate.asked(); // Other datagrams promise no answer.
+                }
                 if (n > 0) gate.bytes(ip, n, 0);
                 touch();
                 pending -= n;
@@ -544,7 +550,12 @@ final class MuxServer implements Closeable {
             ByteBuffer data = frame(DATA, id, n);
             data.put(scratch);
             send(data);
-            if (!replied) { progress.reply(); replied = true; awaitingReply = false; }
+            if (!replied) {
+                progress.reply();
+                if (awaitingReply) gate.answered(System.nanoTime() - asked);
+                replied = true;
+                awaitingReply = false;
+            }
             touch();
             interests();
         }

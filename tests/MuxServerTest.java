@@ -234,6 +234,8 @@ public final class MuxServerTest {
                 reply(b, source, (byte)2); // OPEN without a successful send grants no reply access.
                 reply(a, source, (byte)3);
                 assert receive(c, 4, 1, 1)[0] == 3;
+                int took = meter.recent.reply(SessionMeter.now());
+                assert took > 0 && took < 3000 : took;
                 assert source.equals(upload(c, 2, b)); // Empty packets count as sends.
                 reply(b, source);
                 receive(c, 4, 2, 0);
@@ -271,6 +273,7 @@ public final class MuxServerTest {
                 assert source.equals(upload(c, 8, lab.origins[0], (byte)11));
                 c.setSoTimeout(8500);
                 receive(c, 6, 8, 0);
+                assert meter.recent.reply(SessionMeter.now()) == SessionMeter.Recent.NONE : "a DNS question without an answer";
                 c.setSoTimeout(3000);
                 reply(lab.origins[0], source, (byte)12);
                 reply(b, source, (byte)13);

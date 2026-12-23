@@ -56,6 +56,24 @@ public final class RelayService extends Service {
     long totalBytes(){return carriedBytes+(meter==null?0:meter.total());}
     long remainingBytes(){return meter==null?-1:meter.remaining();}
     void addGB(){if(meter!=null)meter.addGB();}
+    /** Received and sent bytes in each second of the last minute. */
+    long[][] flow(){return meter==null?new long[2][SessionMeter.Recent.SECONDS]:meter.recent.flow(SessionMeter.now());}
+    /** Received and sent bytes per second, over the last three seconds. */
+    long[] rate(){
+        long[] rate=new long[2];
+        long[][] flow=flow();
+        for(int way=0;way<2;way++)for(int i=1;i<=3;i++)rate[way]+=flow[way][flow[way].length-i]/3;
+        return rate;
+    }
+    int reply(){return meter==null?0:meter.recent.reply(SessionMeter.now());}
+    /** Android itself reached the internet over this network. */
+    boolean checked(){
+        Network n=cm.getActiveNetwork();
+        NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
+        return cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    }
+    /** Without the exemption Android may put a phone in a pocket to sleep while it shares. */
+    boolean limited(){return options.keepAwake&&!RelayScreen.exempt(this);}
     private WifiManager wifi;
     private ConnectivityManager cm;
     private WifiManager.LocalOnlyHotspotReservation reservation;
@@ -164,7 +182,7 @@ public final class RelayService extends Service {
     private final LinkGuard health = new LinkGuard();
     private boolean inFlight, repairing;
     private long lastGroupCheck;
-    private boolean registered, refreshGroup, groupUnavailable;
+    private boolean registered, refreshGroup, groupUnavailable, batteryLimits;
     // Broadcasts are hints only. Ignore extras and verify against the active channel.
     private final BroadcastReceiver changes=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
@@ -209,6 +227,12 @@ public final class RelayService extends Service {
             if(stopped.get()||gate==null)return;
             long now=SystemClock.elapsedRealtime();
             if(SessionRecovery.timerEnded(options.stopMinutes,readyAt,now)){deadline.run();return;}
+            boolean limits=!RelayScreen.exempt(RelayService.this);
+            if(limits!=batteryLimits){
+                batteryLimits=limits;
+                if(limits)event("The exemption from battery saving is off.","절전 예외가 꺼져 있어요.");
+                else event("zRelay is exempt from battery saving.","절전 예외가 켜졌어요.");
+            }
             List<String> expired=gate.expire();
             for(String ip:expired)proxy.disconnect(ip);
             if(!expired.isEmpty())event("Idle approvals expired. Wi-Fi is still on.","미사용 기기 승인이 만료됐어요. Wi-Fi는 계속 켜져 있어요.");

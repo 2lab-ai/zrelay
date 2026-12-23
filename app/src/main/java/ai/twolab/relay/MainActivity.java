@@ -4,12 +4,16 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -24,7 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Home. One title, one action. Sharing also shows who is connected and how to add a device. */
+/** Home. One title, one action. Sharing also shows what moves, how the internet answers and who uses it. */
 public final class MainActivity extends RelayScreen {
     private static final int PERMISSION = 8, CONSENT = 9, ADD = 10;
     private final Handler clock = new Handler(Looper.getMainLooper());
@@ -38,6 +42,12 @@ public final class MainActivity extends RelayScreen {
     private String shownDevices = "", shownStart = "";
     private Runnable traffic;
     private final Map<String, HomeState.Speed> speeds = new HashMap<>();
+    private final Map<String, DeviceRow> rows = new HashMap<>();
+    private final TextView[] rates = new TextView[2];
+    private LinearLayout flow, internet, usage;
+    private FlowView chart;
+    private TextView netWord, netValue, total;
+    private static long exemptionAsked = -1; // the session in which Android asked
     private final Runnable checkWifi = this::continueStart;
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
@@ -74,10 +84,37 @@ public final class MainActivity extends RelayScreen {
         busy = middle;
 
         live = row(home, true, 16);
+        flow = row(live, true, 8);
+        LinearLayout ways = row(flow, stacked(), 0);
+        for (int way = 0; way < 2; way++) {
+            LinearLayout one = row(ways, true, stacked() && way > 0 ? 12 : 0);
+            if (!stacked()) stretch(one);
+            TextView name = text(one, way == 0 ? tr("Download", "받기") : tr("Upload", "보내기"), 14, muted, false, 0);
+            GradientDrawable key = bg(getColor(way == 0 ? R.color.down : R.color.up), 2);
+            key.setSize(dp(10), dp(10));
+            name.setCompoundDrawablePadding(dp(6));
+            name.setCompoundDrawablesRelativeWithIntrinsicBounds(key, null, null, null);
+            rates[way] = text(one, "", 30, ink, true, 6);
+            rates[way].setAccessibilityHeading(false);
+            steady(rates[way]);
+        }
+        chart = new FlowView(this, getColor(R.color.down), getColor(R.color.up), soft);
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, dp(low() ? 56 : 88));
+        wide.topMargin = dp(12);
+        flow.addView(chart, wide);
+        internet = row(live, false, 12);
+        internet.setMinimumHeight(dp(44));
+        text(internet, tr("Internet", "인터넷"), 16, muted, false, 0);
+        netWord = value(internet, ink);
+        netValue = value(internet, ink);
+        usage = row(live, false, 0);
+        usage.setMinimumHeight(dp(44));
+        text(usage, tr("Used in this session", "이번 공유에서 사용"), 16, muted, false, 0);
+        total = value(usage, ink);
         limit = row(live, false, 0);
         used = text(limit, "", 16, ink, false, 0);
         button(limit, Trouble.Fix.ADD_DATA.label(korean), v -> addData(RelayService.running));
-        devices = row(live, true, 0);
+        devices = row(live, true, 12);
         add = row(live, true, 28);
         text(add, tr("Add a device", "기기 추가"), 18, ink, true, 0);
         LinearLayout tiles = row(add, stacked(), 12);
@@ -88,6 +125,17 @@ public final class MainActivity extends RelayScreen {
         }
         ((LinearLayout.LayoutParams) button(live, tr("Stop sharing", "공유 종료"), v -> stop()).getLayoutParams()).topMargin = dp(36);
         start = row(dock, !low(), 0);
+    }
+
+    /** A value at the end of a line, as wide as its text. */
+    private TextView value(LinearLayout line, int color) {
+        TextView v = text(line, "", 16, color, false, 0);
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) v.getLayoutParams();
+        p.width = -2;
+        p.weight = 0;
+        p.leftMargin = dp(12);
+        steady(v);
+        return v;
     }
 
     private void addDevice(boolean phone) {
@@ -316,7 +364,7 @@ public final class MainActivity extends RelayScreen {
         Trouble trouble = sharing ? troubles.isEmpty() ? null : troubles.get(0)
                 : phase == HomeState.Phase.WIFI_SETTINGS ? wifiStep() : phase == HomeState.Phase.OFF ? RelayService.trouble : null;
         HomeState.Home words = HomeState.home(phase, trouble,
-                r != null && r.recovered && HomeState.connectedDevices(clients).isEmpty(), korean);
+                r != null && r.recovered && HomeState.connectedDevices(clients).isEmpty(), sharing && r.limited(), korean);
         set(title, words.title);
         set(sentence, words.sentence);
         sentence.setVisibility(words.sentence.isEmpty() ? View.GONE : View.VISIBLE);
@@ -331,6 +379,11 @@ public final class MainActivity extends RelayScreen {
             speeds.clear();
         }
         light(r, sharing && r.dims(), clients, troubles);
+        // Android asks once per session by itself. After a no, the button stays.
+        if (words.fix == Trouble.Fix.EXEMPT && !asked && resumed && hasWindowFocus() && exemptionAsked != r.session()) {
+            exemptionAsked = r.session();
+            changeExemption();
+        }
     }
 
     /** One action per state, always at the bottom of the screen. */
@@ -364,6 +417,7 @@ public final class MainActivity extends RelayScreen {
             case ADD_DATA: addData(RelayService.running); break;
             case INTERNET: open(new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY), new Intent(Settings.ACTION_WIRELESS_SETTINGS)); break;
             case RESTART: restart(); break;
+            case EXEMPT: changeExemption(); break;
             default: begin();
         }
     }
@@ -381,10 +435,25 @@ public final class MainActivity extends RelayScreen {
     }
 
     private void renderLive(RelayService r, List<NetworkPolicy.Client> clients, long left) {
-        long total = r.totalBytes(), now = SystemClock.elapsedRealtime();
+        long all = r.totalBytes(), now = SystemClock.elapsedRealtime();
+        boolean serves = !HomeState.connectedDevices(clients).isEmpty();
+        flow.setVisibility(serves ? View.VISIBLE : View.GONE);
+        if (serves) {
+            long[] rate = r.rate();
+            for (int way = 0; way < 2; way++) large(rates[way], size(rate[way]) + "/s");
+            chart.show(r.flow());
+        }
+        internet.setVisibility(r.offline() ? View.GONE : View.VISIBLE); // The title says it.
+        HomeState.Internet net = HomeState.internet(r.reply(), r.checked(), korean);
+        set(netWord, net.word);
+        netWord.setTextColor(net.problem ? getColor(R.color.alert) : ink);
+        set(netValue, net.value);
+        netValue.setVisibility(net.value.isEmpty() ? View.GONE : View.VISIBLE);
+        usage.setVisibility(left < 0 && all > 0 ? View.VISIBLE : View.GONE);
+        set(total, size(all));
         // A used-up limit is the title, with the same action.
         limit.setVisibility(left > 0 ? View.VISIBLE : View.GONE);
-        if (left > 0) set(used, tr(size(total) + " of " + size(total + left) + " used", size(total + left) + " 중 " + size(total) + " 사용"));
+        if (left > 0) set(used, tr(size(all) + " of " + size(all + left) + " used", size(all + left) + " 중 " + size(all) + " 사용"));
         // A used-up limit serves nobody new.
         add.setVisibility(left == 0 ? View.GONE : View.VISIBLE);
         boolean open = !r.checking() && !r.pass.isEmpty();
@@ -401,12 +470,76 @@ public final class MainActivity extends RelayScreen {
             key.append(c.ip).append('/').append(c.requestId).append('/').append(c.state).append(c.scope).append(c.mac).append(' ');
         }
         if (traffic != null) traffic.run();
-        if (key.toString().equals(shownDevices)) return;
-        shownDevices = key.toString();
+        if (!key.toString().equals(shownDevices)) {
+            shownDevices = key.toString();
+            drawDevices(r, shown);
+        }
+        for (NetworkPolicy.Client c : shown) rows.get(c.ip).show(c, speeds.get(c.ip));
+    }
+
+    private void drawDevices(RelayService r, List<NetworkPolicy.Client> shown) {
         devices.removeAllViews();
+        rows.clear();
         speeds.keySet().removeIf(ip -> shown.stream().noneMatch(c -> c.ip.equals(ip)));
         for (NetworkPolicy.Client c : shown)
-            item(devices, HomeState.name(c, korean), HomeState.exception(c, korean), v -> device(r, c.ip));
+            rows.put(c.ip, new DeviceRow(c, v -> device(r, c.ip)));
+    }
+
+    /** One device: its name, what it used in this session and what it moves right now. */
+    private final class DeviceRow {
+        private final LinearLayout line;
+        private final TextView used, down, up;
+        private final String name;
+
+        DeviceRow(NetworkPolicy.Client c, View.OnClickListener action) {
+            name = HomeState.name(c, korean);
+            line = item(devices, name, "", action);
+            line.setMinimumHeight(dp(64));
+            LinearLayout words = (LinearLayout) line.getChildAt(0), second = row(words, false, 5);
+            String exception = HomeState.exception(c, korean);
+            if (!exception.isEmpty()) {
+                TextView v = value(second, muted);
+                v.setText(exception);
+                v.setTextSize(14);
+                ((LinearLayout.LayoutParams) v.getLayoutParams()).leftMargin = 0;
+            }
+            used = value(second, muted);
+            used.setTextSize(14);
+            if (exception.isEmpty()) ((LinearLayout.LayoutParams) used.getLayoutParams()).leftMargin = 0;
+            LinearLayout now = new LinearLayout(MainActivity.this);
+            now.setOrientation(LinearLayout.VERTICAL);
+            now.setGravity(Gravity.END);
+            LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(-2, -2);
+            place.rightMargin = dp(4);
+            line.addView(now, 1, place);
+            down = rate(now, 0);
+            up = rate(now, 5);
+        }
+
+        private TextView rate(LinearLayout box, int top) {
+            TextView v = text(box, "", 14, ink, false, top);
+            v.getLayoutParams().width = -2;
+            steady(v);
+            return v;
+        }
+
+        void show(NetworkPolicy.Client c, HomeState.Speed speed) {
+            boolean blocked = c.state == NetworkPolicy.DENIED;
+            set(used, blocked || c.rx + c.tx == 0 ? "" : size(c.rx + c.tx));
+            set(down, blocked || speed.down() == 0 ? "" : "↓ " + size(speed.down()) + "/s");
+            set(up, blocked || speed.up() == 0 ? "" : "↑ " + size(speed.up()) + "/s");
+            String spoken = String.join(", ", name, HomeState.exception(c, korean), tr("Used ", "사용 ") + size(c.rx + c.tx),
+                    tr("Download ", "받기 ") + size(speed.down()) + "/s", tr("Upload ", "보내기 ") + size(speed.up()) + "/s");
+            line.setContentDescription(blocked ? name + ", " + HomeState.exception(c, korean) : spoken.replace(", , ", ", "));
+        }
+    }
+
+    /** A large number with a smaller unit. */
+    private void large(TextView v, String value) {
+        if (value.contentEquals(v.getText())) return;
+        SpannableString shown = new SpannableString(value);
+        shown.setSpan(new RelativeSizeSpan(.55f), value.indexOf(' '), value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        v.setText(shown);
     }
 
     private NetworkPolicy.Client find(RelayService r, String ip) {

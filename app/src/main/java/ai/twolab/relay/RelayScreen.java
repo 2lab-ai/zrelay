@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -18,6 +19,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -436,6 +438,23 @@ abstract class RelayScreen extends Activity {
         closeSheet();
         super.onPause();
     }
+
+    // Battery saving. Android can take the exemption back at any time, so nobody stores it.
+
+    static boolean exempt(Context context) {
+        PowerManager power = context.getSystemService(PowerManager.class);
+        return power != null && power.isIgnoringBatteryOptimizations(context.getPackageName());
+    }
+
+    /** Android asks with one tap to turn it on. Only its own page of the app turns it off. */
+    void changeExemption() {
+        Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
+        if (exempt(this) ? !open(appDetails()) : !open(ask, new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetails()))
+            show(tr("Open Settings → Apps → zRelay → Battery.", "설정 → 애플리케이션 → zRelay → 배터리를 여세요."));
+    }
+
+    /** Digits of one width, so a changing number moves nothing. */
+    static void steady(TextView v) { v.setFontFeatureSettings("tnum"); }
 
     // Small actions that several screens use.
 

@@ -81,7 +81,9 @@ public final class DimActivity extends Activity {
         long now = SystemClock.elapsedRealtime();
         if (RelayScreen.dimmer.news(r.session(), clients, troubles, now)) return false;
         NetworkPolicy.Client request = HomeState.request(clients);
-        RelayScreen.set(words, request != null ? HomeState.asks(request, korean) : troubles.isEmpty() ? tr("Sharing", "공유 중") : troubles.get(0).title(korean));
+        long[] rate = r.rate();
+        RelayScreen.set(words, request != null ? HomeState.asks(request, korean) : troubles.isEmpty()
+                ? tr("Sharing", "공유 중") + "\n↓ " + RelayScreen.size(rate[0]) + "/s\n↑ " + RelayScreen.size(rate[1]) + "/s" : troubles.get(0).title(korean));
         if (moved > 0 && now - moved >= MOVE) move();
         return true;
     }

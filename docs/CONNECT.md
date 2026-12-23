@@ -323,8 +323,8 @@ If Android closes the private Wi-Fi, zRelay can open the **saved Wi-Fi** again w
 
 **Settings → Connection history** keeps the last ten events on this phone with the screen and power state. Copy or clear them there. No passwords, Wi-Fi names, laptop addresses or browsing history are recorded. A power setting by itself cannot establish the cause. [Android Low Power Standby](https://developer.android.com/reference/android/os/PowerManager#isLowPowerStandbyEnabled()) can restrict the network of a running foreground service.
 
-- **Settings → Speed and battery → Keep sharing when locked** is on from the start and uses extra battery. If traffic stops after lock, choose **Allow background use** there and approve the system prompt. Android may still limit background activity.
-- Android clears the battery exemption when an app is uninstalled. After reinstalling, choose **Allow background use** again. On Galaxy, also choose **Add zRelay to Never sleeping apps** there.
+- **Settings → Speed and battery → Keep sharing when locked** is on from the start and uses extra battery. It works best with **Exempt from battery saving**, which is next to it. zRelay asks for that when sharing starts, and the home screen says so if it is off. Android may still limit background activity.
+- Android clears the exemption when an app is uninstalled. **Settings → Connection history** has an entry each time it changes while you share. A Galaxy phone does not list an exempt app under **Never sleeping apps**, because its battery use is already **Unrestricted**. Nothing has to be added there.
 - Closing the app from Recents keeps sharing active. **Stop sharing** in the app or notification ends the session.
 - Under **Settings → Who may connect**, leave **End an approval after** empty to keep approvals for the session. Block unused addresses because IPs can be reassigned. **Stop sharing after** and **Data limit** are under **Settings → Limits** and work separately. The data limit counts uploads and downloads of all devices. Your carrier’s figures may differ.
 - **Settings → Advanced → Connections at once** sets the limit shared by all devices, 32,768 unless you lower it. Your phone may support fewer. If the limit is reached, leave Connect running. It keeps room for DNS and new connections, so retry only the request that timed out. [Capacity and its limits](PERFORMANCE.md#capacity-and-memory)
@@ -680,8 +680,8 @@ Android가 전용 Wi-Fi를 닫으면 zRelay가 같은 이름과 암호로 **저�
 
 **설정 → 연결 기록**에서 최근 10건의 시각과 화면, 전원 상태를 확인하고 복사하거나 삭제할 수 있습니다. 암호, Wi-Fi 이름, 노트북 주소, 방문 기록은 저장하지 않습니다. 절전 옵션이 켜져 있다는 사실만으로 원인을 단정할 수 없습니다.
 
-- **설정 → 속도와 배터리 → 잠금 상태에서 공유 유지**는 처음부터 켜져 있고 배터리를 더 씁니다. 잠근 뒤 끊긴다면 같은 곳에서 **백그라운드 사용 허용**을 누르고 시스템 확인을 승인하세요. 그래도 Android가 백그라운드 통신을 제한할 수 있습니다.
-- 앱을 삭제하면 Android가 배터리 예외를 지웁니다. 재설치한 뒤 **백그라운드 사용 허용**을 다시 누르세요. 갤럭시에서는 같은 곳에서 [**절전 예외 앱에 zRelay 추가**](https://www.samsungsvc.co.kr/solution/1307505)도 누르세요.
+- **설정 → 속도와 배터리 → 잠금 상태에서 공유 유지**는 처음부터 켜져 있고 배터리를 더 씁니다. 바로 아래의 **절전 예외**와 함께 쓰세요. 공유를 시작할 때 zRelay가 허용할지 묻고, 꺼져 있으면 첫 화면에 표시합니다. 그래도 Android가 백그라운드 통신을 제한할 수 있습니다.
+- 앱을 삭제하면 Android가 절전 예외를 지웁니다. 공유 중에 바뀌면 **설정 → 연결 기록**에 남습니다. 갤럭시의 **절전 예외 앱** 목록에는 zRelay가 나오지 않습니다. 배터리 사용이 이미 **제한 없음**이라 추가할 필요가 없습니다.
 - 최근 앱에서 닫아도 공유는 계속됩니다. 앱이나 알림의 **공유 종료**를 누르면 끝납니다.
 - **설정 → 연결할 수 있는 기기 → 승인 자동 만료**를 비워 두면 공유 중 승인이 유지됩니다. IP가 다른 기기에 다시 배정될 수 있으니 쓰지 않는 주소는 차단하세요. **설정 → 한도**의 **공유 자동 종료**와 **데이터 한도**는 별개입니다. 데이터 한도는 모든 기기의 송수신량을 더하며 통신사 집계와 다를 수 있습니다.
 - **설정 → 고급 → 동시 연결 수**는 모든 기기가 함께 쓰는 한도입니다. 낮추지 않으면 32,768개이고 휴대폰에 따라 더 적을 수 있습니다. 한도에 도달해도 Connect를 켜 두세요. DNS와 새 연결을 위한 여유를 남겨 두므로 시간이 초과된 요청만 다시 시도하면 됩니다. [연결 수와 메모리](PERFORMANCE.md#capacity-and-memory)
