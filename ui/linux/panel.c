@@ -280,7 +280,7 @@ static GtkWidget *build_body(void) {
         gtk_grid_attach(GTK_GRID(panel.compare), compare[i], i / 2, i % 2, 1, 1);
     }
 
-    const char *ask = TR("Phone code shown in zRelay", "zRelay에 보이는 휴대폰 코드");
+    const char *ask = TR("Code shown in zRelay on the phone", "휴대폰의 zRelay에 보이는 코드");
     panel.entry = gtk_entry_new();
     gtk_widget_set_name(panel.entry, "zrelay-entry");
     name_widget(panel.entry, ask);
