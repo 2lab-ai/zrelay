@@ -14,6 +14,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -25,9 +26,11 @@ public final class AddDeviceActivity extends RelayScreen {
     // The other device needs both hands. The code stays on the screen for a few minutes.
     private static final long STAY_ON = 5 * 60_000L;
     private final Handler clock = new Handler(Looper.getMainLooper());
-    private final Set<Long> before = new HashSet<>();
-    private boolean phone, resumed, proxyStep, steppedOnce, iphone;
+    // The devices that were connected when this screen opened. Any other one can be the device being added.
+    private final Set<String> before = new HashSet<>();
+    private boolean phone, resumed, proxyStep, iphone;
     private int generation, joined = -1, joinedBefore = -1;
+    private long session;
     private String identity = "", drawn = "";
     private RequestPanel requests;
     private LinearLayout stage, body, actions;
@@ -66,14 +69,15 @@ public final class AddDeviceActivity extends RelayScreen {
         RelayService r = RelayService.running;
         if (!ready(r)) { finish(); return; }
         generation = r.generation();
-        if (saved == null) for (NetworkPolicy.Client c : r.clients()) before.add(c.requestId);
-        else {
-            for (long id : saved.getLongArray("before")) before.add(id);
+        session = r.session();
+        String[] kept = saved == null ? null : saved.getStringArray("before");
+        // A rotation goes on with the same device. In another session the steps begin again.
+        if (kept != null && saved.getLong("session") == session) {
+            before.addAll(Arrays.asList(kept));
             joinedBefore = saved.getInt("joined", -1);
             proxyStep = saved.getBoolean("proxy");
-            steppedOnce = saved.getBoolean("stepped");
             iphone = saved.getBoolean("iphone");
-        }
+        } else before.addAll(HomeState.connectedDevices(r.clients()));
         heading(phone ? tr("Add another phone", "다른 휴대폰 추가") : tr("Add a laptop", "노트북 추가"));
         requests = new RequestPanel(this, this::render, saved);
         stage = row(content, false, 2);
@@ -94,13 +98,10 @@ public final class AddDeviceActivity extends RelayScreen {
         super.onSaveInstanceState(state);
         if (requests == null) return;
         requests.save(state);
-        long[] ids = new long[before.size()];
-        int i = 0;
-        for (long id : before) ids[i++] = id;
-        state.putLongArray("before", ids);
+        state.putLong("session", session);
+        state.putStringArray("before", before.toArray(new String[0]));
         state.putInt("joined", joinedBefore);
         state.putBoolean("proxy", proxyStep);
-        state.putBoolean("stepped", steppedOnce);
         state.putBoolean("iphone", iphone);
     }
 
@@ -138,28 +139,31 @@ public final class AddDeviceActivity extends RelayScreen {
         }
         List<NetworkPolicy.Client> clients = r.clients();
         List<Trouble> troubles = HomeState.troubles(false, r.checking(), r.offline(), r.discoveryFailed);
-        HomeState.Stage now = HomeState.stage(clients, before, joined, joinedBefore);
+        boolean allApps = r.options.allApps();
+        HomeState.Stage now = HomeState.stage(clients, before, phone, allApps, joined, joinedBefore);
+        NetworkPolicy.Client added = HomeState.added(clients, before, phone, allApps);
         boolean asked = requests.render(r, clients, troubles);
         if (now == HomeState.Stage.ASKING && codeSheet != null) codeSheet.window.dismiss();
-        if (phone && now == HomeState.Stage.JOINED && !steppedOnce) proxyStep = steppedOnce = true;
         stage.setVisibility(asked ? View.GONE : View.VISIBLE);
-        boolean done = now == HomeState.Stage.CONNECTED, offline = r.offline();
+        boolean done = added != null, offline = r.offline();
         stageBusy.setVisibility(done || offline ? View.GONE : View.VISIBLE);
         stageMark.setVisibility(done || offline ? View.VISIBLE : View.GONE);
         stageMark.setImageResource(offline ? R.drawable.ic_alert : R.drawable.ic_check);
         set(stageText, offline ? Trouble.NO_INTERNET.title(korean) : r.checking() ? Trouble.CHECKING.title(korean)
                 : done ? tr("Connected", "연결됨")
-                : now == HomeState.Stage.JOINED ? phone
-                        ? tr("Joined the Wi-Fi. Waiting for its first website.", "Wi-Fi에 연결됨. 첫 웹사이트를 기다리는 중")
+                // Android counts the devices on the Wi-Fi but does not say which one joined.
+                : now == HomeState.Stage.JOINED ? phone ? proxyStep
+                        ? tr("A device joined the Wi-Fi. Waiting for its first website.", "기기가 Wi-Fi에 연결됨. 첫 웹사이트를 기다리는 중")
+                        : tr("A device joined the Wi-Fi. If it is the other phone, tap Next.", "기기가 Wi-Fi에 연결됨. 다른 휴대폰이면 ‘다음’을 누르세요.")
                         : tr("A device joined the Wi-Fi. Open zRelay on the laptop.", "기기가 Wi-Fi에 연결됨. 노트북에서 zRelay를 여세요")
                 : phone ? tr("Waiting for the other phone", "다른 휴대폰을 기다리는 중") : tr("Waiting for the laptop", "노트북을 기다리는 중"));
         String next = WifiJoinQr.identity(r.options.discovery, r.discoveryReady, r.fullFingerprint);
-        String key = done + "/" + offline + "/" + proxyStep + "/" + iphone + "/" + next + "/" + r.discoveryFailed
+        String key = (done ? added.ip + added.requestId : "") + "/" + offline + "/" + proxyStep + "/" + iphone + "/" + next + "/" + r.discoveryFailed
                 + "/" + (r.approvalCode() != null) + "/" + laterFull();
         if (!key.equals(drawn)) {
             drawn = key;
             identity = next;
-            draw(r, done, offline);
+            draw(r, added, offline);
         }
         actions.setVisibility(asked ? View.GONE : View.VISIBLE);
         dock.setVisibility(asked || actions.getChildCount() > 0 ? View.VISIBLE : View.GONE);
@@ -168,25 +172,35 @@ public final class AddDeviceActivity extends RelayScreen {
     /** The saved choice. It can differ from the running session, which keeps its own. */
     private boolean laterFull() { return RelaySettings.load(this).allApps(); }
 
-    private void draw(RelayService r, boolean done, boolean offline) {
+    private void draw(RelayService r, NetworkPolicy.Client added, boolean offline) {
         if (qr != null) qr.clear();
         qr = null;
         body.removeAllViews();
         actions.removeAllViews();
-        if (done) drawDone(r, offline);
+        if (added != null) drawDone(r, added, offline);
         else if (!phone) drawLaptop(r);
         else drawPhone(r);
     }
 
-    private void drawDone(RelayService r, boolean offline) {
+    private void drawDone(RelayService r, NetworkPolicy.Client added, boolean offline) {
         text(body, offline ? tr("It is connected and waits for the internet", "연결됐고 인터넷을 기다려요") : phone ? tr("It can use the web now", "이제 웹을 쓸 수 있어요") : r.options.allApps()
                 ? tr("Every app on it can go online now", "이제 모든 앱이 인터넷을 써요") : tr("It can use the web now", "이제 웹을 쓸 수 있어요"),
                 24, ink, true, 24);
+        // A remembered Mac connects without a tap, so the screen says which device this is.
+        text(body, RequestPanel.name(added, korean) + "  ·  " + added.ip, 16, ink, false, 12);
         text(body, offline ? Trouble.NO_INTERNET.detail(korean) : phone ? tr("Apps that ignore the Wi-Fi proxy stay offline. Set the proxy back to None when you finish.",
                         "Wi-Fi 프록시를 따르지 않는 앱은 인터넷이 안 돼요. 다 쓰면 프록시를 ‘없음’으로 되돌리세요.")
                 : tr("If the laptop asks for an administrator password, allow it there. It changes routes only while connected.",
                         "노트북에서 관리자 암호를 물으면 허용하세요. 연결된 동안에만 네트워크 경로를 바꿔요."), 16, muted, false, 12);
         button(actions, tr("Done", "완료"), ink, surface, v -> finish());
+        // Not in the dock, where the second tap of a double tap on Allow would land.
+        item(list(body, 24), 0, phone ? tr("Add one more phone", "휴대폰 하나 더 추가") : tr("Add one more laptop", "노트북 하나 더 추가"), "", v -> {
+            before.addAll(HomeState.connectedDevices(r.clients()));
+            joinedBefore = joined;
+            proxyStep = false;
+            scroll.scrollTo(0, 0);
+            render();
+        });
     }
 
     private void showQr(String payload, String label, int side) {
@@ -261,7 +275,7 @@ public final class AddDeviceActivity extends RelayScreen {
     private void drawPhone(RelayService r) {
         LinearLayout tabs = row(body, false, 12);
         tab(tabs, tr("1  Join the Wi-Fi", "1  Wi-Fi 연결"), !proxyStep, () -> proxyStep = false);
-        tab(tabs, tr("2  Turn on the web", "2  웹 켜기"), proxyStep, () -> proxyStep = steppedOnce = true);
+        tab(tabs, tr("2  Turn on the web", "2  웹 켜기"), proxyStep, () -> proxyStep = true);
         if (!proxyStep) {
             showQr(WifiJoinQr.guestPayload(r.ssid, r.pass), tr("Wi-Fi QR code for the other phone", "다른 휴대폰용 Wi-Fi QR 코드"), 270);
             text(body, tr("Scan with the other phone’s camera", "다른 휴대폰의 카메라로 스캔하세요"), 20, ink, true, 20);
@@ -271,7 +285,7 @@ public final class AddDeviceActivity extends RelayScreen {
                     "코드에 Wi-Fi 암호가 들어 있어요. 믿는 기기에만 보여 주세요."), 14, muted, false, 14);
             text(body, tr("Network: ", "네트워크: ") + r.ssid, 14, muted, false, 10);
             button(actions, tr("It joined. Next", "연결했어요. 다음"), ink, surface, v -> {
-                proxyStep = steppedOnce = true;
+                proxyStep = true;
                 scroll.scrollTo(0, 0);
                 render();
             });

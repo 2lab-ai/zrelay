@@ -114,16 +114,6 @@ final class HomeState {
         return null;
     }
 
-    static Stage stage(List<NetworkPolicy.Client> clients, Set<Long> before, int joined, int joinedBefore) {
-        if (request(clients) != null) return Stage.ASKING;
-        int known = 0;
-        for (NetworkPolicy.Client client : clients) {
-            if (connected(client) && !before.contains(client.requestId)) return Stage.CONNECTED;
-            if (client.state != NetworkPolicy.DENIED) known++;
-        }
-        return joined >= 0 && joined > Math.max(joinedBefore, known) ? Stage.JOINED : Stage.WAITING;
-    }
-
     /** Any other device leaves the steps on the screen. A joined count below zero means that Android does not report it. */
     static Stage stage(List<NetworkPolicy.Client> clients, Set<String> before, boolean phone, boolean allApps, int joined, int joinedBefore) {
         if (request(clients) != null) return Stage.ASKING;
