@@ -54,8 +54,10 @@ public final class LocalProxy implements Closeable {
             return (!requireFull || full(ip)) && allowed(ip);
         }
         void bytes(String ip, long up, long down);
-        /** A device sent the first data of a connection that promises an answer. */
+        /** A device opens a connection, or sends the first data of one that promises an answer. */
         default void asked() {}
+        /** A connection opened, so somebody on the internet answers. */
+        default void heard() {}
         /** The first answer of a connection took this long. */
         default void answered(long nanos) {}
         default boolean exhausted() { return false; }
@@ -664,7 +666,9 @@ public final class LocalProxy implements Closeable {
                         relayUdp(req, in, udpDialer);
                         return;
                     }
+                    gate.asked();
                     remote = dialer.connect(req.host, req.port);
+                    gate.heard();
                     progress.connect();
                 } catch (IOException | RuntimeException ex) {
                     progress.fail(ex instanceof DialFailure ? ((DialFailure)ex).problem

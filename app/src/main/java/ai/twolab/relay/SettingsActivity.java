@@ -57,9 +57,11 @@ public final class SettingsActivity extends RelayScreen {
                 "Android then lets zRelay run while the screen is off. Galaxy phones do not list such an app under Never sleeping apps.",
                 "켜면 화면이 꺼져도 Android가 zRelay를 재우지 않아요. 갤럭시의 절전 예외 앱 목록에는 이런 앱이 나오지 않아요."));
         exempt.setId(22);
-        // Android decides, so the switch shows its answer and not the tap.
-        exempt.setOnClickListener(v -> {
-            exempt.setChecked(exempt(this));
+        // Android decides, so the switch shows its answer and neither the tap nor an earlier state.
+        exempt.setSaveEnabled(false);
+        exempt.setOnCheckedChangeListener((v, on) -> {
+            if (on == exempt(this)) return;
+            exempt.setChecked(!on);
             changeExemption();
         });
         item(content, tr("Connection history", "연결 기록"), "", v -> startActivity(new Intent(this, HistoryActivity.class)));

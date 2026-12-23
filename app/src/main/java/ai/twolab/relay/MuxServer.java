@@ -301,6 +301,7 @@ final class MuxServer implements Closeable {
                 s.ready();
                 return;
             }
+            gate.asked();
             s.tcp = connector.tcp(ipTarget, port);
             if (!active() || gate.exhausted() || !gate.local(ip)) { s.end(RESET); return; }
             s.key = s.tcp.register(selector, 0, s);
@@ -442,7 +443,11 @@ final class MuxServer implements Closeable {
             if (!active() || gate.exhausted() || !gate.local(ip)) { end(RESET); return; }
             if (connecting) { MuxServer.this.connecting--; connecting = false; }
             connected = true;
-            if (udp) progress.udp(); else progress.connect();
+            if (udp) progress.udp();
+            else {
+                gate.heard();
+                progress.connect();
+            }
             touch();
             signal(READY, id);
             interests();

@@ -19,14 +19,23 @@ public final class SessionMeterTest {
         for(int ms:new int[]{40,2000,60,50,45})r.answered(ms*1_000_000L,t);
         assert r.reply(t)==50 : "one slow site does not count";
         assert r.reply(t+29_000)==50 && r.reply(t+31_000)==0;
-        r.asked(t+40_000);
+        r.asked(t+39_000);r.asked(t+39_000);
+        assert r.reply(t+44_500)==0 : "one dead site is not a dead internet";
+        r.heard();
+        for(int i=0;i<3;i++)r.asked(t+40_000);
         assert r.reply(t+44_000)==0 && r.reply(t+45_500)==SessionMeter.Recent.NONE : "five seconds without any answer";
         r.bytes(0,10,t+46_000);
         assert r.reply(t+46_001)==0 : "anything that arrives is an answer";
-        r.asked(t+50_000);r.bytes(500,0,t+51_000);
+        for(int i=0;i<3;i++)r.asked(t+50_000);r.bytes(500,0,t+51_000);
         assert r.reply(t+56_000)==SessionMeter.Recent.NONE : "sent data is no answer";
         assert r.reply(t+81_000)==0 : "nobody asks any more";
-        r.asked(t+90_000);r.answered(30_000_000L,t+90_030);r.asked(t+99_000);
+        for(int i=0;i<3;i++)r.asked(t+120_000);
+        assert r.reply(t+120_100)==0 : "a new question gets its own five seconds";
+        r.heard();
+        assert r.reply(t+126_000)==0 : "a connection that opens is an answer without a time";
+        for(int i=0;i<2;i++)r.answered(3_000_000_000L,t+60_000);
+        assert r.reply(t+60_001)==0 : "two slow sites are not a slow internet";
+        r.asked(t+90_000);for(int i=0;i<3;i++)r.answered(30_000_000L,t+90_030);for(int i=0;i<3;i++)r.asked(t+99_000);
         assert r.reply(t+100_000)==30 && r.reply(t+104_500)==SessionMeter.Recent.NONE : "old answers do not hide a break";
     }
     public static void main(String[] args)throws Exception{
@@ -52,6 +61,14 @@ public final class SessionMeterTest {
         SessionMeter none=new SessionMeter(p,0);
         if(!none.unmetered()||meter.unmetered()||none.reserve(65536)!=65536||none.remaining()!=-1||none.exhausted())throw new AssertionError();
         recent();
+        // A phone that slept shows nothing from before as if it were now.
+        long[] clock={1_000_000};
+        SessionMeter slept=new SessionMeter(p,0,()->clock[0]);
+        slept.bytes("192.168.1.2",500,900);for(int i=0;i<3;i++)slept.answered(48_000_000L);
+        clock[0]+=1000;
+        assert slept.recent.flow(slept.now())[0][59]==900 && slept.recent.reply(slept.now())==48;
+        clock[0]+=3_600_000;
+        assert slept.recent.flow(slept.now())[0][59]==0 && slept.recent.flow(slept.now())[0][0]==0 && slept.recent.reply(slept.now())==0;
         System.out.println("SessionMeter PASS: 24 clients, shared limit, extension, default unlimited");
     }
 }

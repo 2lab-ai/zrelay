@@ -449,7 +449,10 @@ abstract class RelayScreen extends Activity {
     /** Android asks with one tap to turn it on. Only its own page of the app turns it off. */
     void changeExemption() {
         Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
-        if (exempt(this) ? !open(appDetails()) : !open(ask, new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetails()))
+        boolean on = exempt(this);
+        if (RelayService.running != null) RelayService.running.exemptionAsked = true;
+        if (on && open(appDetails())) show(tr("Choose Battery to change it.", "배터리에서 바꿀 수 있어요."));
+        else if (on || !open(ask, new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetails()))
             show(tr("Open Settings → Apps → zRelay → Battery.", "설정 → 애플리케이션 → zRelay → 배터리를 여세요."));
     }
 

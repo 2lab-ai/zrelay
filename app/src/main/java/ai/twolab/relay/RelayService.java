@@ -57,7 +57,7 @@ public final class RelayService extends Service {
     long remainingBytes(){return meter==null?-1:meter.remaining();}
     void addGB(){if(meter!=null)meter.addGB();}
     /** Received and sent bytes in each second of the last minute. */
-    long[][] flow(){return meter==null?new long[2][SessionMeter.Recent.SECONDS]:meter.recent.flow(SessionMeter.now());}
+    long[][] flow(){return meter==null?new long[2][SessionMeter.Recent.SECONDS]:meter.recent.flow(meter.now());}
     /** Received and sent bytes per second, over the last three seconds. */
     long[] rate(){
         long[] rate=new long[2];
@@ -65,13 +65,14 @@ public final class RelayService extends Service {
         for(int way=0;way<2;way++)for(int i=1;i<=3;i++)rate[way]+=flow[way][flow[way].length-i]/3;
         return rate;
     }
-    int reply(){return meter==null?0:meter.recent.reply(SessionMeter.now());}
+    int reply(){return meter==null?0:meter.recent.reply(meter.now());}
     /** Android itself reached the internet over this network. */
     boolean checked(){
         Network n=cm.getActiveNetwork();
         NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
         return cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
+    boolean exemptionAsked; // Reopening the Wi-Fi is no reason to ask again.
     /** Without the exemption Android may put a phone in a pocket to sleep while it shares. */
     boolean limited(){return options.keepAwake&&!RelayScreen.exempt(this);}
     private WifiManager wifi;
@@ -604,7 +605,7 @@ public final class RelayService extends Service {
                 }
                 Endpoint ep=fresh.get(0);
                 NetworkPolicy policy=new NetworkPolicy(ep.ip,ep.prefix,SystemClock::elapsedRealtime,options.idleMinutes,10_000);
-                SessionMeter budget=new SessionMeter(policy,options.budgetMB);
+                SessionMeter budget=new SessionMeter(policy,options.budgetMB,SystemClock::elapsedRealtime);
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,language,options.maxSessions,
                         options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo,
                         options.allApps() ? muxConnector : null);

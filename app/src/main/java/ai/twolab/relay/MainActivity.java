@@ -47,7 +47,6 @@ public final class MainActivity extends RelayScreen {
     private LinearLayout flow, internet, usage;
     private FlowView chart;
     private TextView netWord, netValue, total;
-    private static long exemptionAsked = -1; // the session in which Android asked
     private final Runnable checkWifi = this::continueStart;
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
@@ -376,14 +375,13 @@ public final class MainActivity extends RelayScreen {
         if (sharing) renderLive(r, clients, left);
         else {
             shownDevices = "";
+            devices.removeAllViews();
+            rows.clear();
             speeds.clear();
         }
         light(r, sharing && r.dims(), clients, troubles);
-        // Android asks once per session by itself. After a no, the button stays.
-        if (words.fix == Trouble.Fix.EXEMPT && !asked && resumed && hasWindowFocus() && exemptionAsked != r.session()) {
-            exemptionAsked = r.session();
-            changeExemption();
-        }
+        // Android asks once by itself until sharing ends. After a no, the button stays.
+        if (words.fix == Trouble.Fix.EXEMPT && !asked && resumed && hasWindowFocus() && !r.exemptionAsked) changeExemption();
     }
 
     /** One action per state, always at the bottom of the screen. */
@@ -449,7 +447,6 @@ public final class MainActivity extends RelayScreen {
         netWord.setTextColor(net.problem ? getColor(R.color.alert) : ink);
         set(netValue, net.value);
         netValue.setVisibility(net.value.isEmpty() ? View.GONE : View.VISIBLE);
-        usage.setVisibility(left < 0 && all > 0 ? View.VISIBLE : View.GONE);
         set(total, size(all));
         // A used-up limit is the title, with the same action.
         limit.setVisibility(left > 0 ? View.VISIBLE : View.GONE);
@@ -474,7 +471,10 @@ public final class MainActivity extends RelayScreen {
             shownDevices = key.toString();
             drawDevices(r, shown);
         }
-        for (NetworkPolicy.Client c : shown) rows.get(c.ip).show(c, speeds.get(c.ip));
+        // With one device the lines above say the same, so each number shows once.
+        usage.setVisibility(left < 0 && all > 0 && shown.size() != 1 ? View.VISIBLE : View.GONE);
+        boolean several = HomeState.connectedDevices(clients).size() > 1;
+        for (NetworkPolicy.Client c : shown) rows.get(c.ip).show(c, speeds.get(c.ip), several);
     }
 
     private void drawDevices(RelayService r, List<NetworkPolicy.Client> shown) {
@@ -523,11 +523,11 @@ public final class MainActivity extends RelayScreen {
             return v;
         }
 
-        void show(NetworkPolicy.Client c, HomeState.Speed speed) {
+        void show(NetworkPolicy.Client c, HomeState.Speed speed, boolean rates) {
             boolean blocked = c.state == NetworkPolicy.DENIED;
             set(used, blocked || c.rx + c.tx == 0 ? "" : size(c.rx + c.tx));
-            set(down, blocked || speed.down() == 0 ? "" : "↓ " + size(speed.down()) + "/s");
-            set(up, blocked || speed.up() == 0 ? "" : "↑ " + size(speed.up()) + "/s");
+            set(down, !rates || blocked || speed.down() == 0 ? "" : "↓ " + size(speed.down()) + "/s");
+            set(up, !rates || blocked || speed.up() == 0 ? "" : "↑ " + size(speed.up()) + "/s");
             String spoken = String.join(", ", name, HomeState.exception(c, korean), tr("Used ", "사용 ") + size(c.rx + c.tx),
                     tr("Download ", "받기 ") + size(speed.down()) + "/s", tr("Upload ", "보내기 ") + size(speed.up()) + "/s");
             line.setContentDescription(blocked ? name + ", " + HomeState.exception(c, korean) : spoken.replace(", , ", ", "));

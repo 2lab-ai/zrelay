@@ -117,7 +117,7 @@ public final class HomeStateTest {
             assert none.problem && none.word.equals(ko?"응답 없음":"No reply") && none.value.isEmpty();
             assert slow.problem && slow.word.equals(ko?"느림":"Slow") && slow.value.equals("620 ms") && HomeState.internet(3140,true,ko).value.equals("3.1 s");
             assert !good.problem && good.word.equals(ko?"정상":"Good") && good.value.equals("48 ms");
-            assert !idle.problem && idle.word.equals(ko?"연결됨":"Connected") && idle.value.isEmpty() && dead.problem;
+            assert !idle.problem && idle.word.equals(ko?"연결됨":"Connected") && idle.value.isEmpty() && !dead.problem && !dead.word.equals(idle.word) && !dead.word.equals(good.word);
         }
     }
 

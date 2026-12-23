@@ -57,7 +57,8 @@ final class HomeState {
 
     /** Without recent traffic only Android's own check of the network is known. */
     static Internet internet(int reply, boolean checked, boolean korean) {
-        if (reply < 0 || reply == 0 && !checked) return new Internet(korean ? "응답 없음" : "No reply", "", true);
+        if (reply < 0) return new Internet(korean ? "응답 없음" : "No reply", "", true);
+        if (reply == 0 && !checked) return new Internet(korean ? "확인 안 됨" : "Not confirmed", "", false);
         if (reply == 0) return new Internet(korean ? "연결됨" : "Connected", "", false);
         String value = reply < 1000 ? reply + " ms" : String.format(java.util.Locale.ROOT, "%.1f s", reply / 1000d);
         boolean slow = reply >= Internet.SLOW;
