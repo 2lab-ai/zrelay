@@ -127,7 +127,7 @@ Tap **Allow once** on the phone, then enter the administrator password in the sy
 | **Approval not confirmed** | An earlier approval can remain on this IP. Choose **Block → Unblock** for this laptop on the phone and allow the new request. |
 | **Blocked on the phone** | Tap **Unblock** for this laptop in zRelay on the phone, then **Retry**. |
 | **Administrator password needed** or **Laptop setup did not finish** | Choose **Retry** and enter the administrator password. If it fails again, check the [requirements](#manual-connection). |
-| **Network settings not confirmed** | Choose **Retry**. If the laptop is offline without zRelay, restart it. |
+| **Network settings not confirmed** | Choose **Retry**. While zRelay is still checking, the button is **Close window**, and the check goes on without the window. If the laptop is offline without zRelay, restart it. |
 
 <a id="mac-status"></a>
 
@@ -493,7 +493,7 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 | **승인을 확인하지 못함** | 이 IP에 이전 승인이 남아 있을 수 있습니다. 휴대폰에서 이 노트북을 **차단**했다가 **차단 해제**한 뒤 새 요청을 승인하세요. |
 | **휴대폰에서 차단됨** | 휴대폰의 zRelay에서 이 노트북의 **차단 해제**를 누른 뒤 **다시 시도**하세요. |
 | **관리자 암호 필요** 또는 **노트북 설정이 끝나지 않음** | **다시 시도**를 누르고 관리자 암호를 입력하세요. 또 실패하면 [준비 사항](#수동-연결)을 확인하세요. |
-| **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요. |
+| **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. 아직 확인하는 중이면 버튼이 **창 닫기**이고, 창을 닫아도 확인은 계속됩니다. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요. |
 
 <a id="mac-status-ko"></a>
 

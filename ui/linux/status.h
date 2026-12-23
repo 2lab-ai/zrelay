@@ -20,7 +20,7 @@ typedef enum { ASKS_MAYBE,   // the phone may share with a browser only
 // A symbol and a word always carry the state of a hop. Color repeats it.
 typedef enum { UNKNOWN, WAITING, GOOD, ATTENTION, BROKEN } Mark;
 enum { LAPTOP, PHONE, INTERNET, HOPS };
-typedef enum { NO_ACTION, CONNECT, SUBMIT, RETRY_NOW, PAIR_AGAIN } Action;
+typedef enum { NO_ACTION, CONNECT, SUBMIT, RETRY_NOW, PAIR_AGAIN, CLOSE_WINDOW } Action;
 
 // Explains what the engine said: the place, what happened and what helps.
 typedef struct {
@@ -123,5 +123,6 @@ void status_code(Status *s, gboolean valid, gint64 now);  // the user entered a 
 void status_retry(Status *s, gint64 now);
 void status_stop(Status *s, gint64 now);
 void status_missing(Status *s, gint64 now);             // the engine did not start
+gboolean status_overdue(const Status *s, gint64 now);    // it should have ended long ago
 gboolean status_end(Status *s, gboolean ok, gint64 now);  // it is gone. Returns whether the window goes too.
 void status_view(const Status *s, gint64 now, View *v);

@@ -516,12 +516,10 @@ void panel_show(const Status *s, const View *v) {
     name_widget(panel.scroll, TR("Connection status", "연결 상태"));
 
     gtk_widget_set_visible(panel.compare, v->compare);
-    if (v->compare) {
-        put(panel.code_name, TR("Connect code", "Connect 기기 코드"));
-        put(panel.code, s->code);
-        put(panel.ip_name, TR("Laptop IP", "노트북 IP"));
-        put(panel.ip, s->laptop);
-    }
+    put(panel.code_name, TR("Connect code", "Connect 기기 코드"));
+    put(panel.code, v->compare ? s->code : "");
+    put(panel.ip_name, TR("Laptop IP", "노트북 IP"));
+    put(panel.ip, v->compare ? s->laptop : "");
     gtk_widget_set_visible(panel.pair, v->entry);
     put(panel.entry_name, TR("Phone code, like ABCD-1234-EF56", "휴대폰 코드 (예: ABCD-1234-EF56)"));
     name_widget(panel.entry, TR("Phone code, 12 characters", "휴대폰 코드 12자리"));
