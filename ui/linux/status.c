@@ -317,8 +317,8 @@ static void offer(View *v, Action action, const char *label) {
     v->action_label = label;
 }
 
-static void fail_at(View *v, int hop, const char *word) {
-    v->hops[hop] = BROKEN;
+static void fail_at(View *v, int hop, Mark mark, const char *word) {
+    v->hops[hop] = mark;
     v->word = word;
 }
 
@@ -338,7 +338,7 @@ static void retry_view(const Status *s, gint64 now, View *v) {
     if (s->phase == CONNECTING) return;
     if (why) {
         v->path = TRUE;
-        fail_at(v, why->hop, pick(why->word));
+        fail_at(v, why->hop, ATTENTION, pick(why->word));
     }
     if (!late(s, now)) return;
     act(v, RETRY_NOW);
@@ -353,12 +353,11 @@ static void tunnel_view(const Status *s, gint64 now, View *v) {
     v->hops[LAPTOP] = GOOD;
     v->hops[PHONE] = WAITING;
     v->stop_label = TR("Disconnect", "연결 해제");
-    if (*s->code) v->details = THIS_LAPTOP;
     // The engine gives a silent phone up after a few seconds and connects
     // again by itself.
     if (s->misses > 1) {
         say(v, BROKEN, TR("Phone is not replying", "휴대폰 응답 없음"), NULL);
-        fail_at(v, PHONE, TR("No reply", "응답 없음"));
+        fail_at(v, PHONE, BROKEN, TR("No reply", "응답 없음"));
         return;
     }
     if (now - (s->heard ? s->heard : s->connected) >= STATS_PATIENCE) {
@@ -394,7 +393,7 @@ static void trouble_view(const Status *s, gint64 now, View *v) {
     const Reason *why = s->reason && s->reason->title.en ? s->reason : NULL;
     if (why) {
         say(v, BROKEN, pick(why->title), pick(why->note));
-        if (why->details != THIS_LAPTOP || *s->code) v->details = why->details;
+        v->needs = why->needs;
     } else {
         // The engine's own words are all that is known about anything else.
         say(v, BROKEN, TR("Connection issue", "연결 문제"), s->message);

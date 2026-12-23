@@ -20,11 +20,6 @@ typedef enum { ASKS_MAYBE,   // the phone may share with a browser only
 typedef enum { UNKNOWN, WAITING, GOOD, ATTENTION, BROKEN } Mark;
 enum { LAPTOP, PHONE, INTERNET, HOPS };
 typedef enum { NO_ACTION, CONNECT, SUBMIT, RETRY_NOW, PAIR_AGAIN, QUIT } Action;
-typedef enum { NO_DETAILS,
-               THIS_LAPTOP,  // what finds this laptop among the devices on the phone
-               NEEDED        // what this laptop needs for a connection
-} Details;
-
 // Explains what the engine said: the place, what happened and what helps.
 typedef struct {
     const char *name;       // for checks
@@ -39,7 +34,7 @@ typedef struct {
     // error that is not retried means that this helper is gone. So does one
     // without a title, which is otherwise a loss.
     gboolean helper;
-    Details details;
+    gboolean needs;         // the laptop may lack something for a connection
 } Reason;
 extern const Reason reasons[];
 extern const guint reason_count;
@@ -77,11 +72,10 @@ typedef struct {
     char reading[16];                       // response time of the phone, empty without one
     gboolean compare, entry, path;
     Mark hops[HOPS];
-    const char *word;                       // at the broken hop, on screen unless the title says it
+    const char *word;                       // at the hop that failed, on screen unless the title says it
     Action action;
     const char *action_label, *stop_label;  // NULL hides the button
-    gboolean other_phone;
-    Details details;
+    gboolean other_phone, needs;
 } View;
 
 #define SECOND G_GINT64_CONSTANT(1000000)

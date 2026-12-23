@@ -146,13 +146,8 @@ static gboolean draw_path(GtkWidget *widget, cairo_t *cr, gpointer unused) {
         draw_hop(cr, i, x, y, r * .56);
         if (!i) continue;
         gboolean carries = panel.view.hops[LAPTOP] == GOOD && (mark == GOOD || mark == ATTENTION);
-        GdkRGBA color = mark == BROKEN ? text_color(widget, 1) :
-                        carries || mark == WAITING ? mark_color(widget, mark) : text_color(widget, .4);
+        GdkRGBA color = carries || mark == WAITING ? mark_color(widget, mark) : text_color(widget, .4);
         gdk_cairo_set_source_rgba(cr, &color);
-        if (mark == BROKEN) {
-            draw_mark(cr, BROKEN, (from + to) / 2, y, r * .4);
-            continue;
-        }
         cairo_set_line_width(cr, r * .16);
         cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
         if (!carries) cairo_set_dash(cr, (double[]){0, r * .4}, 2, 0);
@@ -311,14 +306,14 @@ static GtkWidget *build_actions(void) {
     panel.details = gtk_expander_new(TR("Details", "자세히"));
     gtk_expander_set_resize_toplevel(GTK_EXPANDER(panel.details), TRUE);
     gtk_widget_set_valign(panel.details, GTK_ALIGN_CENTER);
-    panel.facts = column(8, NULL);
+    const char *needs = TR("This laptop needs", "노트북에 필요한 것");
+    panel.needs = paragraph();
+    gtk_label_set_selectable(GTK_LABEL(panel.needs), TRUE);
+    put(panel.needs, "polkit, iproute2, systemd-resolved, IPv6, /dev/net/tun");
+    g_autofree char *spoken = g_strconcat(needs, " ", gtk_label_get_text(GTK_LABEL(panel.needs)), NULL);
+    name_widget(panel.needs, spoken);
+    panel.facts = named_value(words(needs, "zrelay-quiet"), panel.needs);
     gtk_widget_set_margin_top(panel.facts, 8);
-    for (int i = 0; i < 2; i++) {
-        panel.fact_names[i] = words(NULL, "zrelay-quiet");
-        panel.fact_values[i] = paragraph();
-        gtk_label_set_selectable(GTK_LABEL(panel.fact_values[i]), TRUE);
-        push(panel.facts, named_value(panel.fact_names[i], panel.fact_values[i]), FALSE);
-    }
     gtk_container_add(GTK_CONTAINER(panel.details), panel.facts);
     g_signal_connect(panel.details, "notify::expanded", G_CALLBACK(open_details), NULL);
     panel.other = gtk_button_new_with_label(TR("Pair another phone", "다른 휴대폰 등록"));
@@ -375,32 +370,17 @@ static void button(GtkWidget *widget, const char *label) {
     gtk_widget_set_visible(widget, label != NULL);
 }
 
-static void fact(int i, const char *name, const char *value) {
-    g_autofree char *spoken = g_strconcat(name, " ", value, NULL);
-    put(panel.fact_names[i], name);
-    put(panel.fact_values[i], value);
-    name_widget(panel.fact_values[i], spoken);
-}
-
-static void show_details(const Status *s, Details details) {
-    gboolean laptop = details == THIS_LAPTOP;
-    gtk_widget_set_visible(panel.details, details != NO_DETAILS);
-    fact(0, laptop ? "IP" : TR("This laptop needs", "노트북에 필요한 것"),
-         laptop ? s->laptop : "polkit, iproute2, systemd-resolved, IPv6, /dev/net/tun");
-    fact(1, laptop ? TR("Device code", "기기 코드") : "", laptop ? s->code : "");
-}
-
-// A place has a word on screen if it is broken and the title does not say it.
+// The place that failed has a word on screen if the title does not say it.
 // Screen readers get one for each.
 static void show_path(const View *v, GString *news) {
     const char *const names[HOPS] = {TR("This laptop", "이 노트북"), TR("Phone", "휴대폰"), TR("Internet", "인터넷")};
     const char *const marks[] = {[UNKNOWN] = TR("not checked", "확인 전"), [WAITING] = TR("checking", "확인 중"), [GOOD] = TR("works", "정상"),
-                                 [ATTENTION] = TR("needs attention", "확인 필요"), [BROKEN] = v->word};
+                                 [ATTENTION] = v->word ? v->word : TR("needs attention", "확인 필요"), [BROKEN] = v->word};
     g_autoptr(GString) spoken = g_string_new(NULL);
     const char *word = v->word && v->mark != BROKEN ? v->word : "";
     for (int i = 0; i < HOPS; i++) {
         g_string_append_printf(spoken, "%s: %s. ", names[i], marks[v->hops[i]]);
-        if (v->hops[i] != BROKEN || !*word) continue;
+        if (v->hops[i] != ATTENTION || !*word) continue;
         gtk_widget_set_halign(panel.word, i == LAPTOP ? GTK_ALIGN_START : GTK_ALIGN_CENTER);
         g_string_append_printf(news, " %s: %s.", names[i], word);
     }
@@ -431,7 +411,7 @@ void panel_show(const Status *s, const View *v) {
     show_path(v, news);
     put(panel.sentence, v->sentence);
     if (*v->sentence) g_string_append_printf(news, " %s", v->sentence);
-    show_details(s, v->details);
+    gtk_widget_set_visible(panel.details, v->needs);
     gtk_widget_set_visible(panel.other, v->other_phone);
     button(panel.stop, v->stop_label);
     button(panel.action, v->action_label);

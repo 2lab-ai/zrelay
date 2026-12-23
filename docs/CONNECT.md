@@ -107,7 +107,7 @@ The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the
 
 ### Linux window
 
-The window shows the state and, if you have something to do, one sentence about it. While All apps is connected it also shows the phone’s response time and the path from the laptop to the phone and the Internet. An orange symbol marks the place that slows the connection, a red one the place that does not work. The Internet symbol is gray while no open connection carries data. The app does not contact a test site. **Details** shows the IP and the device code of this laptop, to find it on the phone, or what the laptop needs if its setup fails.
+The window shows the state and, if you have something to do, one sentence about it. While All apps is connected it also shows the phone’s response time and the path from the laptop to the phone and the Internet. An orange or red symbol marks the place that slows or stops the connection. The Internet symbol is gray while no open connection carries data. The app does not contact a test site. If the setup of the laptop fails, **Details** shows what it needs.
 
 Stay on the phone’s Wi-Fi, even if the laptop reports no Internet.
 
@@ -476,7 +476,7 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 
 #### Linux 창
 
-창에는 상태가 보이고, 할 일이 있으면 그 내용이 한 문장으로 나옵니다. 모든 앱으로 연결된 동안에는 휴대폰 응답 시간과, 노트북에서 휴대폰과 인터넷까지의 경로도 표시합니다. 주황색 기호는 연결이 느려지는 곳, 빨간색 기호는 작동하지 않는 곳입니다. 열린 연결로 데이터가 오가지 않으면 인터넷 기호는 회색입니다. 시험용 사이트에는 접속하지 않습니다. **자세히**를 누르면 휴대폰에서 이 노트북을 찾을 때 쓰는 IP와 기기 코드가 나오고, 노트북 설정이 실패했을 때는 노트북에 필요한 것이 나옵니다.
+창에는 상태가 보이고, 할 일이 있으면 그 내용이 한 문장으로 나옵니다. 모든 앱으로 연결된 동안에는 휴대폰 응답 시간과, 노트북에서 휴대폰과 인터넷까지의 경로도 표시합니다. 주황색이나 빨간색 기호는 연결이 느려지거나 끊긴 곳입니다. 열린 연결로 데이터가 오가지 않으면 인터넷 기호는 회색입니다. 시험용 사이트에는 접속하지 않습니다. 노트북 설정이 실패하면 **자세히**에서 노트북에 필요한 것을 볼 수 있습니다.
 
 노트북에 인터넷이 없다고 나와도 휴대폰 Wi-Fi 연결을 유지하세요.
 

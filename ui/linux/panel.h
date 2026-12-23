@@ -9,7 +9,7 @@ typedef struct {
     GtkWidget *compare, *code, *ip;
     GtkWidget *pair, *entry;
     GtkWidget *path, *word, *sentence;
-    GtkWidget *details, *facts, *fact_names[2], *fact_values[2];
+    GtkWidget *details, *facts, *needs;
     GtkWidget *other, *stop, *action;
     View view;
 } Panel;
