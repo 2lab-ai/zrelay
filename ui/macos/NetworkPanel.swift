@@ -444,7 +444,7 @@ struct StatusReadout {
     // One fact per line, for VoiceOver and the tooltip. The number is here even
     // if there is room for the symbol only.
     var summary: String {
-        let measured = connected && reading != .missing ? (peer.selected ? peer.name : text("Phone", "휴대폰")) + " " + reading.label : ""
+        let measured = connected && ![.missing, .timeout].contains(reading) ? (peer.selected ? peer.name : text("Phone", "휴대폰")) + " " + reading.label : ""
         return (["zRelay", title, note, measured] + hops().map { $0.spoken }).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
@@ -1147,6 +1147,7 @@ final class NetworkPanel {
         var quiet = phone([12500, 0])
         precondition(quiet.history.replies.last?.result == .loss && quiet.reading == .timeout, "Count a missed check")
         precondition(quiet.issue == nil && quiet.bar == .mark("xmark", nil) && quiet.hops()[0].state == .attention)
+        precondition(Set(quiet.summary.split(separator: "\n")).count == quiet.summary.split(separator: "\n").count, quiet.summary)
         quiet = phone([12500, 0, 0, 0])
         let connected = text("Connected", "연결됨")
         precondition(quiet.history.replies.filter { $0.result == .loss }.count == 3)
