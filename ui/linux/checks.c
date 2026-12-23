@@ -103,7 +103,7 @@ static const Scene scenes[] = {
     {"browser", "searching \n" CONNECTS "browser 192.168.49.1\n+95", "+ Connected · Browser only | + Separate browser window | + Browser only | - Not checked | Disconnect", "연결됨 · 브라우저만"},
     {"browser-lost", "searching \n" CONNECTS "browser 192.168.49.1\n+95\ndisconnected \n+6", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
     {"disconnecting", UP "stop", ". Disconnecting… | . Restoring settings | - Not connected | - Not checked", "연결 해제 중…"},
-    {"still-checking", UP "quit\n+45", "x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Close window", "네트워크 설정 복구를 확인하지 못함"},
+    {"still-checking", UP "quit\n+45", "x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Quit zRelay", "네트워크 설정 복구를 확인하지 못함"},
     {"quitting", UP "quit", ". Quitting… | . Restoring settings | - Not connected | - Not checked", "종료 중…"},
 };
 
@@ -519,7 +519,7 @@ static void test_recovery(void) {
     look(&s, "fatal !cleanup", &v);
     g_assert(s.phase == FAILURE && !v.action_label && !v.stop_label);
     look(&s, "+45", &v);
-    g_assert(v.action == CLOSE_WINDOW && status_overdue(&s, test_clock));
+    g_assert(v.action == QUIT && status_overdue(&s, test_clock));
     look(&s, "crash", &v);
     g_assert(v.action == RETRY_NOW);
 

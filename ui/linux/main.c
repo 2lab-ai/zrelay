@@ -165,7 +165,7 @@ static void act(GtkWidget *widget, gpointer unused) {
             refresh();
         }
         break;
-    case CLOSE_WINDOW:
+    case QUIT:
         gtk_window_close(GTK_WINDOW(panel.window));
         break;
     default:
