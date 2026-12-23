@@ -379,6 +379,41 @@ func TestCodeStays(t *testing.T) {
 	}
 }
 
+// Codes and addresses leave the controls together with the state that shows
+// them.
+func TestHiddenControlsAreEmpty(t *testing.T) {
+	openWindow(t, "en")
+	all := examples("en")
+	state := func(name string) example {
+		for _, e := range all {
+			if e.name == name {
+				return e
+			}
+		}
+		panic(name)
+	}
+	request, pairing := state("approval"), state("pairing")
+	for _, e := range all {
+		for _, before := range []example{request, pairing} {
+			put(before)
+			if before.name == pairing.name {
+				setText(ui.entry, "0123-4567-89AB")
+			} else if getText(ui.labels[labelBlock+1]) != "12CD-3456-78EF" {
+				t.Fatal("the code to compare is not on screen")
+			}
+			put(e)
+			for _, h := range append(ui.labels[:], ui.buttons[:]...) {
+				if got := getText(h); !ui.has(h) && got != "" {
+					t.Errorf("%s after %s: %q is hidden and still there", e.name, before.name, got)
+				}
+			}
+			if got := getText(ui.entry); !e.session.keepsCode() && got != "" {
+				t.Errorf("%s after %s: the entry still has %q", e.name, before.name, got)
+			}
+		}
+	}
+}
+
 // A second start opens the window of the first.
 func TestOneWindow(t *testing.T) {
 	openWindow(t, "en")

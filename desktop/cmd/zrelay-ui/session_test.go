@@ -538,3 +538,31 @@ func TestSlowEnd(t *testing.T) {
 		}
 	}
 }
+
+// A typed code stays while its phone is looked for, because it may need a
+// correction. After that it is nobody's business.
+func TestCodeIsForgotten(t *testing.T) {
+	for name, next := range map[string]func(*session){
+		"disconnect": func(s *session) { s.stop(noon) },
+		"fatal":      func(s *session) { s.event(status{phaseFatal, "x"}, noon) },
+		"fatal, end": func(s *session) { s.event(status{phaseFatal, "x"}, noon); s.end(phaseFailed, noon) },
+		"failed":     func(s *session) { s.end(phaseFailed, noon) },
+		"missing":    func(s *session) { s.end(phaseMissing, noon) },
+		"approval":   func(s *session) { s.event(status{phaseApproval, exampleRequest}, noon) },
+		"error":      func(s *session) { s.event(status{phaseError, "x"}, noon) },
+		"connected":  func(s *session) { s.event(status{phaseTunnel, ""}, noon) },
+	} {
+		s := drive(status{phasePairing, ""})
+		if !s.keepsCode() {
+			t.Fatal("the entry is on screen")
+		}
+		s.code("0123456789AB", noon)
+		s.event(status{phaseSearching, ""}, noon)
+		if s.retry(at(16)); !s.keepsCode() {
+			t.Fatal("the code may need a correction")
+		}
+		if next(&s); s.keepsCode() {
+			t.Errorf("the code outlives %q", name)
+		}
+	}
+}

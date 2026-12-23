@@ -157,6 +157,11 @@ func (s *session) code(code string, now time.Time) {
 	s.entered = true
 }
 
+// keepsCode is true while a typed code may still need a correction.
+func (s *session) keepsCode() bool {
+	return s.phase == phasePairing || s.phase == phaseInvalid || s.phase == phaseSearching && s.entered
+}
+
 func (s *session) retry(now time.Time) {
 	s.event(status{phaseSearching, ""}, now)
 	s.since = now

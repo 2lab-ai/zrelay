@@ -193,8 +193,8 @@ func (w *window) refresh() {
 		w.place(h, s.labels[i])
 	}
 	w.place(w.entry, label{rect: s.entry, font: fontEntry})
-	if !v.entry && !w.s.entered && getText(w.entry) != "" {
-		setText(w.entry, "") // It stays for a correction until its phone answers.
+	if !w.s.keepsCode() && getText(w.entry) != "" {
+		setText(w.entry, "")
 	}
 	var used [3]bool
 	for i, b := range v.buttons {
@@ -236,7 +236,8 @@ func (w *window) focusMain() {
 }
 
 // place changes a control if it has to look different. One without a size is
-// hidden. The entry keeps what a person typed.
+// hidden, and nothing can read there what is no longer on screen. The entry
+// keeps what a person typed.
 func (w *window) place(h uintptr, l label) {
 	old := w.placed[h]
 	if l == old {
@@ -248,6 +249,9 @@ func (w *window) place(h uintptr, l label) {
 			w.hot = 0 // The pointer does not leave a hidden button.
 		}
 		show(h, false)
+		if h != w.entry {
+			setText(h, "")
+		}
 		return
 	}
 	if h != w.entry && l.text != old.text {
