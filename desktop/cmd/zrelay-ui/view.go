@@ -43,8 +43,10 @@ type hop struct {
 	word string
 }
 
+// seen is the word on screen. A broken place needs none, because the title
+// names it.
 func (h hop) seen() string {
-	if h.tone == attention || h.tone == broken {
+	if h.tone == attention {
 		return h.word
 	}
 	return ""
@@ -126,11 +128,6 @@ func (l locale) button(a action) button {
 	}
 }
 
-// retryNow only shortens a wait. The engine connects without it too.
-func (l locale) retryNow() button {
-	return button{actRetry, l.text("&Retry now", "지금 다시 시도(&R)"), true}
-}
-
 func (l locale) cancel() button { return button{actStop, l.text("Ca&ncel", "취소(&N)"), false} }
 
 func (v *view) offer(buttons ...button) { v.buttons = buttons }
@@ -171,7 +168,7 @@ func (s *session) view(l locale, now time.Time) view {
 		if wait >= searchPatience {
 			v.tone, v.title, v.call = attention, t("Phone not found", "휴대폰을 찾지 못함"), "missing phone"
 			v.note = t("Turn on sharing on the phone and join its Wi-Fi on this laptop.", "휴대폰에서 공유를 켜고 이 노트북을 그 Wi-Fi에 연결하세요.")
-			v.offer(l.retryNow(), l.cancel(), l.button(actOther))
+			v.offer(l.button(actRetry), l.cancel(), l.button(actOther))
 			if s.entered {
 				v.note = t("Check the code and join the phone’s Wi-Fi on this laptop.", "코드를 확인하고 이 노트북을 휴대폰 Wi-Fi에 연결하세요.")
 				// The engine asks for the code again after this command.
@@ -202,14 +199,11 @@ func (s *session) view(l locale, now time.Time) view {
 		}
 		// The permission lasts as long as the engine keeps this phone.
 		v.title = t("Connecting", "연결 중")
-		v.note = t("If Windows asks, your permission also covers reconnecting until you disconnect.",
-			"Windows가 권한을 물으면, 그 권한은 연결을 해제할 때까지 다시 연결할 때도 적용됩니다.")
+		v.note = t("The permission lasts until you disconnect.", "허용한 권한은 연결을 해제할 때까지 유지됩니다.")
 		if s.prompt == promptAhead {
 			v.title, v.call = t("Allow zRelay-Connect", "zRelay-Connect를 허용하세요"), phaseConnecting
-			v.note = t("This also covers reconnecting to this phone until you disconnect.", "연결을 해제할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다.")
-			if wait >= promptPatience {
-				v.note = t("Click the flashing shield on the taskbar to allow it, also for reconnecting until you disconnect.",
-					"작업 표시줄에서 깜박이는 방패를 누르고, 연결을 해제할 때까지 다시 연결하는 것도 허용하세요.")
+			if wait >= promptPatience { // Windows can open its prompt minimized.
+				v.title = t("Click the shield on the taskbar", "작업 표시줄의 방패를 누르세요")
 			}
 		}
 		v.offer(l.cancel())
@@ -233,7 +227,7 @@ func (s *session) view(l locale, now time.Time) view {
 		case !p.retried:
 			v.offer(l.button(p.action), l.cancel())
 		case p.hop == hopLaptop || s.late(now): // Who has just changed the laptop need not wait.
-			v.offer(l.retryNow(), l.cancel())
+			v.offer(l.button(actRetry), l.cancel())
 		default:
 			v.offer(l.cancel())
 		}
@@ -290,7 +284,7 @@ func (s *session) retryView(v *view, l locale, now time.Time) {
 	}
 	if late {
 		v.call = "lost phone"
-		v.offer(l.retryNow(), l.cancel())
+		v.offer(l.button(actRetry), l.cancel())
 		if why.late != (words{}) {
 			v.note = l.say(why.late)
 		} else if v.note == "" && why.hop == hopPhone {

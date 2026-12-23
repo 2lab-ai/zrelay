@@ -106,7 +106,7 @@ func examples(l locale) []example {
 	typed := func(code string) act {
 		return act{"Pair", func(s *session, now time.Time) { s.code(code, now) }}
 	}
-	retry := act{"Retry now", func(s *session, now time.Time) { s.retry(now) }}
+	retry := act{"Retry", func(s *session, now time.Time) { s.retry(now) }}
 	search, approve := "searching\t", "approval\t"+exampleRequest
 	connect, tunnel := "connecting\t192.168.49.1", "tunnel\t192.168.49.1"
 	stats := func(phoneMs, active, pending, tcp, limit int, up, down uint64) string {
@@ -260,7 +260,7 @@ func TestStateTable(t *testing.T) {
 const stateTable = `
 idle | - Not connected |  | Connect
 searching | . Looking for your phone |  | Cancel
-not-found | ! Phone not found |  | Retry now, Cancel, Pair another phone
+not-found | ! Phone not found |  | Retry, Cancel, Pair another phone
 pairing | . Pair your phone |  | Pair, Cancel
 code-malformed | ! Check the code |  | Pair, Cancel
 code-other-phone | ! Check the code |  | Pair, Cancel
@@ -269,7 +269,7 @@ approval | . Allow on your phone |  | Cancel
 approval-again | . Allow on your phone |  | Cancel
 approval-unreadable | ! Device code not available |  | Retry, Cancel
 permission | . Allow zRelay-Connect |  | Cancel
-permission-waiting | . Allow zRelay-Connect |  | Cancel
+permission-waiting | . Click the shield on the taskbar |  | Cancel
 connecting | . Connecting |  | Cancel
 connected-first | + Connected | + + - | Disconnect
 connected | + Connected | + + + | Disconnect
@@ -278,7 +278,7 @@ connected-quiet | + Connected | + + - | Disconnect
 slow | ! Slow | + + + | Disconnect
 crowded | ! Too many connections | + + + | Disconnect
 one-miss | + Connected | + + + | Disconnect
-silent | x Phone is not replying | + xNo reply - | Disconnect
+silent | x Phone is not replying | + x - | Disconnect
 no-status | . Checking the connection | + . - | Disconnect
 lost-approval | . Reconnecting | - !Not allowed - | Cancel
 lost-cleanup | . Reconnecting | !Checking - - | Cancel
@@ -288,38 +288,38 @@ lost-session | . Reconnecting | - !Restarted - | Cancel
 lost-setup | . Reconnecting | !Not set up - - | Cancel
 lost-silent | . Reconnecting | !No reply - - | Cancel
 lost-unconfirmed | . Reconnecting | - !Not confirmed - | Cancel
-lost-approval-long | . Reconnecting | - !Not allowed - | Retry now, Cancel
-lost-cleanup-long | . Reconnecting | !Checking - - | Retry now, Cancel
-lost-helper-long | . Reconnecting | !Stopped - - | Retry now, Cancel
-lost-phone-long | . Reconnecting | - !No reply - | Retry now, Cancel
-lost-session-long | . Reconnecting | - !Restarted - | Retry now, Cancel
-lost-setup-long | . Reconnecting | !Not set up - - | Retry now, Cancel
-lost-silent-long | . Reconnecting | !No reply - - | Retry now, Cancel
-lost-unconfirmed-long | . Reconnecting | - !Not confirmed - | Retry now, Cancel
+lost-approval-long | . Reconnecting | - !Not allowed - | Retry, Cancel
+lost-cleanup-long | . Reconnecting | !Checking - - | Retry, Cancel
+lost-helper-long | . Reconnecting | !Stopped - - | Retry, Cancel
+lost-phone-long | . Reconnecting | - !No reply - | Retry, Cancel
+lost-session-long | . Reconnecting | - !Restarted - | Retry, Cancel
+lost-setup-long | . Reconnecting | !Not set up - - | Retry, Cancel
+lost-silent-long | . Reconnecting | !No reply - - | Retry, Cancel
+lost-unconfirmed-long | . Reconnecting | - !Not confirmed - | Retry, Cancel
 lost-other | . Reconnecting |  | Cancel
-lost-other-long | . Reconnecting |  | Retry now, Cancel
+lost-other-long | . Reconnecting |  | Retry, Cancel
 lost-retry | . Reconnecting |  | Cancel
-lost-retry-long | . Reconnecting |  | Retry now, Cancel
+lost-retry-long | . Reconnecting |  | Retry, Cancel
 lost-retry-answered | . Reconnecting |  | Cancel
 lost-permission | . Reconnecting |  | Cancel
 first-lost | . Connecting | - !No reply - | Cancel
-first-lost-long | . Connecting | - !No reply - | Retry now, Cancel
-adapter | x Network adapter did not start |  | Retry now, Cancel
+first-lost-long | . Connecting | - !No reply - | Retry, Cancel
+adapter | x Network adapter did not start |  | Retry, Cancel
 cannot-approve | x Phone cannot allow laptops now |  | Cancel
 cleanup | x Network settings not confirmed |  | Retry, Cancel
 data-limit | x Phone data limit reached |  | Cancel
 denied | x Blocked on the phone |  | Retry, Cancel
-dns | x DNS not set |  | Retry now, Cancel
+dns | x DNS not set |  | Retry, Cancel
 helper-stopped | x Connection stopped on this laptop |  | Retry, Cancel
 lost-contact | x Phone connection lost |  | Retry, Cancel
 no-browser | x No browser found |  | Retry, Cancel
 no-permission | x Windows permission needed |  | Retry, Cancel
 not-verified | x Approval not confirmed |  | Cancel
 phone-update | x Phone app needs an update |  | Cancel
-routes | x Network routes not set |  | Retry now, Cancel
+routes | x Network routes not set |  | Retry, Cancel
 setup-failed | x Laptop setup did not finish |  | Retry, Cancel
 routes-retry | . Connecting |  | Cancel
-data-limit-long | x Phone data limit reached |  | Retry now, Cancel
+data-limit-long | x Phone data limit reached |  | Retry, Cancel
 error | x Connection issue |  | Retry, Cancel
 error-long | x Connection issue |  | Retry, Cancel
 already-running | x Connect is already running |  | Retry
@@ -388,8 +388,8 @@ func TestNothingToSpare(t *testing.T) {
 				}
 			}
 			// The path says something, or it is not there. A place has its word
-			// on screen only if something is wrong, and always for a screen
-			// reader.
+			// on screen only if the title does not say what is wrong, and
+			// always for a screen reader.
 			marked := 0
 			for i, h := range v.path {
 				hop := s.labels[labelHops+i]
@@ -397,7 +397,7 @@ func TestNothingToSpare(t *testing.T) {
 					t.Errorf("%s: place %d says %q", name, i, hop.text)
 				}
 				wrong := h.tone == attention || h.tone == broken
-				if (hop.seen != "") != wrong || !strings.HasSuffix(hop.text, hop.seen) || v.routed && (h.word == "" || hop.text == h.word) {
+				if (hop.seen != "") != (h.tone == attention) || !strings.HasSuffix(hop.text, hop.seen) || v.routed && (h.word == "" || hop.text == h.word) {
 					t.Errorf("%s: place %d shows %q and says %q", name, i, hop.seen, hop.text)
 				}
 				if wrong {
