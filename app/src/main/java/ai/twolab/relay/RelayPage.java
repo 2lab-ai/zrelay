@@ -118,8 +118,8 @@ final class RelayPage {
             + " : /Linux/.test(ua) && !/CrOS/.test(ua) ? 'linux' : '';\n"
             // Connect does not run on a phone. Take it straight to its own steps.
             + "if (!guest && ['android', 'iphone'].includes(os)) location.replace('/guest');\n"
-            // Show what this system needs and close the rest. An unknown system sees everything.
-            + "const mine = os && more.querySelector('[data-os=' + os + ']');\n"
+            // Show what this system needs and close the rest. An unknown system, or one without a file, sees everything.
+            + "const mine = os && more.querySelector((own ? 'li' : '') + '[data-os=' + os + ']');\n"
             + "if (mine) {\n"
             + "  if (own) {\n"
             + "    const file = mine.querySelector('a');\n"
@@ -345,7 +345,7 @@ final class RelayPage {
             + view("works", t("Web connected", "웹 연결됨"), secure(phone), "");
         String setup = "<section id=\"setup\" data-show=\"proxy left offline\">"
             + value("server", t("Server (host name)", "서버 (호스트 이름)"), "@host", "") + value("port", t("Port", "포트"), "@port", "")
-            + "<div id=\"mine\"></div><p data-show=\"left\">" + site("alt") + "</p><p class=\"small\" data-show=\"proxy\">IP <b dir=\"ltr\">@client</b></p></section>";
+            + "<div id=\"mine\" data-show=\"proxy left\"></div><p data-show=\"left\">" + site("alt") + "</p><p class=\"small\" data-show=\"proxy\">IP <b dir=\"ltr\">@client</b></p></section>";
         String more = "<div data-os=\"android\"><h2>Android</h2><ol><li>"
             + t("In Wi-Fi settings, tap the gear next to this Wi-Fi, then <b>Edit</b> or <b>Advanced options</b> if you see them.",
                 "Wi-Fi 설정에서 이 Wi-Fi 옆 톱니를 누르고, <b>수정</b>이나 <b>고급 옵션</b>이 보이면 누르세요.") + "</li><li>"
@@ -358,7 +358,7 @@ final class RelayPage {
             + "</li></ol></div>" + pacField() + "<p>"
             + t("For one address, choose <b>Proxy Auto-Config</b> on Android or <b>Automatic</b> on iPhone.",
                 "주소 하나로 설정하려면 Android는 <b>프록시 자동 구성</b>, iPhone은 <b>자동</b>을 고르세요.") + "</p>";
-        return page(true, phone, views, setup, "proxy left offline", more);
+        return page(true, phone, views, setup, "proxy left", more);
     }
 
     private String downloads(ConnectDownloads downloads) {

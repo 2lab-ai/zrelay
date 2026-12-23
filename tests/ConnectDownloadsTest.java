@@ -173,6 +173,10 @@ public final class ConnectDownloadsTest {
         assert partial.available() && partial.find(ZIP) != null && partial.archive("linux", "amd64") == null;
         assert partial.archive("windows", "amd64") == null && assets.scans == 0;
         assert partial.archive("linux", "arm64") == null;
+        // A system without a file has its browser steps on the page, and the script must not take them for a download.
+        String some = new RelayPage("192.168.49.1", 8787, true, true, false, partial, true).html("192.168.49.2", State.APPROVED, false);
+        assert some.contains("<li data-os=\"macos\">") && !some.contains("<li data-os=\"windows\">") && some.contains("<p data-os=\"windows\">");
+        assert some.contains("more.querySelector((own ? 'li' : '') + '[data-os=' + os + ']')");
         assets.oversized = null;
         ConnectDownloads catalog = fullCatalog(assets);
         assert assets.scans == 2 : "Only assets without a usable descriptor need a length scan";
