@@ -64,7 +64,7 @@ Extract the entire ZIP. Run one copy of Connect at a time. Quit a terminal sessi
 |---|---|---|
 | macOS 12+ | `zRelay.app` | Use [Mac menu approval](#approve-mac). Homebrew Tailscale needs no extra setting. |
 | Windows | `zRelay.exe` | Select **Connect**. See [Windows app](#windows-app). Keep the Wintun DLL in the same folder. |
-| Linux | `zrelay` | Use a graphical session with GTK 3.24+ and select **Connect**. Keep the helper, desktop file and icon together. |
+| Linux | `zrelay` | Use a graphical session with GTK 3.24+ and choose **Connect** in the [Linux window](#linux-window). Keep the helper, desktop file and icon together. |
 
 Run these Homebrew commands before switching Wi-Fi. Homebrew downloads the ZIP for your system from GitHub Releases and verifies its SHA-256 checksum. No GitHub sign-in is required. On Windows, run the commands in WSL 2 with Windows executable interoperability enabled or download the Windows ZIP directly.
 
@@ -102,6 +102,35 @@ Closing or minimizing the window keeps the connection. The icon in the notificat
 | **Network settings not confirmed** | Choose **Retry**. While zRelay is still checking, the button is **Quit zRelay**, and the check goes on without the window. If the laptop is offline without zRelay, restart Windows. |
 
 The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the ZIP.
+
+<a id="linux-window"></a>
+
+### Linux window
+
+The top line says whether the connection works. The sentence below it says what to do next. Buttons appear only when they apply.
+
+1. Turn on sharing on the phone, join its Wi-Fi with the laptop and choose **Connect**. The first time, enter the phone code.
+2. Compare **Connect code** and **Laptop IP** in the window with the request on the phone. Tap **Allow once** only if both match.
+3. Enter the administrator password in the system window.
+
+**Linux asks for the administrator password for every new connection.** This includes **Retry** and a connection that returns after the link to the phone was lost.
+
+One line runs from **This laptop** through **Phone** to **Internet**. Each has a symbol and a word. A cross on the line marks where the connection breaks. A dash means that no value is known.
+
+| Place | Value |
+|---|---|
+| This laptop | Download and upload rate of zRelay traffic |
+| Phone | Response time, checked every 3 seconds. **Slow** starts at 200 ms. After 9 seconds without a report the window says **Checking**. |
+| Internet | Open connections. **In use** means that at least one destination accepted a TCP connection. The window contacts no website to find out. |
+
+| Message | What to do |
+|---|---|
+| Phone not found | Check that sharing is on and that the laptop is on the phone’s Wi-Fi. The search continues. **Pair a new phone** forgets the saved phone and asks for the code of the new one. |
+| Connection lost | Check that the phone is near and still sharing, then choose **Retry**. |
+| Laptop network not set up | Choose **Retry** and enter the administrator password. If it fails again, turn off other VPNs and check the [requirements](#manual-connection). |
+| The phone blocked this laptop | Tap **Unblock** for this laptop on the phone, then choose **Retry**. |
+
+**Details** lists addresses, interfaces, the transport, connection counts, traffic totals and the message of the Connect engine. Closing the window disconnects. It stays open until the network settings are restored.
 
 <a id="mac-status"></a>
 
@@ -404,7 +433,7 @@ ZIP을 받았다면 폴더 전체의 압축을 푸세요. Connect는 한 번에 
 |---|---|---|
 | macOS 12 이상 | `zRelay.app` | [Mac 메뉴 막대에서 연결하고 휴대폰에서 승인](#approve-mac-ko)하세요. Homebrew Tailscale을 위해 따로 켤 설정은 없습니다. |
 | Windows | `zRelay.exe` | **연결**을 누르세요. [Windows 앱](#windows-app-ko)을 참고하세요. Wintun DLL을 같은 폴더에 두세요. |
-| Linux | `zrelay` | GTK 3.24 이상이 있는 데스크톱에서 실행하세요. 연결 프로그램과 아이콘, 데스크톱 파일을 함께 두세요. |
+| Linux | `zrelay` | GTK 3.24 이상이 있는 데스크톱에서 실행하고 [Linux 창](#linux-window-ko)에서 **연결**을 누르세요. 연결 프로그램과 아이콘, 데스크톱 파일을 함께 두세요. |
 
 Wi-Fi를 바꾸기 전에 아래 명령을 실행하세요. Homebrew가 GitHub Releases에서 시스템에 맞는 ZIP을 받아 SHA-256 체크섬을 확인합니다. GitHub 로그인은 필요 없습니다. Windows에서는 Windows 실행 파일 연동을 켠 WSL 2에서 실행하거나 Windows ZIP을 직접 받으세요.
 
@@ -442,6 +471,35 @@ Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하
 | **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. 아직 확인하는 중이면 버튼이 **zRelay 종료**이고, 종료해도 확인은 계속됩니다. zRelay 없이도 인터넷이 안 되면 Windows를 다시 시작하세요. |
 
 CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 스크립트는 ZIP에 있습니다.
+
+<a id="linux-window-ko"></a>
+
+#### Linux 창
+
+맨 위 줄에서 연결이 되는지, 그 아래 문장에서 다음에 할 일을 확인하세요. 버튼은 쓸 수 있을 때만 나타납니다.
+
+1. 휴대폰에서 공유를 켜고 노트북을 그 Wi-Fi에 연결한 뒤 **연결**을 누르세요. 처음에는 휴대폰 코드를 입력하세요.
+2. 창에 크게 표시된 **Connect 기기 코드**와 **노트북 IP**를 휴대폰의 요청과 대조하세요. 둘 다 같을 때만 **한 번 승인**을 누르세요.
+3. 시스템 창에 관리자 암호를 입력하세요.
+
+**Linux는 새로 연결할 때마다 관리자 암호를 묻습니다.** **다시 시도**를 누르거나 끊긴 연결이 돌아올 때도 마찬가지입니다.
+
+**이 노트북**에서 **휴대폰**을 거쳐 **인터넷**까지 한 줄로 이어집니다. 구간마다 기호와 낱말로 상태를 표시합니다. 선 위의 ×가 끊긴 곳입니다. –는 아는 값이 없다는 뜻입니다.
+
+| 구간 | 값 |
+|---|---|
+| 이 노트북 | zRelay를 거친 다운로드와 업로드 속도 |
+| 휴대폰 | 3초마다 확인하는 응답 시간. 200ms부터 **느림**으로 표시합니다. 9초 동안 보고가 없으면 **확인 중**으로 바뀝니다. |
+| 인터넷 | 열린 연결 수. **사용 중**은 상대 서버가 받아들인 TCP 연결이 하나 이상 있다는 뜻입니다. 확인하려고 웹사이트에 접속하지는 않습니다. |
+
+| 표시 | 할 일 |
+|---|---|
+| 휴대폰을 찾지 못함 | 휴대폰의 공유가 켜져 있고 노트북이 그 Wi-Fi에 연결됐는지 확인하세요. 검색은 계속됩니다. **새 휴대폰 등록**을 누르면 저장된 휴대폰을 지우고 새 휴대폰의 코드를 묻습니다. |
+| 연결 끊김 | 휴대폰이 가까이 있고 공유 중인지 확인한 뒤 **다시 시도**를 누르세요. |
+| 노트북 네트워크 설정 안 됨 | **다시 시도**를 누르고 관리자 암호를 입력하세요. 또 실패하면 다른 VPN을 끄고 [준비 사항](#수동-연결)을 확인하세요. |
+| 휴대폰이 이 노트북을 차단함 | 휴대폰에서 이 노트북을 **차단 해제**한 뒤 **다시 시도**를 누르세요. |
+
+**자세히**에는 주소, 인터페이스, 전송 방식, 연결 수, 누적 통신량과 연결 프로그램의 메시지가 나옵니다. 창을 닫으면 연결이 해제됩니다. 네트워크 설정을 되돌린 뒤에 창이 닫힙니다.
 
 <a id="mac-status-ko"></a>
 
