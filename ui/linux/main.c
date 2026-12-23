@@ -44,10 +44,6 @@ static void refresh(void) {
 
 static gboolean tick(gpointer unused) {
     (void)unused;
-    // An engine that does not end keeps nobody from closing the window. Its
-    // helper restores the settings when the connection between them is gone.
-    if (app.child && (app.status.phase == STOPPING || app.status.phase == FAILURE) &&
-        g_get_monotonic_time() - app.status.since >= QUIT_PATIENCE) g_subprocess_force_exit(app.child);
     refresh();
     return G_SOURCE_CONTINUE;
 }
@@ -169,6 +165,9 @@ static void act(GtkWidget *widget, gpointer unused) {
             refresh();
         }
         break;
+    case CLOSE_WINDOW:
+        gtk_window_close(GTK_WINDOW(panel.window));
+        break;
     default:
         break;
     }
@@ -187,12 +186,13 @@ static void request_stop(GtkWidget *widget, gpointer unused) {
 }
 
 // There is no tray, so a closed window ends the connection. It stays until
-// the network settings are restored.
+// the network settings are restored. An engine that takes too long goes on
+// without the window.
 static gboolean request_close(GtkWidget *window, GdkEvent *ev, gpointer unused) {
     (void)window;
     (void)ev;
     (void)unused;
-    if (!app.child) return FALSE;
+    if (!app.child || status_overdue(&app.status, g_get_monotonic_time())) return FALSE;
     app.status.closing = TRUE;
     stop();
     refresh();

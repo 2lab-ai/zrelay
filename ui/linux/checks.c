@@ -103,6 +103,7 @@ static const Scene scenes[] = {
     {"browser", "searching \n" CONNECTS "browser 192.168.49.1\n+95", "+ Connected · Browser only | + Separate browser window | + Browser only | - Not checked | Disconnect", "연결됨 · 브라우저만"},
     {"browser-lost", "searching \n" CONNECTS "browser 192.168.49.1\n+95\ndisconnected \n+6", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
     {"disconnecting", UP "stop", ". Disconnecting… | . Restoring settings | - Not connected | - Not checked", "연결 해제 중…"},
+    {"still-checking", UP "quit\n+45", "x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Close window", "네트워크 설정 복구를 확인하지 못함"},
     {"quitting", UP "quit", ". Quitting… | . Restoring settings | - Not connected | - Not checked", "종료 중…"},
 };
 
@@ -517,6 +518,8 @@ static void test_recovery(void) {
     g_assert(s.phase == STOPPING && !v.stop_label && !v.action_label);
     look(&s, "fatal !cleanup", &v);
     g_assert(s.phase == FAILURE && !v.action_label && !v.stop_label);
+    look(&s, "+45", &v);
+    g_assert(v.action == CLOSE_WINDOW && status_overdue(&s, test_clock));
     look(&s, "crash", &v);
     g_assert(v.action == RETRY_NOW);
 
@@ -666,8 +669,25 @@ static void test_focus(void) {
     gtk_widget_grab_focus(panel.stop);
     show("searching \n+15");
     g_assert(gtk_window_get_focus(window) == panel.stop);
+    // A typed code stays for a correction until its phone answers.
+    GtkEntry *entry = GTK_ENTRY(panel.entry);
     show("pairing ");
     g_assert(gtk_window_get_focus(window) == panel.entry);
+    gtk_entry_set_text(entry, "0123");
+    show("pairing \nbadcode");
+    show("pairing \ncode\nsearching \n+15");
+    g_assert_cmpstr(gtk_entry_get_text(entry), ==, "0123");
+    static const char *const over[] = {"pairing \ncode\nsearching \napproval x", "pairing \ncode\nstop", "pairing \ncode\ncrash", "pairing \ncode\nfatal x"};
+    for (gsize i = 0; i < G_N_ELEMENTS(over); i++) {
+        gtk_entry_set_text(entry, "0123");
+        show(over[i]);
+        g_assert_cmpstr(gtk_entry_get_text(entry), ==, "");
+    }
+    // The values to compare go with their state.
+    show(ASKED);
+    g_assert(*gtk_label_get_text(GTK_LABEL(panel.code)) && *gtk_label_get_text(GTK_LABEL(panel.ip)));
+    show(ASKED "stop");
+    g_assert(!*gtk_label_get_text(GTK_LABEL(panel.code)) && !*gtk_label_get_text(GTK_LABEL(panel.ip)));
 }
 
 int self_test(void) {

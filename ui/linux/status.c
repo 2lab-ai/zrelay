@@ -260,6 +260,9 @@ gboolean status_event(Status *s, const char *line, gint64 now) {
             s->prompt = ASKS;  // The engine has given up what it does by itself with the permission.
         }
         break;
+    case FAILURE:
+        s->entered = FALSE;
+        break;
     default:
         break;
     }
@@ -284,10 +287,17 @@ void status_retry(Status *s, gint64 now) {
     s->since = now;
 }
 
-void status_stop(Status *s, gint64 now) { enter(s, STOPPING, NULL, now); }
+void status_stop(Status *s, gint64 now) {
+    s->entered = FALSE;
+    enter(s, STOPPING, NULL, now);
+}
+
+gboolean status_overdue(const Status *s, gint64 now) {
+    return s->running && (s->phase == STOPPING || s->phase == FAILURE) && now - s->since >= QUIT_PATIENCE;
+}
 
 static void fail(Status *s, const char *reason, gint64 now) {
-    s->running = s->closing = FALSE;
+    s->running = s->closing = s->entered = FALSE;
     enter(s, FAILURE, NULL, now);
     s->reason = reason_named(reason);
 }
@@ -480,7 +490,10 @@ static void trouble_view(const Status *s, gint64 now, View *v) {
         say(v, BROKEN, TR("Connection issue", "연결 문제"), s->message ? s->message : TR("Try connecting again.", "다시 연결해 주세요."));
         hop(v, LAPTOP, BROKEN, TR("Not connected", "연결 안 됨"));
     }
-    if (s->phase == FAILURE && s->running) return;  // It is still on its way out.
+    if (s->phase == FAILURE && s->running) {  // It is still on its way out.
+        if (status_overdue(s, now)) offer(v, CLOSE_WINDOW, TR("Close window", "창 닫기"));
+        return;
+    }
     if (!why || !why->retried) act(v, why ? why->action : RETRY_NOW);
     // Who has just changed the laptop need not wait.
     else if (why->hop == LAPTOP || late(s, now)) retry_now(v);
@@ -608,6 +621,15 @@ void status_view(const Status *s, gint64 now, View *v) {
             TR("Restoring your network settings. This window then closes by itself.", "네트워크 설정을 되돌리고 있습니다. 끝나면 이 창이 닫힙니다.") :
             TR("Restoring your network settings.", "네트워크 설정을 되돌리고 있습니다."));
         hop(v, LAPTOP, WAITING, TR("Restoring settings", "설정 되돌리는 중"));
+        if (status_overdue(s, now)) {
+            // Nobody can retry before the engine has ended. It goes on without
+            // the window too.
+            const Reason *why = reason_named("cleanup");
+            say(v, BROKEN, pick(why->title), TR("zRelay is still checking. If this laptop is offline without zRelay, restart it.",
+                                                "아직 확인하고 있습니다. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요."));
+            hop(v, LAPTOP, BROKEN, pick(why->word));
+            offer(v, CLOSE_WINDOW, TR("Close window", "창 닫기"));
+        }
         break;
     }
     rows_view(s, v);
