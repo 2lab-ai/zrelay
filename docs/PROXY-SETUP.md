@@ -12,7 +12,7 @@ Another phone uses the web through zRelay without an app, profile or certificate
 4. Open a website on the other phone. On the sharing phone, tap **Allow web** only if the IP matches the other phone’s Wi-Fi IP. If the site shows an error, open it again.
 5. When you finish, stop sharing or block the device, and set the proxy back to **None**. The Wi-Fi keeps the proxy values. Next time, check that they still match the sharing phone.
 
-To confirm the route, turn off mobile data on the other phone for a moment, open a new HTTPS site and check that the reply count goes up.
+To confirm the route, turn off mobile data on the other phone for a moment, open a new HTTPS site and check that the page says **Web connected**.
 
 The page of the second code ends in `/guest`. It names the next step for that phone and works before approval. If the request expired, tap **Ask again**. If the phone is blocked, tap it on the sharing phone, choose **Unblock** and allow the new request.
 
@@ -23,7 +23,7 @@ The page of the second code ends in `/guest`. It names the next step for that ph
 1. On the phone, [start sharing](CONNECT.md#first-connection) and tap **Laptop → Get zRelay for the laptop**. The screen shows the Wi-Fi password and the address for the laptop.
 2. Join that Wi-Fi on the laptop. Stay connected if it says “No internet.” Enter the full address under **Open on your laptop** in the browser, including `http://` and the port.
 3. Match the IP on both screens and tap **Allow web** on the phone. The download needs this approval. Only approve devices you trust.
-4. The page opens the steps for your system under **Download zRelay Connect**. Check the processor before you download. A Mac names it under **About This Mac**.
+4. Tap the download button for your system. If the processor differs, choose the ZIP under **Other ways to connect**. A Mac names its processor under **About This Mac**.
 
 | Laptop | ZIP to choose | Launch from the extracted folder |
 |---|---|---|
@@ -48,7 +48,7 @@ Keep Connect running during use. After one administrator prompt, All apps reconn
 
 ## Use a PAC URL
 
-To use a browser that honors the system proxy, copy the full URL ending in `/proxy.pac` from the setup page. This works without Connect and with discovery off. Record your original settings, select one method and restore them when you leave this network.
+To use a browser that honors the system proxy, copy the full URL ending in `/proxy.pac` from the setup page. If the page offers the app first, the URL is under **Other ways to connect**. This works without Connect and with discovery off. Record your original settings, select one method and restore them when you leave this network.
 
 | System | Where to paste the URL |
 |---|---|
@@ -56,7 +56,7 @@ To use a browser that honors the system proxy, copy the full URL ending in `/pro
 | [Windows](https://support.microsoft.com/en-gb/windows/experience/connectivity-networking/use-a-proxy-server-in-windows) | Settings → Network & internet → Proxy → **Use setup script** → Set up |
 | [GNOME](https://help.gnome.org/gnome-help/net-proxy.html) | Network → Network proxy → **Automatic** |
 
-Open a new HTTPS site. If it fails to load, open **Connection record** on the setup page and check whether **Requests** increases. This local page can work even when the browser has no route to the internet.
+Open a new HTTPS site. If it fails to load, look at the setup page. While it still asks for the proxy, no request has reached the phone. **Connection record** appears after a failure and counts the requests. This local page can work even when the browser has no route to the internet.
 
 ## What the Mac’s Auto proxy discovery switch does
 

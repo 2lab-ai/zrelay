@@ -11,8 +11,8 @@ Choose the device that needs internet. The sharing phone needs Android 11 or lat
 
 | Device | How to connect |
 |---|---|
-| [Mac](#get-connected) | Scan the phone’s code in the zRelay menu, compare the Mac device code and IP on both screens, then allow the Mac on the phone. |
-| [Windows or Linux](docs/CONNECT.md#manual-pairing) | Join the Wi-Fi with its password and enter the 12-character phone code once. Compare the Connect code and laptop IP, then tap **Allow once** on the phone. |
+| [Mac](#get-connected) | Scan the phone’s code in the zRelay menu, compare the device code and IP on both screens, then allow the Mac on the phone. |
+| [Windows or Linux](docs/CONNECT.md#manual-pairing) | Join the Wi-Fi with its password and enter the 12-character phone code once. Compare the device code and IP on both screens, then tap **Allow once** on the phone. |
 | [Another phone, no installation](docs/PROXY-SETUP.md#another-phone) | Scan the phone’s code to join its Wi-Fi. Set the web proxy for this network once by hand. |
 | [Laptop browser, no installation](docs/PROXY-SETUP.md#use-a-pac-url) | Use the phone’s proxy configuration URL (PAC) in a browser that supports it. |
 
@@ -47,7 +47,7 @@ Choose `arm64` for Apple silicon and other ARM64 devices, `amd64` for Intel or A
 1. On Android, turn on mobile data and turn off the phone’s own hotspot. Tap **Start sharing**. The first time, read the notice, tap **Agree and start** and grant the requested permission.
 2. If Android opens its Wi-Fi settings, disconnect from the current network and leave Wi-Fi on. zRelay continues by itself.
 3. Tap **Laptop** under **Add a device**. On the Mac, open `zRelay.app`, choose **Scan Wi-Fi QR code…** in the menu bar and hold the phone’s code up to the camera. Check the network name and choose **Join**. Allow Camera and Location Services so zRelay can verify the Wi-Fi name. If the Mac is already on this Wi-Fi, skip the scan.
-4. Compare the Mac device code and IP in the Mac menu with the request on the phone. Only if both match, tap **Allow once**. Then authorize temporary routes and DNS in the macOS system prompt. Wait for **Connected · All apps**.
+4. Compare the device code and IP in the Mac menu with the request on the phone. Only if both match, tap **Allow once**. Then authorize temporary routes and DNS in the macOS system prompt. Wait for **Connected**.
 5. Keep Connect running. When you finish, select **Disconnect** on the laptop and tap **Stop sharing** on the phone.
 
 **One administrator prompt covers the session.** If the connection drops, Connect returns by itself when the phone is back, on macOS, Windows, Linux and in the terminal. If you restart sharing on the phone, allow the laptop there again.
@@ -64,13 +64,13 @@ Choose `arm64` for Apple silicon and other ARM64 devices, `amd64` for Intel or A
 
 ## Tailscale on Mac
 
-With **All apps** connected, the menu bar shows the phone’s signed response time. To watch another device instead, select **Choose a Tailscale device…**, pick a name and click **Start ping**. Open **Network details…** to compare the last ten ICMP attempts, the route and the phone’s response time. **Stop peer ping** clears the selection.
+With **All apps** connected, the menu bar shows the phone’s signed response time. To watch another device instead, select **Tailscale → Choose device…**, pick a name and click **Start ping**. Open **Network details…** to compare the last ten ICMP attempts, the route and the phone’s response time. **Tailscale → Stop ping** clears the selection.
 
-Click **Check** beside **Internet** or select **Refresh network and ping** to test Google and Cloudflare over HTTPS. **Automatic HTTPS checks** are off at launch. See [what the marks mean](docs/CONNECT.md#mac-status).
+Select **Refresh network and ping** to test Google and Cloudflare over HTTPS. **Automatic HTTPS checks** are off at launch. See [what the marks mean](docs/CONNECT.md#mac-status).
 
-Homebrew Tailscale needs no extra setting. While connected, zRelay is the temporary IPv4 default route if the paired phone is the Wi-Fi gateway. If another connection such as Ethernet keeps the default, the menu says that Tailscale may not use the phone. zRelay reads Tailscale’s status and never signs in, restarts it or changes its settings.
+Homebrew Tailscale needs no extra setting. While connected, zRelay is the temporary IPv4 default route if the paired phone is the Wi-Fi gateway. If another connection such as Ethernet keeps the default, the menu says **Other connection** beside **Tailscale**. zRelay reads Tailscale’s status and never signs in, restarts it or changes its settings.
 
-To test the path to Tailscale’s control server, connect and select **Check Tailscale control path…**. `SystemDial connected=true` confirms TCP access.
+To test the path to Tailscale’s control server, connect and select **Tailscale → Check control path…**. `SystemDial connected=true` confirms TCP access.
 
 Check sign-in with `tailscale status` and [test a peer separately](docs/CONNECT.md#ping-and-tailscale).
 
@@ -97,8 +97,8 @@ Allow or block laptops individually and check traffic by IP. Time and data limit
 | Symptom | First check |
 |---|---|
 | Homebrew reports `No available formula` or suggests `zwallet` | Run `brew update` to refresh the tap, then retry the [installation](docs/CONNECT.md#desktop-apps). |
-| Mac cannot find the phone, verify approval or start the tunnel | Check **Show details…** and follow the [Mac connection checks](docs/CONNECT.md#mac-help). An **Allow web** for a download does not approve the Mac. |
-| Allowed, but a site fails | Open **Connection record** on the local page. Compare [Requests, TCP and Reply](docs/CONNECT.md#web-traffic) before and after loading the site. |
+| Mac cannot find the phone, verify approval or start the tunnel | Read the reason in the Mac menu and follow the [Mac connection checks](docs/CONNECT.md#mac-help). An **Allow web** for a download does not approve the Mac. |
+| Allowed, but a site fails | Open **Connection record** on the local page, which appears after a failure. Compare [Requests, TCP and Reply](docs/CONNECT.md#web-traffic) before and after loading the site. |
 | Wi-Fi disappears when the phone locks | Check **Settings → Connection history** and [test the local link separately](docs/CONNECT.md#test-with-the-screen-locked). |
 | The password changes | Turn off **Use temporary Android hotspot** under **Settings → Wi-Fi name and password**. |
 | Large transfers are slow | Use **Settings → Advanced → Compare on this phone** for a [local test](docs/PERFORMANCE.md#check-your-phone) that uses no mobile data. |
