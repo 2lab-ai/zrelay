@@ -107,19 +107,22 @@ The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the
 
 ### Linux window
 
-The window shows the state, the next step and the path from **This laptop** to **Phone** and **Internet**. While All apps is connected it shows the current speed, the phone’s response time and the number of open connections. A dash means that there is no recent value. **Internet** changes to **In use** when open connections carry data. The app does not contact a test site. **Details** lists addresses, the transport and traffic totals.
+The window shows the state and, if you have something to do, one sentence about it. While All apps is connected it also shows the phone’s response time and the path from the laptop to the phone and the Internet. An orange symbol marks the place that slows the connection, a red one the place where it is lost. The Internet symbol is gray while no open connection carries data. The app does not contact a test site. **Details** shows the IP and the device code of this laptop, to find it on the phone, or what the laptop needs if its setup fails.
 
-Tap **Allow once** on the phone, then enter the administrator password in the system window. The permission also covers reconnecting to this phone until you choose **Disconnect** or close the window. If no password window appears, look behind other windows.
+Stay on the phone’s Wi-Fi, even if the laptop reports no Internet.
 
-**A lost connection comes back by itself,** without another password. The window says **Reconnecting…** with the reason and the time since the loss. If it takes longer, **Retry now** shortens the wait. If the phone started a new sharing session, allow this laptop there again. Linux asks for the password again only after you pair another phone, or when you choose **Retry** after a refused password or a problem on this laptop.
+Tap **Allow once** on the phone. When the window says **Allow zRelay-Connect**, enter the administrator password in the system window. The permission also covers reconnecting to this phone until you choose **Disconnect** or close the window. If no password window appears, look behind other windows.
+
+**A lost connection comes back by itself,** without another password. The window says **Reconnecting** and marks the place with the reason. If it takes longer, **Retry now** shortens the wait. If the phone started a new sharing session, allow this laptop there again. Linux asks for the password again only after you pair another phone, or when you choose **Retry** after a refused password or a problem on this laptop.
 
 **Closing the window ends the connection.** It stays open until your network settings are restored. To keep the connection, leave the window open.
 
 | Window | What to do |
 |---|---|
-| **Allow on your phone** | Tap **Allow once** only if the Connect code and the laptop IP match on both screens. |
+| **Allow on your phone** | Tap **Allow once** only if the device code and the IP match on both screens. |
 | **Phone not found** | Turn on sharing and join the phone’s Wi-Fi on the laptop. If you changed phones, choose **Pair another phone**. |
-| **Reconnecting…** or **Trying again…** | Nothing at first. If it lasts, check that the phone is near and still sharing. |
+| **Slow** | In zRelay on the phone, turn on **Keep the screen on, dimmed**, or move closer. |
+| **Reconnecting** | Nothing at first. If it lasts, check that the phone is near and still sharing. |
 | **Network routes not set** | Turn off other VPNs. The laptop keeps trying. **Retry now** shortens the wait. |
 | **DNS not set** | Turn on systemd-resolved with its local DNS stub and turn off other VPNs. The laptop keeps trying. |
 | **Network adapter did not start** | Quit other VPNs and other copies of zRelay. Check that `/dev/net/tun` exists. |
@@ -473,19 +476,22 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 
 #### Linux 창
 
-창에는 상태와 다음에 할 일, **이 노트북**에서 **휴대폰**과 **인터넷**까지의 경로가 보입니다. 모든 앱으로 연결된 동안에는 현재 속도와 휴대폰 응답 시간, 열린 연결 수도 표시합니다. 줄표는 최근 값이 없다는 뜻입니다. **인터넷**은 열린 연결로 데이터가 오가면 **사용 중**으로 바뀝니다. 시험용 사이트에는 접속하지 않습니다. **자세히**를 누르면 주소와 전송 방식, 누적 통신량이 나옵니다.
+창에는 상태가 보이고, 할 일이 있으면 그 내용이 한 문장으로 나옵니다. 모든 앱으로 연결된 동안에는 휴대폰 응답 시간과, 노트북에서 휴대폰과 인터넷까지의 경로도 표시합니다. 주황색 기호는 연결이 느려지는 곳, 빨간색 기호는 연결이 끊긴 곳입니다. 열린 연결로 데이터가 오가지 않으면 인터넷 기호는 회색입니다. 시험용 사이트에는 접속하지 않습니다. **자세히**를 누르면 휴대폰에서 이 노트북을 찾을 때 쓰는 IP와 기기 코드가 나오고, 노트북 설정이 실패했을 때는 노트북에 필요한 것이 나옵니다.
 
-휴대폰에서 **한 번 승인**을 누른 다음 시스템 창에 관리자 암호를 입력하세요. 이 권한은 **연결 해제**를 누르거나 창을 닫을 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다. 암호 창이 안 보이면 다른 창 뒤에 있는지 확인하세요.
+노트북에 인터넷이 없다고 나와도 휴대폰 Wi-Fi 연결을 유지하세요.
 
-**끊긴 연결은 자동으로 돌아옵니다.** 암호는 다시 묻지 않습니다. 창에는 **다시 연결 중…**과 이유, 끊긴 뒤 지난 시간이 보입니다. 오래 걸리면 **지금 다시 시도**로 기다리는 시간을 줄일 수 있습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 노트북을 다시 승인하세요. 암호를 다시 묻는 때는 다른 휴대폰을 등록한 뒤, 그리고 암호 입력을 취소했거나 노트북에 문제가 생긴 뒤 **다시 시도**를 누를 때뿐입니다.
+휴대폰에서 **한 번 승인**을 누르세요. 창에 **zRelay-Connect를 허용하세요**가 보이면 시스템 창에 관리자 암호를 입력하세요. 이 권한은 **연결 해제**를 누르거나 창을 닫을 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다. 암호 창이 안 보이면 다른 창 뒤에 있는지 확인하세요.
+
+**끊긴 연결은 자동으로 돌아옵니다.** 암호는 다시 묻지 않습니다. 창에는 **다시 연결 중**이라고 나오고, 끊긴 곳에 이유가 표시됩니다. 오래 걸리면 **지금 다시 시도**로 기다리는 시간을 줄일 수 있습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 노트북을 다시 승인하세요. 암호를 다시 묻는 때는 다른 휴대폰을 등록한 뒤, 그리고 암호 입력을 취소했거나 노트북에 문제가 생긴 뒤 **다시 시도**를 누를 때뿐입니다.
 
 **창을 닫으면 연결이 끝납니다.** 창은 네트워크 설정을 되돌린 뒤에 닫힙니다. 연결을 유지하려면 창을 열어 두세요.
 
 | 창에 보이는 상태 | 할 일 |
 |---|---|
-| **휴대폰 승인 대기 중** | 양쪽 화면의 Connect 기기 코드와 노트북 IP가 같을 때만 휴대폰에서 **한 번 승인**을 누르세요. |
+| **휴대폰에서 승인하세요** | 양쪽 화면의 기기 코드와 IP가 같을 때만 휴대폰에서 **한 번 승인**을 누르세요. |
 | **휴대폰을 찾지 못함** | 휴대폰에서 공유를 켜고 노트북을 그 Wi-Fi에 연결하세요. 휴대폰을 바꿨다면 **다른 휴대폰 등록**을 누르세요. |
-| **다시 연결 중…** 또는 **다시 시도 중…** | 처음에는 기다리면 됩니다. 계속되면 휴대폰이 가까이 있고 공유 중인지 확인하세요. |
+| **느림** | 휴대폰의 zRelay에서 **화면을 켠 채 어둡게**를 켜거나 휴대폰을 더 가까이 두세요. |
+| **다시 연결 중** | 처음에는 기다리면 됩니다. 계속되면 휴대폰이 가까이 있고 공유 중인지 확인하세요. |
 | **네트워크 경로를 설정하지 못함** | 다른 VPN을 끄세요. 노트북은 계속 시도합니다. **지금 다시 시도**를 누르면 기다리는 시간이 줄어듭니다. |
 | **DNS를 설정하지 못함** | systemd-resolved와 로컬 DNS 스텁을 켜고 다른 VPN을 끄세요. 노트북은 계속 시도합니다. |
 | **네트워크 어댑터가 시작되지 않음** | 다른 VPN과 따로 실행 중인 zRelay를 종료하세요. `/dev/net/tun`이 있는지도 확인하세요. |

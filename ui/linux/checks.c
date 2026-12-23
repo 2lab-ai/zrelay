@@ -23,88 +23,144 @@ static char *report(guint us, guint active, guint64 up, guint64 down, guint udp)
 #define UP ASKED CONNECTS TUNNELS "+60\n" FLOW("13000") "+1\n"
 #define MISSED "+3\n* 0 6 3630000 39600000 2\n"
 #define LOST_PHONE UP "disconnected !lost-phone\n"
-#define SPEEDS " | + All apps ↓ 1.2 MB/s   ↑ 110 KB/s | "
 
 // A small laptop screen.
 #define SMALL_WIDTH 1366
 #define SMALL_HEIGHT 768
 
-// Mark and title, this laptop, phone, Internet, buttons.
-typedef struct { const char *name, *steps, *row, *ko; } Scene;
+// The path is one mark for laptop, phone and Internet, and the response time.
+// The words are what a screen reader announces.
+typedef struct { const char *name, *steps, *path, *buttons, *en, *ko; } Scene;
 static const Scene scenes[] = {
-    {"idle", "", "- Not connected | - Ready | - Not connected | - Not checked | Connect", "연결 안 됨"},
-    {"searching", "searching \n+3", ". Looking for your phone… | - Ready | . Looking | - Not checked | Cancel", "휴대폰 찾는 중…"},
-    {"not-found", "searching \n+15", "! Phone not found | - Ready | ! Not found | - Not checked | Retry now, Cancel, Pair another phone", "휴대폰을 찾지 못함"},
-    {"pairing", "pairing ", ". Pair your phone | - Ready | . Waiting for the code | - Not checked | Pair, Cancel", "휴대폰 등록"},
-    {"code-malformed", "pairing \nbadcode", "! Check the code | - Ready | . Waiting for the code | - Not checked | Pair, Cancel", "코드 확인 필요"},
-    {"code-other-phone", "pairing \ncode\nsearching \ninvalid ", "! Check the code | - Ready | ! Code does not match | - Not checked | Pair, Cancel", "코드 확인 필요"},
-    {"code-not-found", "pairing \ncode\nsearching \n+15", "! Phone not found | - Ready | ! Not found | - Not checked | Enter the code again, Cancel", "휴대폰을 찾지 못함"},
-    {"approval", ASKED "+4", ". Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Cancel", "휴대폰 승인 대기 중"},
-    {"approval-again", UP "disconnected !lost-approval\n+1\n" ASKED "+4", ". Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Cancel", "휴대폰 승인 대기 중"},
-    {"approval-unreadable", "searching \napproval code", "! Allow on your phone | + On the phone’s Wi-Fi | . Waiting for approval | - Not checked | Retry, Cancel", "휴대폰 승인 대기 중"},
-    {"password", ASKED "+4\n" CONNECTS "+1", ". Connecting… | . Waiting for the password | + Allowed | - Not checked | Cancel", "연결 중…"},
-    {"password-waiting", ASKED "+4\n" CONNECTS "+14", ". Connecting… | . Waiting for the password | + Allowed | - Not checked | Cancel", "연결 중…"},
-    {"connecting", "searching \n" CONNECTS, ". Connecting… | . Setting up | + Found | - Not checked | Cancel", "연결 중…"},
-    {"connected-first", ASKED CONNECTS TUNNELS "+1", "+ Connected · All apps | + All apps | . Waiting for a reply | - Not checked | Disconnect", "연결됨 · 모든 앱"},
-    {"connected", UP, "+ Connected · All apps" SPEEDS "+ Connected 13 ms | + In use 6 connections | Disconnect", "연결됨 · 모든 앱"},
-    {"connected-long", ASKED CONNECTS TUNNELS "+45296\n* 9000 128 0 0 40\n+3\n* 188000 128 298000000 2984000000 40",
-     "+ Connected · All apps | + All apps ↓ 994.7 MB/s   ↑ 99.3 MB/s | + Connected 188 ms | + In use 128 connections | Disconnect", "연결됨 · 모든 앱"},
-    {"connected-quiet", ASKED CONNECTS TUNNELS "* 15000 0 0 0 0\n+3\n* 14000 1 300 200 1",
-     "+ Connected · All apps | + All apps ↓ 67 B/s   ↑ 100 B/s | + Connected 14 ms | - Not checked 1 connection | Disconnect", "연결됨 · 모든 앱"},
-    {"slow", ASKED CONNECTS TUNNELS FLOW("640000"), "! Connected · Slow" SPEEDS "! Slow 640 ms | + In use 6 connections | Disconnect", "연결됨 · 느림"},
-    {"very-slow", ASKED CONNECTS TUNNELS FLOW("1240000"), "! Connected · Slow" SPEEDS "! Very slow 1.2 s | + In use 6 connections | Disconnect", "연결됨 · 느림"},
-    {"crowded", ASKED CONNECTS TUNNELS "* 13000 32000 3300000 36000000 31000\n+3\n* 13000 32000 3630000 39600000 31000",
-     "! Connected · Crowded" SPEEDS "+ Connected 13 ms | ! Near the limit 32000 / 32768 | Disconnect", "연결됨 · 혼잡"},
-    {"one-miss", UP MISSED, "+ Connected · All apps | + All apps ↓ 0 B/s   ↑ 0 B/s | ! Timed out | + In use 6 connections | Disconnect", "연결됨 · 모든 앱"},
-    {"silent", UP MISSED MISSED, "x Phone is not replying | + All apps | x Not replying · last reply 7 s ago | - Not checked | Disconnect", "휴대폰 응답 없음"},
-    {"no-status", UP "+12", ". Checking the connection… | + All apps | . Checking · last reply 13 s ago | - Not checked | Disconnect", "연결 확인 중…"},
+    {"idle", "", "", "Connect",
+     "Not connected. Join this laptop to the phone’s Wi-Fi first.", "연결 안 됨. 먼저 이 노트북을 휴대폰 Wi-Fi에 연결하세요."},
+    {"searching", "searching \n+3", "", "Cancel",
+     "Looking for your phone.", "휴대폰 찾는 중."},
+    {"not-found", "searching \n+15", "", "Retry now, Cancel, Pair another phone",
+     "Phone not found. Turn on sharing on the phone and join its Wi-Fi on this laptop.", "휴대폰을 찾지 못함. 휴대폰에서 공유를 켜고 이 노트북을 그 Wi-Fi에 연결하세요."},
+    {"pairing", "pairing ", "", "Pair, Cancel",
+     "Pair your phone.", "휴대폰 등록."},
+    {"code-malformed", "pairing \nbadcode", "", "Pair, Cancel",
+     "Check the code. The code has 12 characters, 0–9 and A–F.", "코드 확인 필요. 코드는 숫자와 A~F로 된 12자리입니다."},
+    {"code-other-phone", "pairing \ncode\nsearching \ninvalid ", "", "Pair, Cancel",
+     "Check the code. The phone on this Wi-Fi has a different code.", "코드 확인 필요. 이 Wi-Fi에 있는 휴대폰의 코드와 다릅니다."},
+    {"code-not-found", "pairing \ncode\nsearching \n+15", "", "Enter the code again, Cancel",
+     "Phone not found. Check the code and join the phone’s Wi-Fi on this laptop.", "휴대폰을 찾지 못함. 코드를 확인하고 이 노트북을 휴대폰 Wi-Fi에 연결하세요."},
+    {"approval", ASKED "+4", "", "Cancel",
+     "Allow on your phone. Device code 12CD-3456-78EF, IP 192.168.49.212. Allow only if both match.", "휴대폰에서 승인하세요. 기기 코드 12CD-3456-78EF, IP 192.168.49.212. 둘 다 같을 때만 승인하세요."},
+    {"approval-again", UP "disconnected !lost-approval\n+1\n" ASKED "+4", "", "Cancel",
+     "Allow on your phone. Device code 12CD-3456-78EF, IP 192.168.49.212. Allow only if both match.", "휴대폰에서 승인하세요. 기기 코드 12CD-3456-78EF, IP 192.168.49.212. 둘 다 같을 때만 승인하세요."},
+    {"approval-unreadable", "searching \napproval code", "", "Retry, Cancel",
+     "Device code not available. Do not allow this laptop on the phone.", "기기 코드를 표시할 수 없음. 휴대폰에서 이 노트북을 승인하지 마세요."},
+    {"password", ASKED "+4\n" CONNECTS "+1", "", "Cancel",
+     "Allow zRelay-Connect. The administrator password also covers reconnecting until you disconnect.", "zRelay-Connect를 허용하세요. 관리자 암호는 연결을 해제할 때까지 다시 연결할 때도 적용됩니다."},
+    {"connecting", "searching \n" CONNECTS, "", "Cancel",
+     "Connecting. If this laptop asks for the administrator password, it also covers reconnecting until you disconnect.", "연결 중. 이 노트북이 관리자 암호를 물으면, 그 암호는 연결을 해제할 때까지 다시 연결할 때도 적용됩니다."},
 
-    {"lost-phone", LOST_PHONE "+6", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-phone-long", LOST_PHONE "+75", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel", "다시 연결 중…"},
-    {"lost-session", UP "disconnected !lost-session\n+1", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-unconfirmed", UP "disconnected !lost-unconfirmed\n+6", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-unconfirmed-long", UP "disconnected !lost-unconfirmed\n+75", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel", "다시 연결 중…"},
-    {"lost-approval", UP "disconnected !lost-approval\n+1", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-setup", UP "disconnected !setup-failed\n+6", ". Reconnecting… | ! Not set up | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-helper", UP "disconnected !helper-stopped\n+6", ". Reconnecting… | ! Stopped | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-helper-silent", UP "disconnected !helper-silent\n+6", ". Reconnecting… | ! No reply | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-other", UP "disconnected Something else is wrong.\n+6", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-retry", LOST_PHONE "+75\nretry\nsearching \n+2", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"lost-retry-long", LOST_PHONE "+75\nretry\nsearching \n+25", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel", "다시 연결 중…"},
-    {"lost-allowed-again", UP "disconnected !lost-session\n+1\n" ASKED "+4\n" CONNECTS "+1", ". Reconnecting… | . Setting up | + Found | - Not checked | Cancel", "다시 연결 중…"},
-    {"first-lost", "searching \ndisconnected !lost-phone\n+4", ". Trying again… | - Ready | . Trying again | - Not checked | Cancel", "다시 시도 중…"},
-    {"first-lost-long", "searching \ndisconnected !lost-phone\n+25", ". Trying again… | - Ready | . Trying again | - Not checked | Retry now, Cancel", "다시 시도 중…"},
+    {"connected-first", ASKED CONNECTS TUNNELS "+1", "+.-", "Disconnect, Details",
+     "Connected.", "연결됨."},
+    {"connected", UP, "+++ 13 ms", "Disconnect, Details",
+     "Connected.", "연결됨."},
+    {"connected-quiet", ASKED CONNECTS TUNNELS "* 15000 0 0 0 0\n+3\n* 14000 1 300 200 1", "++- 14 ms", "Disconnect, Details",
+     "Connected.", "연결됨."},
+    {"one-miss", UP MISSED, "+.+", "Disconnect, Details",
+     "Connected.", "연결됨."},
+    {"slow", ASKED CONNECTS TUNNELS FLOW("640000"), "+!+ 640 ms", "Disconnect, Details",
+     "Slow. In zRelay on the phone, turn on “Keep the screen on, dimmed”.", "느림. 휴대폰의 zRelay에서 ‘화면을 켠 채 어둡게’를 켜세요."},
+    {"crowded", ASKED CONNECTS TUNNELS "* 13000 32000 3300000 36000000 31000\n+3\n* 13000 32000 3630000 39600000 31000", "++! 13 ms", "Disconnect, Details",
+     "Too many connections. Pause apps that use a lot of traffic.", "연결이 너무 많음. 통신량이 많은 앱을 잠시 멈추세요."},
+    {"silent", UP MISSED MISSED, "+x-", "Disconnect, Details",
+     "Phone is not replying.", "휴대폰 응답 없음."},
+    {"no-status", UP "+12", "+.-", "Disconnect, Details",
+     "Checking the connection.", "연결 확인 중."},
+    {"browser", "searching \n" CONNECTS "browser 192.168.49.1\n+95", "++-", "Disconnect",
+     "Only the browser is connected. Use the browser window that zRelay opened.", "브라우저만 연결됨. zRelay가 연 브라우저 창을 사용하세요."},
 
-    {"data-limit", ASKED "error !data-limit", "x Phone data limit reached | - Ready | x Limit reached | - Not checked | Cancel", "휴대폰 데이터 한도 도달"},
-    {"data-limit-long", ASKED "error !data-limit\n+25", "x Phone data limit reached | - Ready | x Limit reached | - Not checked | Retry now, Cancel", "휴대폰 데이터 한도 도달"},
-    {"cannot-allow", ASKED "error !cannot-allow", "x Phone cannot allow laptops now | - Ready | x No approval | - Not checked | Cancel", "휴대폰에서 승인할 수 없음"},
-    {"not-confirmed", ASKED "error !not-confirmed", "x Approval not confirmed | - Ready | x Not confirmed | - Not checked | Cancel", "승인을 확인하지 못함"},
-    {"phone-update", "searching \nerror !phone-update", "x Phone app needs an update | - Ready | x Update needed | - Not checked | Cancel", "휴대폰 앱 업데이트 필요"},
-    {"routes", ASKED CONNECTS "error !routes", "x Network routes not set | x Not set up | - Not connected | - Not checked | Retry now, Cancel", "네트워크 경로를 설정하지 못함"},
-    {"dns", ASKED CONNECTS "error !dns", "x DNS not set | x No DNS | - Not connected | - Not checked | Retry now, Cancel", "DNS를 설정하지 못함"},
-    {"adapter", ASKED CONNECTS "error !adapter", "x Network adapter did not start | x No adapter | - Not connected | - Not checked | Retry now, Cancel", "네트워크 어댑터가 시작되지 않음"},
-    {"routes-retry", ASKED CONNECTS "error !routes\n+25\nretry\nsearching \n" CONNECTS, ". Connecting… | . Setting up | + Found | - Not checked | Cancel", "연결 중…"},
+    {"lost-phone", LOST_PHONE "+6", "-x-", "Cancel",
+     "Reconnecting. Phone: No reply.", "다시 연결 중. 휴대폰: 응답 없음."},
+    {"lost-phone-long", LOST_PHONE "+75", "-x-", "Retry now, Cancel",
+     "Reconnecting. Phone: No reply. Check that the phone is near and still sharing.", "다시 연결 중. 휴대폰: 응답 없음. 휴대폰이 가까이 있고 공유 중인지 확인하세요."},
+    {"lost-session", UP "disconnected !lost-session\n+1", "-x-", "Cancel",
+     "Reconnecting. Phone: Sharing restarted.", "다시 연결 중. 휴대폰: 공유 다시 시작됨."},
+    {"lost-unconfirmed", UP "disconnected !lost-unconfirmed\n+6", "-x-", "Cancel",
+     "Reconnecting. Phone: Not confirmed.", "다시 연결 중. 휴대폰: 확인 안 됨."},
+    {"lost-unconfirmed-long", UP "disconnected !lost-unconfirmed\n+75", "-x-", "Retry now, Cancel",
+     "Reconnecting. Phone: Not confirmed. Stop sharing on the phone and start again.", "다시 연결 중. 휴대폰: 확인 안 됨. 휴대폰에서 공유를 껐다 켜세요."},
+    {"lost-approval", UP "disconnected !lost-approval\n+1", "-x-", "Cancel",
+     "Reconnecting. Phone: Not allowed.", "다시 연결 중. 휴대폰: 승인 안 됨."},
+    {"lost-setup", UP "disconnected !setup-failed\n+25", "x--", "Retry now, Cancel",
+     "Reconnecting. This laptop: Not set up.", "다시 연결 중. 이 노트북: 설정 안 됨."},
+    {"lost-helper", UP "disconnected !helper-stopped\n+6", "x--", "Cancel",
+     "Reconnecting. This laptop: Stopped.", "다시 연결 중. 이 노트북: 중단됨."},
+    {"lost-helper-silent", UP "disconnected !helper-silent\n+6", "x--", "Cancel",
+     "Reconnecting. This laptop: No reply.", "다시 연결 중. 이 노트북: 응답 없음."},
+    {"lost-other", UP "disconnected Something else is wrong.\n+6", "-.-", "Cancel",
+     "Reconnecting. Something else is wrong.", "다시 연결 중. Something else is wrong."},
+    {"lost-retry", LOST_PHONE "+75\nretry\nsearching \n+2", "-.-", "Cancel",
+     "Reconnecting.", "다시 연결 중."},
+    {"lost-retry-long", LOST_PHONE "+75\nretry\nsearching \n+25", "-.-", "Retry now, Cancel",
+     "Reconnecting. Check that the phone is near and still sharing.", "다시 연결 중. 휴대폰이 가까이 있고 공유 중인지 확인하세요."},
+    {"lost-allowed-again", UP "disconnected !lost-session\n+1\n" ASKED "+4\n" CONNECTS "+1", ".+-", "Cancel",
+     "Reconnecting.", "다시 연결 중."},
+    {"first-lost", "searching \ndisconnected !lost-phone\n+4", "-x-", "Cancel",
+     "Connecting. Phone: No reply.", "연결 중. 휴대폰: 응답 없음."},
+    {"first-lost-long", "searching \ndisconnected !lost-phone\n+25", "-x-", "Retry now, Cancel",
+     "Connecting. Phone: No reply. Check that the phone is near and still sharing.", "연결 중. 휴대폰: 응답 없음. 휴대폰이 가까이 있고 공유 중인지 확인하세요."},
+    {"browser-lost", "searching \n" CONNECTS "browser 192.168.49.1\n+95\ndisconnected \n+6", "-.-", "Cancel",
+     "Reconnecting.", "다시 연결 중."},
 
-    {"blocked", ASKED "error !blocked", "x Blocked on the phone | - Ready | x Blocked | - Not checked | Retry, Cancel", "휴대폰에서 차단됨"},
-    {"no-password", ASKED CONNECTS "+9\nerror !no-password", "x Administrator password needed | x No permission | - Not connected | - Not checked | Retry, Cancel", "관리자 암호 필요"},
-    {"setup-failed", ASKED CONNECTS "error !setup-failed", "x Laptop setup did not finish | x Not set up | - Not connected | - Not checked | Retry, Cancel", "노트북 설정이 끝나지 않음"},
-    {"helper-stopped", UP "error !helper-stopped", "x Connection stopped on this laptop | x Stopped | - Not connected | - Not checked | Retry, Cancel", "이 노트북에서 연결이 중단됨"},
-    {"cleanup", UP "error !cleanup", "x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Retry, Cancel", "네트워크 설정 복구를 확인하지 못함"},
-    {"lost-contact", UP "error !lost-contact", "x Phone connection lost | - Ready | x No reply | - Not checked | Retry, Cancel", "휴대폰과 연결 끊김"},
-    {"no-browser", "searching \n" CONNECTS "error !no-browser", "x No browser found | x No browser | - Not connected | - Not checked | Retry, Cancel", "브라우저를 찾지 못함"},
-    {"error", "searching \nerror <b>Setup page</b> returned HTTP 503 & closed", "x Connection issue | x Not connected | - Not connected | - Not checked | Retry, Cancel", "연결 문제"},
+    {"data-limit", ASKED "error !data-limit", "", "Cancel",
+     "Phone data limit reached. Raise the data limit in zRelay on the phone.", "휴대폰 데이터 한도 도달. 휴대폰의 zRelay에서 데이터 한도를 늘리세요."},
+    {"data-limit-long", ASKED "error !data-limit\n+25", "", "Retry now, Cancel",
+     "Phone data limit reached. Raise the data limit in zRelay on the phone.", "휴대폰 데이터 한도 도달. 휴대폰의 zRelay에서 데이터 한도를 늘리세요."},
+    {"cannot-allow", ASKED "error !cannot-allow", "", "Cancel",
+     "Phone cannot allow laptops now. Turn on All apps on the phone and start sharing again.", "휴대폰에서 승인할 수 없음. 휴대폰에서 모든 앱을 켜고 공유를 다시 시작하세요."},
+    {"not-confirmed", ASKED "error !not-confirmed", "", "Cancel, Details",
+     "Approval not confirmed. Block this laptop on the phone, unblock it and allow the new request.", "승인을 확인하지 못함. 휴대폰에서 이 노트북을 차단했다가 차단 해제한 뒤 새 요청을 승인하세요."},
+    {"phone-update", "searching \nerror !phone-update", "", "Cancel",
+     "Phone app needs an update. Update zRelay on the phone and start sharing again.", "휴대폰 앱 업데이트 필요. 휴대폰의 zRelay를 업데이트하고 공유를 다시 시작하세요."},
+    {"routes", ASKED CONNECTS "error !routes", "", "Retry now, Cancel, Details",
+     "Network routes not set. Turn off other VPNs on this laptop.", "네트워크 경로를 설정하지 못함. 이 노트북에서 다른 VPN을 끄세요."},
+    {"dns", ASKED CONNECTS "error !dns", "", "Retry now, Cancel, Details",
+     "DNS not set. Turn on systemd-resolved and turn off other VPNs.", "DNS를 설정하지 못함. systemd-resolved를 켜고 다른 VPN을 끄세요."},
+    {"adapter", ASKED CONNECTS "error !adapter", "", "Retry now, Cancel, Details",
+     "Network adapter did not start. Quit other VPNs and other copies of zRelay.", "네트워크 어댑터가 시작되지 않음. 다른 VPN과 따로 실행 중인 zRelay를 종료하세요."},
+    {"routes-retry", ASKED CONNECTS "error !routes\n+25\nretry\nsearching \n" CONNECTS, "", "Cancel",
+     "Connecting.", "연결 중."},
 
-    {"running", "fatal !running\ncrash", "x Connect is already running | x In use elsewhere | - Not connected | - Not checked | Retry", "Connect가 이미 실행 중"},
-    {"record", "fatal !record\ncrash", "x Saved phone is unreadable | x Pairing needed | - Not connected | - Not checked | Pair again", "저장된 휴대폰을 읽을 수 없음"},
-    {"cleanup-at-end", UP "stop\nfatal !cleanup\ncrash", "x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Retry", "네트워크 설정 복구를 확인하지 못함"},
-    {"missing", "missing", "x zRelay-Connect did not start | x Not started | - Not connected | - Not checked | Retry", "zRelay-Connect를 시작하지 못함"},
-    {"stopped", UP "crash", "x Connect stopped unexpectedly | x Stopped | - Not connected | - Not checked | Retry", "Connect가 예기치 않게 종료됨"},
+    {"blocked", ASKED "error !blocked", "", "Retry, Cancel, Details",
+     "Blocked on the phone. Unblock this laptop in zRelay on the phone.", "휴대폰에서 차단됨. 휴대폰의 zRelay에서 이 노트북을 차단 해제하세요."},
+    {"no-password", ASKED CONNECTS "+9\nerror !no-password", "", "Retry, Cancel, Details",
+     "Administrator password needed.", "관리자 암호 필요."},
+    {"setup-failed", ASKED CONNECTS "error !setup-failed", "", "Retry, Cancel, Details",
+     "Laptop setup did not finish.", "노트북 설정이 끝나지 않음."},
+    {"helper-stopped", UP "error !helper-stopped", "", "Retry, Cancel",
+     "Connection stopped on this laptop.", "이 노트북에서 연결이 중단됨."},
+    {"cleanup", UP "error !cleanup", "", "Retry, Cancel",
+     "Network settings not confirmed. If this laptop is offline without zRelay, restart it.", "네트워크 설정 복구를 확인하지 못함. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요."},
+    {"lost-contact", UP "error !lost-contact", "", "Retry, Cancel",
+     "Phone connection lost. Check that the phone is near and still sharing.", "휴대폰과 연결 끊김. 휴대폰이 가까이 있고 공유 중인지 확인하세요."},
+    {"no-browser", "searching \n" CONNECTS "error !no-browser", "", "Retry, Cancel",
+     "No browser found. Install Chrome, Chromium or Edge, or turn on All apps on the phone.", "브라우저를 찾지 못함. Chrome, Chromium, Edge 중 하나를 설치하거나 휴대폰에서 모든 앱을 켜세요."},
+    {"error", "searching \nerror <b>Setup page</b> returned HTTP 503 & closed", "", "Retry, Cancel",
+     "Connection issue. <b>Setup page</b> returned HTTP 503 & closed", "연결 문제. <b>Setup page</b> returned HTTP 503 & closed"},
 
-    {"browser", "searching \n" CONNECTS "browser 192.168.49.1\n+95", "+ Connected · Browser only | + Separate browser window | + Browser only | - Not checked | Disconnect", "연결됨 · 브라우저만"},
-    {"browser-lost", "searching \n" CONNECTS "browser 192.168.49.1\n+95\ndisconnected \n+6", ". Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel", "다시 연결 중…"},
-    {"disconnecting", UP "stop", ". Disconnecting… | . Restoring settings | - Not connected | - Not checked", "연결 해제 중…"},
-    {"still-checking", UP "quit\n+45", "x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Quit zRelay", "네트워크 설정 복구를 확인하지 못함"},
-    {"quitting", UP "quit", ". Quitting… | . Restoring settings | - Not connected | - Not checked", "종료 중…"},
+    {"running", "fatal !running\ncrash", "", "Retry",
+     "Connect is already running. Quit the other zRelay Connect on this laptop.", "Connect가 이미 실행 중. 이 노트북에서 실행 중인 다른 zRelay Connect를 종료하세요."},
+    {"record", "fatal !record\ncrash", "", "Pair again",
+     "Saved phone is unreadable.", "저장된 휴대폰을 읽을 수 없음."},
+    {"cleanup-at-end", UP "stop\nfatal !cleanup\ncrash", "", "Retry",
+     "Network settings not confirmed. If this laptop is offline without zRelay, restart it.", "네트워크 설정 복구를 확인하지 못함. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요."},
+    {"missing", "missing", "", "Retry",
+     "zRelay-Connect did not start. Keep all files of the ZIP in one folder and allow zRelay-Connect to run.", "zRelay-Connect를 시작하지 못함. ZIP의 파일을 모두 한 폴더에 두고 zRelay-Connect에 실행 권한을 주세요."},
+    {"stopped", UP "crash", "", "Retry",
+     "Connect stopped unexpectedly. If this laptop is offline without zRelay, restart it.", "Connect가 예기치 않게 종료됨. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요."},
+    {"disconnecting", UP "stop", "", "",
+     "Disconnecting.", "연결 해제 중."},
+    {"quitting", UP "quit", "", "",
+     "Quitting.", "종료 중."},
+    {"still-checking", UP "quit\n+45", "", "Quit zRelay",
+     "Network settings not confirmed. If this laptop is offline without zRelay, restart it.", "네트워크 설정 복구를 확인하지 못함. zRelay 없이도 인터넷이 안 되면 노트북을 다시 시작하세요."},
 };
 
 static gint64 test_clock;
@@ -162,20 +218,19 @@ static void look(Status *s, const char *steps, View *v) {
     status_view(s, test_clock, v);
 }
 
-// What a person sees apart from the sentence.
-static char *row(const View *v) {
+static char *path_row(const View *v) {
     static const char marks[] = {[UNKNOWN] = '-', [WAITING] = '.', [GOOD] = '+', [ATTENTION] = '!', [BROKEN] = 'x'};
-    GString *out = g_string_new(NULL);
-    g_string_append_printf(out, "%c %s", marks[v->mark], v->title);
-    for (int i = 0; i < HOPS; i++)
-        g_string_append_printf(out, " | %c %s%s%s", marks[v->hops[i].mark], v->hops[i].word, *v->hops[i].value ? " " : "", v->hops[i].value);
-    const char *const buttons[] = {v->action_label, v->stop_label, v->other_phone ? TR("Pair another phone", "다른 휴대폰 등록") : NULL};
-    const char *before = " | ";
-    for (guint i = 0; i < G_N_ELEMENTS(buttons); i++) {
-        if (!buttons[i]) continue;
-        g_string_append_printf(out, "%s%s", before, buttons[i]);
-        before = ", ";
-    }
+    if (!v->path) return g_strdup("");
+    return g_strdup_printf("%c%c%c%s%s", marks[v->hops[LAPTOP]], marks[v->hops[PHONE]], marks[v->hops[INTERNET]],
+                           *v->reading ? " " : "", v->reading);
+}
+
+// The one button that is filled comes first.
+static char *button_row(const View *v) {
+    GString *out = g_string_new(v->action_label);
+    const char *const others[] = {v->stop_label, v->other_phone ? TR("Pair another phone", "다른 휴대폰 등록") : NULL, v->details ? TR("Details", "자세히") : NULL};
+    for (guint i = 0; i < G_N_ELEMENTS(others); i++)
+        if (others[i]) g_string_append_printf(out, "%s%s", out->len ? ", " : "", others[i]);
     return g_string_free(out, FALSE);
 }
 
@@ -211,7 +266,7 @@ static void open_panel(gboolean dark) {
         g_application_register(G_APPLICATION(application), NULL, NULL);
     }
     if (panel.window) gtk_widget_destroy(panel.window);
-    panel = (Panel){.limit = SMALL_HEIGHT};
+    panel = (Panel){0};
     panel_build(application, NULL);
     gtk_widget_show(panel.window);
     settle();
@@ -280,10 +335,8 @@ static void test_stats(void) {
     LinkStats row;
     g_autofree char *good = stats(NULL, NULL);
     g_assert(link_stats_parse(good, &row));
-    g_assert(row.mux && row.phone_us == 13000 && row.active == 6 && row.pending == 2 && row.dns == 1 && row.limit == 32768);
-    g_assert(row.busy == 7 && row.lanes == 2 && row.up == 3300000 && row.down == 36000000 && row.tcp == 4 && row.udp == 2);
-    g_assert_cmpstr(row.iface, ==, "zrelay0");
-    g_assert_cmpstr(row.link, ==, "wlan0");
+    g_assert(row.phone_us == 13000 && row.active == 6 && row.pending == 2 && row.limit == 32768);
+    g_assert(row.up == 3300000 && row.down == 36000000 && row.tcp == 4);
     for (gsize i = 0; i < strlen(good); i++) {
         g_autofree char *part = g_strndup(good, i);
         g_assert(!link_stats_parse(part, &row));
@@ -319,11 +372,11 @@ static void test_stats(void) {
 // ---- what happens to a session
 
 // A sentence that the window explains reaches its words in both languages, and
-// a scene shows each way in which it can appear.
+// a scene shows it.
 static void test_reasons(void) {
     for (guint i = 0; i < reason_count; i++) {
         const Reason *why = &reasons[i];
-        gboolean error = !why->title.en, again = !why->again.en;
+        gboolean shown = FALSE;
         for (guint k = 0; k < G_N_ELEMENTS(why->engine) && why->engine[k].en; k++) {
             g_autofree char *en = clean_text(why->engine[k].en), *ko = clean_text(why->engine[k].ko);
             g_assert(reason_for(en) == why && reason_for(ko) == why);
@@ -332,11 +385,10 @@ static void test_reasons(void) {
             Status s = {0};
             View v;
             stage(&s, scenes[n].steps, &v);
-            if (s.reason == why && (s.phase == TROUBLE || s.phase == FAILURE)) error = TRUE;
-            if (s.reason == why && s.phase == LOST) again = TRUE;
+            shown |= s.reason == why && (s.phase == LOST || why->title.en);
             status_clear(&s);
         }
-        if (!error || !again) g_error("no scene shows \"%s\"", why->name);
+        if (!shown) g_error("no scene shows \"%s\"", why->name);
     }
 }
 
@@ -378,130 +430,103 @@ static void test_password(void) {
         {ASKS, UP "error !lost-session\nretry\nsearching \n" CONNECTS},
         {ASKS, UP "error !lost-approval\nretry\nsearching \n" CONNECTS},
     };
-    const char *password = TR("password", "암호"), *covers = TR("This also covers reconnecting to this phone until you disconnect.",
-                                                              "연결을 해제할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다.");
+    const char *covers = TR("password also covers reconnecting until you disconnect.", "암호는 연결을 해제할 때까지 다시 연결할 때도 적용됩니다.");
+    const char *might = TR("password, it also covers reconnecting until you disconnect.", covers);
     for (gsize i = 0; i < G_N_ELEMENTS(trials); i++) {
         Status s = {0};
         View v;
         g_assert(stage(&s, trials[i].steps, &v));
         if (s.prompt != trials[i].want) g_error("password trial %d: %d, expected %d", (int)i, s.prompt, trials[i].want);
-        for (int later = 0; later < 2; later++) {
-            gboolean named = strstr(v.sentence, password) != NULL;
-            g_assert_cmpint(named, ==, s.prompt != ASKS_NOT);
-            g_assert_cmpint(strstr(v.sentence, covers) != NULL, ==, named);
-            g_assert_cmpint(strstr(v.sentence, TR("If this laptop asks", "물으면")) != NULL, ==, s.prompt == ASKS_MAYBE);
-            g_assert_cmpint(strstr(v.sentence, TR("behind other windows", "다른 창 뒤")) != NULL, ==, later && s.prompt == ASKS);
-            look(&s, "+10", &v);
-        }
-        // The next request of the phone says the same.
-        look(&s, "approval 12CD-3456-78EF · 192.168.49.212", &v);
-        g_assert_cmpint(strstr(v.sentence, password) != NULL, ==, s.prompt != ASKS_NOT);
+        g_assert_cmpint(!strcmp(v.title, TR("Allow zRelay-Connect", "zRelay-Connect를 허용하세요")), ==, s.prompt == ASKS);
+        if (s.prompt == ASKS_NOT) g_assert_cmpstr(v.sentence, ==, "");
+        else g_assert(g_str_has_suffix(v.sentence, s.prompt == ASKS ? covers : might));
         status_clear(&s);
     }
 }
 
-// The largest numbers that the parser accepts still fit.
-static void test_largest(void) {
-#define LARGEST(bytes) "@zrelay\tlinkstats\t{\"v\":1,\"phoneUs\":1500000,\"via\":\"mux\",\"active\":32768,\"pending\":32768," \
-        "\"dns\":32768,\"limit\":32768,\"busy\":18446744073709551615,\"lanes\":4,\"iface\":\"utunABCDEF12345\",\"link\":\"enp0ABCDEF12345\"," \
-        "\"primary\":true,\"up\":" bytes ",\"down\":" bytes ",\"tcp\":0,\"udp\":32768,\"udpShared\":true}"
+// The longest message of the engine still fits.
+static void test_longest(void) {
     Status s = {0};
     View v;
-    int before, after;
-    gtk_window_get_size(GTK_WINDOW(panel.window), &before, NULL);
-    g_assert(stage(&s, ASKED CONNECTS TUNNELS "+2000000", &v) && status_event(&s, LARGEST("0"), test_clock));
-    test_clock += SECOND;
-    g_assert(status_event(&s, LARGEST("18446744073709551615"), test_clock));
-    status_view(&s, test_clock, &v);
+    int width, after, height;
+    GString *steps = g_string_new("searching \nerror ");
+    for (int i = 0; i < TEXT_MOST; i++) g_string_append(steps, i % 8 == 7 ? " " : "가");
+    gtk_window_get_size(GTK_WINDOW(panel.window), &width, NULL);
+    stage(&s, steps->str, &v);
     panel_show(&s, &v);
     settle();
-    gtk_window_get_size(GTK_WINDOW(panel.window), &after, NULL);
-    g_assert_cmpstr(v.hops[LAPTOP].value, ==, "↓ 18.4 EB/s   ↑ 18.4 EB/s");
-    g_assert_cmpstr(v.clock, ==, "555:33:21");
-    g_assert_cmpint(before, ==, after);
-    look(&s, "disconnected !lost-phone\n+2000000", &v);
-    panel_show(&s, &v);
-    settle();
-    gtk_window_get_size(GTK_WINDOW(panel.window), &after, NULL);
-    g_assert_cmpstr(v.clock, ==, TR("Lost 555:33:20 ago", "끊긴 지 555:33:20"));
-    g_assert_cmpint(before, ==, after);
+    gtk_window_get_size(GTK_WINDOW(panel.window), &after, &height);
+    g_assert_cmpint(g_utf8_strlen(v.sentence, -1), >=, TEXT_MOST - 1);
+    g_assert_cmpint(after, ==, width);
+    g_assert_cmpint(height, <=, SMALL_HEIGHT);
+    g_string_free(steps, TRUE);
     status_clear(&s);
 }
 
 static void test_readings(void) {
     Status s = {0};
     View v;
-    // Rates need two reports. Before that, a dash and not a zero.
     stage(&s, ASKED CONNECTS TUNNELS "+3\n* 13000 6 3300000 36000000 2", &v);
-    g_assert(!*v.hops[LAPTOP].value && v.hops[INTERNET].mark == UNKNOWN);
-    g_assert_cmpstr(v.hops[PHONE].value, ==, "13 ms");
+    g_assert(v.hops[INTERNET] == UNKNOWN);
+    g_assert_cmpstr(v.reading, ==, "13 ms");
     look(&s, "+3\n* 199000 6 3630000 39600000 2", &v);
-    g_assert_cmpstr(v.hops[LAPTOP].value, ==, "↓ 1.2 MB/s   ↑ 110 KB/s");
-    g_assert_cmpstr(v.hops[INTERNET].value, ==, TR("6 connections", "연결 6개"));
-    g_assert(v.mark == GOOD && v.hops[INTERNET].mark == GOOD);
-    g_assert_cmpstr(v.clock, ==, "0:06");
+    g_assert_cmpstr(v.reading, ==, "199 ms");
+    g_assert(v.mark == GOOD && v.hops[INTERNET] == GOOD);
     look(&s, "+3\n* 200000 6 3630000 39600000 2", &v);
-    g_assert(v.mark == ATTENTION && strstr(v.sentence, TR("“Keep the screen on, dimmed”", "‘화면을 켠 채 어둡게’")));
-    // Counters that start over, and a gap, give no rate.
-    look(&s, "+3\n* 13000 6 10 20 2", &v);
-    g_assert(!*v.hops[LAPTOP].value);
-    look(&s, "+10\n* 13000 6 3630000 39600000 2", &v);
-    g_assert(!*v.hops[LAPTOP].value);
-    // No change is a known zero. Old traffic proves nothing about the Internet.
+    g_assert(v.mark == ATTENTION);
+    look(&s, "+3\n* 1240000 6 3630000 39600000 2", &v);
+    g_assert_cmpstr(v.reading, ==, "1.2 s");
+    // Old traffic proves nothing about the Internet, and neither do counters
+    // that start over, a gap or bytes without an open TCP connection.
+    look(&s, "+3\n* 13000 6 10 20 2\n+10\n* 13000 6 3630000 39600000 2", &v);
     for (int i = 0; i < 6; i++) look(&s, "+3\n* 13000 6 3630000 39600000 2", &v);
-    g_assert_cmpstr(v.hops[LAPTOP].value, ==, "↓ 0 B/s   ↑ 0 B/s");
-    g_assert(v.hops[INTERNET].mark == UNKNOWN);
-    // Neither do bytes without an open TCP connection.
+    g_assert(v.hops[INTERNET] == UNKNOWN);
     look(&s, "+3\n* 13000 6 3630000 49600000 6", &v);
-    g_assert(v.hops[INTERNET].mark == UNKNOWN);
+    g_assert(v.hops[INTERNET] == UNKNOWN);
 
     // One missed check is a reading, two are a break.
     look(&s, "+3\n* 0 6 3630000 49600000 2", &v);
-    g_assert(v.mark == GOOD && v.hops[PHONE].mark == ATTENTION && !*v.hops[PHONE].value);
+    g_assert(v.mark == GOOD && v.hops[PHONE] == WAITING && !*v.reading);
     look(&s, "+3\n* 0 6 3630000 49600000 2", &v);
-    g_assert(v.mark == BROKEN && v.hops[PHONE].mark == BROKEN && !v.action_label);
+    g_assert(v.mark == BROKEN && v.hops[PHONE] == BROKEN && !v.action_label);
     look(&s, "+3\n* 12000 6 3630000 49600000 2\n+8", &v);
     g_assert(v.mark == GOOD);
     look(&s, "+1", &v);
-    g_assert(v.mark == WAITING && !v.action_label && !*v.hops[PHONE].value);
+    g_assert(v.mark == WAITING && !v.action_label && !*v.reading);
     // No report at all, not even one.
     stage(&s, ASKED CONNECTS TUNNELS "+9", &v);
-    g_assert_cmpstr(v.hops[PHONE].word, ==, TR("Checking", "확인 중"));
+    g_assert(v.mark == WAITING && v.hops[PHONE] == WAITING);
     status_clear(&s);
 }
 
 static void test_recovery(void) {
     Status s = {0};
     View v;
-    stage(&s, LOST_PHONE, &v);
-    g_assert_cmpstr(v.clock, ==, TR("Lost 0:00 ago", "끊긴 지 0:00"));
-    look(&s, "+19", &v);
+    stage(&s, LOST_PHONE "+19", &v);
     g_assert(!v.action_label && v.stop_label);
     look(&s, "+1", &v);
     g_assert(v.action == RETRY_NOW);
-    // The command shows that it arrived, and the clock of the loss goes on.
+    // The command shows that it arrived.
     look(&s, "+1\nretry\nsearching \n+1", &v);
     g_assert(!v.action_label);
-    g_assert_cmpstr(v.clock, ==, TR("Lost 0:22 ago", "끊긴 지 0:22"));
     look(&s, "+19", &v);
     g_assert(v.action == RETRY_NOW);
-    // Neither an error nor a request on the way hides how long it has been.
+    // After an error and a request on the way it is still the same loss.
     look(&s, "error !data-limit\n+10\n" ASKED "+4\n" CONNECTS "+5", &v);
-    g_assert_cmpstr(v.clock, ==, TR("Lost 1:00 ago", "끊긴 지 1:00"));
+    g_assert_cmpstr(v.title, ==, TR("Reconnecting", "다시 연결 중"));
     // The engine goes from a reason to a tunnel without a word in between.
     static const char *const reasons_up[] = {"disconnected !lost-phone\n", "error !routes\n", "error !data-limit\n", "error !blocked\n"};
     for (gsize i = 0; i < G_N_ELEMENTS(reasons_up); i++) {
         g_autofree char *steps = g_strconcat(UP, reasons_up[i], "+30\n" TUNNELS "+1", NULL);
         g_assert(stage(&s, steps, &v));
-        g_assert(v.mark == GOOD && !s.lost && !s.failing && !s.message && s.prompt == ASKS_NOT && !*v.hops[PHONE].value);
-        g_assert_cmpstr(v.clock, ==, "0:01");
+        g_assert(v.mark == GOOD && !s.lost && !s.failing && !s.message && s.prompt == ASKS_NOT && !*v.reading);
     }
     // A link that goes away wins over what was wrong before.
     look(&s, "error !routes\n+30\ndisconnected !lost-phone\n+1", &v);
-    g_assert(v.mark == WAITING && strstr(v.sentence, TR("does not answer", "응답하지 않습니다")));
+    g_assert(v.mark == WAITING && v.hops[PHONE] == BROKEN && v.hops[LAPTOP] == UNKNOWN);
     // Another phone starts from nothing.
     look(&s, "pairing ", &v);
-    g_assert(v.entry && !*v.clock && !*s.code && !*s.phone);
+    g_assert(v.entry && !v.path && !s.lost && !*s.code);
     // Once the phone has answered, its code is known.
     static const char *const answers[] = {"approval x", "connecting x", "disconnected x", "error x"};
     for (gsize i = 0; i < G_N_ELEMENTS(answers); i++) {
@@ -546,7 +571,7 @@ static void test_recovery(void) {
     for (gsize i = 0; i < G_N_ELEMENTS(requests); i++) {
         g_autofree char *steps = g_strconcat("approval ", requests[i], NULL);
         stage(&s, steps, &v);
-        g_assert(s.phase == APPROVAL && !v.compare && !*s.code && !*s.laptop && strstr(v.sentence, TR("Do not allow", "승인하지 말고")));
+        g_assert(s.phase == APPROVAL && !v.compare && !*s.code && !*s.laptop && strstr(v.sentence, TR("Do not allow", "승인하지 마세요")));
     }
     static const char *const ignored[] = {
         "tunnel ready", "@zrelay\ttunnel", "@zrelay\tunknown\t1", "@zrelay\ttunnel\xff\t1", " @zrelay\ttunnel\t1", "@zrelay\tlinkstats\t{}"
@@ -583,18 +608,13 @@ static void named(GtkWidget *widget, gpointer unused) {
     if (GTK_IS_CONTAINER(widget)) gtk_container_forall(GTK_CONTAINER(widget), named, unused);
 }
 
-// The first and the last child that assistive technology meets.
-static void test_order(void) {
-    AtkObject *grid = atk_object_get_parent(gtk_widget_get_accessible(panel.path));
-    AtkObject *first = atk_object_ref_accessible_child(grid, 0);
-    AtkObject *last = atk_object_ref_accessible_child(grid, atk_object_get_n_accessible_children(grid) - 1);
-    g_assert(first == gtk_widget_get_accessible(panel.path));
-    g_assert(last == gtk_widget_get_accessible(panel.values[INTERNET]));
-    g_object_unref(first);
-    g_object_unref(last);
+static void filled(GtkWidget *widget, gpointer count) {
+    if (!gtk_widget_get_visible(widget)) return;
+    if (GTK_IS_BUTTON(widget) && gtk_style_context_has_class(gtk_widget_get_style_context(widget), GTK_STYLE_CLASS_SUGGESTED_ACTION)) ++*(int *)count;
+    if (GTK_IS_CONTAINER(widget)) gtk_container_forall(GTK_CONTAINER(widget), filled, count);
 }
 
-static void test_scene(const Scene *scene, int *width) {
+static void test_scene(const Scene *scene, int *width, int *steady) {
     int percent = large() ? 200 : 100;
     Status s = {0};
     View shown;
@@ -603,27 +623,43 @@ static void test_scene(const Scene *scene, int *width) {
     gtk_expander_set_expanded(GTK_EXPANDER(panel.details), TRUE);
     settle();
     const View *v = &panel.view;
-    g_autofree char *got = row(v);
-    if (!korean && strcmp(got, scene->row)) g_error("%s shows\n%s", scene->name, got);
-    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(panel.title)), ==, korean ? scene->ko : v->title);
+    g_autofree char *path = path_row(v), *buttons = button_row(v);
+    g_assert_cmpstr(path, ==, scene->path);
+    if (!korean) g_assert_cmpstr(buttons, ==, scene->buttons);
+    g_assert_cmpstr(atk_object_get_name(gtk_widget_get_accessible(panel.state)), ==, TR(scene->en, scene->ko));
     g_assert_cmpint(gtk_widget_get_visible(panel.action), ==, v->action != NO_ACTION);
     g_assert_cmpint(gtk_widget_get_visible(panel.other), ==, v->other_phone);
+    g_assert_cmpint(gtk_widget_get_visible(panel.details), ==, v->details != NO_DETAILS);
     g_assert_cmpint(gtk_widget_get_visible(panel.pair), ==, s.phase == PAIR);
     g_assert_cmpint(gtk_widget_get_visible(panel.compare), ==, *s.code && s.phase == APPROVAL);
+    g_assert_cmpint(gtk_widget_get_visible(panel.path), ==, v->path);
     // The engine's text is text.
     g_assert(!gtk_label_get_use_markup(GTK_LABEL(panel.sentence)));
-    if (!strcmp(scene->name, "error"))
-        g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(panel.sentence)), ==, "<b>Setup page</b> returned HTTP 503 & closed");
 
-    // Every state has the same width, fits a small screen with large text,
-    // keeps its buttons in view and shows all of its words.
-    int w, h, top = 0;
+    // One main action at most, and one sentence at most.
+    int count = 0;
+    filled(panel.window, &count);
+    g_assert_cmpint(count, ==, v->action != NO_ACTION);
+    g_assert(!strstr(v->sentence, ". "));
+    // Symbols have words for screen readers, also those without one on screen.
+    const char *spoken = atk_object_get_name(gtk_widget_get_accessible(panel.path));
+    int places = 0, broken = 0;
+    for (const char *p = spoken; (p = strstr(p, ": ")); p++) places++;
+    for (int i = 0; i < HOPS; i++) broken += v->hops[i] == BROKEN;
+    g_assert(places == HOPS && strstr(spoken, TR("This laptop: ", "이 노트북: ")) && strstr(spoken, TR("Phone: ", "휴대폰: ")) && strstr(spoken, TR("Internet: ", "인터넷: ")));
+    g_assert(broken == (v->word != NULL) && broken <= v->path);
+    if (broken) g_assert(strstr(spoken, v->word));
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(panel.word)), ==, v->word ? v->word : "");
+    g_assert_cmpint(gtk_widget_get_visible(panel.badge), ==, !v->path && (v->mark == ATTENTION || v->mark == BROKEN));
+    if (*v->reading) g_assert(g_str_has_prefix(atk_object_get_name(gtk_widget_get_accessible(panel.reading)), TR("Response time of the phone ", "휴대폰 응답 시간 ")));
+
+    // Every state has the same width, fits a small screen with large text and
+    // shows all of its words. No text joins facts or stands for a missing one.
+    int w, h;
     gtk_window_get_size(GTK_WINDOW(panel.window), &w, &h);
     if (!*width) *width = w;
     if (w != *width || w > SMALL_WIDTH || h > SMALL_HEIGHT)
         g_error("%s at %d%%: %dx%d, expected width %d", scene->name, percent, w, h, *width);
-    gtk_widget_translate_coordinates(panel.actions, panel.window, 0, 0, NULL, &top);
-    g_assert_cmpint(top + gtk_widget_get_allocated_height(panel.actions), <=, SMALL_HEIGHT);
     g_autoptr(GPtrArray) all = g_ptr_array_new();
     labels(panel.window, all);
     for (guint i = 0; i < all->len; i++) {
@@ -632,27 +668,23 @@ static void test_scene(const Scene *scene, int *width) {
         int need = 0, tall = 0;
         gtk_widget_get_preferred_width(GTK_WIDGET(label), &need, NULL);
         pango_layout_get_pixel_size(gtk_label_get_layout(label), NULL, &tall);
-        static const char *const never[] = {"휴대전화", "컴퓨터", "computer", "Approve", "Windows", "macOS", "-forget", "-autostart"};
-        gboolean engine = label == GTK_LABEL(panel.fact_values[ROW_MESSAGE]);
+        static const char *const never[] = {" · ", " | ", " / ", "   ", "…", "휴대전화", "컴퓨터", "computer", "Approve", "Windows", "macOS", "-forget", "-autostart"};
         for (guint k = 0; k < G_N_ELEMENTS(never); k++)
-            if (!engine && (!*text || strstr(text, never[k]))) g_error("%s: unexpected words \"%s\"", scene->name, text);
+            if (!*text || !strcmp(text, "–") || strstr(text, never[k])) g_error("%s: unexpected words \"%s\"", scene->name, text);
         if (pango_layout_is_ellipsized(gtk_label_get_layout(label)) || need > gtk_widget_get_allocated_width(GTK_WIDGET(label)) ||
             tall > gtk_widget_get_allocated_height(GTK_WIDGET(label)))
             g_error("%s at %d%%: \"%s\" is cut, needs %dx%d, has %dx%d", scene->name, percent, text, need, tall,
                     gtk_widget_get_allocated_width(GTK_WIDGET(label)), gtk_widget_get_allocated_height(GTK_WIDGET(label)));
     }
     named(panel.window, NULL);
-    // What the person has to compare or type is in view without scrolling.
-    GtkWidget *hero = v->compare ? panel.compare : v->entry ? panel.pair : panel.sentence;
-    int y = 0;
-    gtk_widget_translate_coordinates(hero, panel.scroll, 0, 0, NULL, &y);
-    g_assert_cmpint(y + gtk_widget_get_allocated_height(hero), <=, gtk_widget_get_allocated_height(panel.scroll));
-    // Only open details may need to scroll.
+    // Nothing moves while a connection gets faster or slower, or comes back.
     gtk_expander_set_expanded(GTK_EXPANDER(panel.details), FALSE);
     settle();
-    GtkAdjustment *range = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(panel.scroll));
-    double more = gtk_adjustment_get_upper(range) - gtk_adjustment_get_page_size(range);
-    if (more > 0) g_error("%s at %d%% scrolls by %.0f px", scene->name, percent, more);
+    gtk_window_get_size(GTK_WINDOW(panel.window), &w, &h);
+    if (s.phase == TUNNEL || (s.phase == LOST && s.lost && !*v->sentence)) {
+        if (!*steady) *steady = h;
+        if (h != *steady) g_error("%s at %d%% is %d high, expected %d", scene->name, percent, h, *steady);
+    }
     status_clear(&s);
 }
 
@@ -702,17 +734,16 @@ int self_test(void) {
     test_stats();
     gtk_init(NULL, NULL);
     for (int k = 0; k < 2; k++) {
-        int width = 0;
+        int width = 0, steady = 0;
         korean = k ? !chosen : chosen;
         test_reasons();
         test_password();
         test_readings();
         test_recovery();
         open_panel(k);
-        test_order();
         test_focus();
-        for (gsize i = 0; i < G_N_ELEMENTS(scenes); i++) test_scene(&scenes[i], &width);
-        test_largest();
+        for (gsize i = 0; i < G_N_ELEMENTS(scenes); i++) test_scene(&scenes[i], &width, &steady);
+        test_longest();
     }
     korean = chosen;
     close_panel();
@@ -755,7 +786,7 @@ int render_states(const char *directory) {
             stage(&s, scenes[i].steps, &v);
             panel_show(&s, &v);
             capture(directory, scenes[i].name, variant);
-            if (!strcmp(scenes[i].name, "connected") || !strcmp(scenes[i].name, "routes")) {
+            if (v.details) {
                 g_autofree char *details = g_strconcat(scenes[i].name, "-details", NULL);
                 gtk_expander_set_expanded(GTK_EXPANDER(panel.details), TRUE);
                 capture(directory, details, variant);
