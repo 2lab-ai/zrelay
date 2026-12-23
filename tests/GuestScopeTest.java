@@ -282,6 +282,11 @@ public final class GuestScopeTest implements AutoCloseable {
             done.set(true);
             chooser.join(3000);
         }
+        // The listener can close by itself just before a person chooses.
+        proxy.speak(false);
+        proxy.close();
+        proxy.speak(true);
+        assert proxy.diagnostics(IP).startsWith("요청 ");
     }
 
     /** The page learns from its own request whether this device uses the proxy. Nothing else changes. */
