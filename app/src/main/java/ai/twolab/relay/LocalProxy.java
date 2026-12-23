@@ -222,10 +222,7 @@ public final class LocalProxy implements Closeable {
     void speak(boolean korean) { if (page.korean != korean) page = page(korean); }
 
     private RelayPage page(boolean korean) {
-        // The socket forgets its address when it closes.
-        int colon = localAuthority.indexOf(':');
-        return new RelayPage(localAuthority.substring(0, colon), Integer.parseInt(localAuthority.substring(colon + 1)),
-                http, https, korean, downloads, mux != null);
+        return new RelayPage(server.getInetAddress().getHostAddress(), server.getLocalPort(), http, https, korean, downloads, mux != null);
     }
 
     String diagnostics(String ip) { return diagnostics(ip, page.korean); }
