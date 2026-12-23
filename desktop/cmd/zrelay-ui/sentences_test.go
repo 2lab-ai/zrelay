@@ -98,7 +98,7 @@ func TestEngineSaysTheSame(t *testing.T) {
 // explains each of them.
 func TestWindowExplainsTheEngine(t *testing.T) {
 	elsewhere := map[string]string{
-		"The network helper stopped. Choose Retry connection to allow it again.":      "Mac menu",
+		"The network helper stopped. Choose Retry to allow it again.":                 "Mac menu",
 		"Phone approval or connection lost. Check Wi-Fi and allow this Mac again.":    "Mac menu",
 		"Update zRelay on the phone to approve this Mac securely.":                    "Mac menu",
 		"Code expired, already used or incorrect. Show a new code on the phone.":      "six-digit code of the Mac menu",

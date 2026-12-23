@@ -34,7 +34,7 @@ func (g macMenu) now() time.Time {
 
 var (
 	errMenuLink  = errors.New(msg("The phone connection changed. Check Wi-Fi.", "휴대폰 연결이 바뀌었습니다. Wi-Fi를 확인하세요."))
-	errMenuProof = errors.New(msg("Could not verify this phone's approval. Check the Mac code and IP on the phone.", "휴대폰 승인을 확인할 수 없습니다. 휴대폰에서 Mac 코드와 IP를 확인하세요."))
+	errMenuProof = errors.New(msg("Could not verify this phone's approval. Check the device code and IP on the phone.", "휴대폰 승인을 확인할 수 없습니다. 휴대폰에서 기기 코드와 IP를 확인하세요."))
 	errMenuSave  = errors.New(msg("Could not save the approved phone. Check your Connect settings and retry.", "승인한 휴대폰을 저장할 수 없습니다. Connect 설정을 확인하고 다시 시도하세요."))
 )
 

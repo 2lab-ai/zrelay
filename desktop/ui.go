@@ -60,8 +60,8 @@ var errHelperSilent = osError{
 }
 
 var errHelperStopped = osError{
-	"The network helper stopped. Choose Retry connection to allow it again.",
-	"네트워크 도우미가 종료됐습니다. 연결 다시 시도를 눌러 권한을 다시 허용하세요.",
+	"The network helper stopped. Choose Retry to allow it again.",
+	"네트워크 도우미가 종료됐습니다. 다시 시도를 눌러 권한을 다시 허용하세요.",
 }
 
 var errApprovalEnded = osError{

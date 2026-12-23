@@ -774,8 +774,8 @@ func (m *monitor) watch(ctx context.Context, system bool, path, pin string, inpu
 					if pending != q.phone {
 						say("approval", wait.detail)
 						if m.ui == nil {
-							fmt.Println(msg("Check the Connect code and this computer’s IP on the phone, then tap Allow once.",
-								"휴대폰에서 Connect 기기 코드와 이 컴퓨터의 IP를 대조한 뒤 한 번 승인을 누르세요."), wait.detail)
+							fmt.Println(msg("Check the device code and IP on the phone, then tap Allow once.",
+								"휴대폰에서 기기 코드와 IP를 대조한 뒤 한 번 승인을 누르세요."), wait.detail)
 						}
 					}
 					pending = q.phone

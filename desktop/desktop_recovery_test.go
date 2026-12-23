@@ -1446,7 +1446,7 @@ func TestDesktopReasonsNameNoMac(t *testing.T) {
 	for _, language = range []string{"en", "ko"} {
 		for _, reason := range reasons {
 			text := connectReason(reason).Error()
-			for _, word := range []string{"Mac", "mac", "Retry connection", "연결 다시 시도", "휴대전화"} {
+			for _, word := range []string{"Mac", "mac", "Choose Retry", "다시 시도를 눌러", "휴대전화"} {
 				if text == "" || strings.Contains(text, word) {
 					t.Errorf("%q names %q", text, word)
 				}

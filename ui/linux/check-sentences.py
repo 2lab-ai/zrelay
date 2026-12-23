@@ -17,7 +17,7 @@ SOURCES = ("ui.go", "tunnel.go", "helper_session.go", "manual_approval.go", "sho
 # Sentences in them that this window never gets.
 ELSEWHERE = {
     "Could not restore network settings. Check routes and DNS in macOS.": "connectReason replaces it",
-    "The network helper stopped. Choose Retry connection to allow it again.": "connectReason replaces it",
+    "The network helper stopped. Choose Retry to allow it again.": "connectReason replaces it",
     "Phone approval or connection lost. Check Wi-Fi and allow this Mac again.": "connectReason replaces it",
     "Could not set temporary DNS. Check VPN and DNS settings.": "connectReason replaces it on Linux",
     "Update zRelay on the phone to approve this Mac securely.": "interactiveTunnel.connect replaces it",
