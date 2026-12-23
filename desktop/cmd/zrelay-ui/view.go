@@ -427,6 +427,32 @@ func (s *session) tunnelView(v *view, l locale, now time.Time) {
 	}
 }
 
+// hint is what a notification says about a window that hides. One with more
+// weight is news also after another one.
+type hint struct {
+	weight      int
+	title, text string
+}
+
+// hint has nothing to say when the app is about to end.
+func (s *session) hint(l locale, closing bool) hint {
+	if s.quitting {
+		return hint{}
+	}
+	h := hint{1, l.text("zRelay keeps running", "zRelay는 계속 실행 중입니다"),
+		l.text("Click this icon to open the window. To quit, right-click it and choose Quit zRelay.",
+			"이 아이콘을 누르면 창이 열립니다. 종료하려면 오른쪽 클릭하고 zRelay 종료를 누르세요.")}
+	if s.phase == phaseTunnel || s.phase == phaseBrowser {
+		h.weight = 2
+		h.text = l.text("The connection stays on. To quit, right-click this icon and choose Quit zRelay.",
+			"연결은 그대로 유지됩니다. 종료하려면 이 아이콘을 오른쪽 클릭하고 zRelay 종료를 누르세요.")
+		if closing {
+			h.weight = 3 // Closing looks most like the end of it.
+		}
+	}
+	return h
+}
+
 func clock(d time.Duration) string {
 	seconds := max(0, int(d.Seconds()))
 	if seconds >= 3600 {

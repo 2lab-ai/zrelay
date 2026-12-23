@@ -523,12 +523,12 @@ func (w *window) reveal() {
 
 // hide leaves the connection to the tray. Windows can end a program without a
 // visible window sooner.
-func (w *window) hide() bool {
+func (w *window) hide(closing bool) bool {
 	if !w.tray.shown || !w.leaving.IsZero() {
 		return false
 	}
 	show(w.hwnd, false)
-	w.trayHint()
+	w.trayHint(closing)
 	return true
 }
 
@@ -630,7 +630,7 @@ func windowProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case 0x10: // WM_CLOSE
 		// Without an engine, or with one that does not end, there is no
 		// connection to keep.
-		if w.stdin == nil || w.s.overdue(w.now()) || !w.hide() {
+		if w.stdin == nil || w.s.overdue(w.now()) || !w.hide(true) {
 			w.quit()
 		}
 		return 0
@@ -651,7 +651,7 @@ func windowProc(hwnd, msg, wp, lp uintptr) uintptr {
 		user("PostQuitMessage", 0)
 		return 0
 	case 0x112: // WM_SYSCOMMAND
-		if wp&0xfff0 == 0xf020 && w.hide() { // SC_MINIMIZE
+		if wp&0xfff0 == 0xf020 && w.hide(false) { // SC_MINIMIZE
 			return 0
 		}
 	case wmTray:

@@ -27,7 +27,7 @@ type tray struct {
 	tone   tone
 	tip    string
 	called string // the reason of the last notification
-	hinted bool
+	hinted int    // the weight of the last hint
 }
 
 func (w *window) trayCall(action uintptr, flags uint32, title, text string, level uint32) bool {
@@ -92,13 +92,15 @@ func (w *window) trayUpdate() {
 	}
 }
 
-func (w *window) trayHint() {
-	if w.tray.hinted || w.testing {
+func (w *window) trayHint(closing bool) {
+	h := w.s.hint(w.l, closing)
+	if h.weight <= w.tray.hinted {
 		return
 	}
-	w.tray.hinted = true
-	w.trayCall(1, 0x10, w.l.text("zRelay keeps running", "zRelay는 계속 실행 중입니다"),
-		w.l.text("Click this icon to open the window. Right-click it to quit.", "이 아이콘을 누르면 창이 열립니다. 종료하려면 오른쪽 클릭하세요."), 1)
+	w.tray.hinted = h.weight
+	if !w.testing {
+		w.trayCall(1, 0x10, h.title, h.text, 1)
+	}
 }
 
 func (w *window) trayRemove() {

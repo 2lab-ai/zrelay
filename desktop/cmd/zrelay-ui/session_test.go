@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 var noon = time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -564,5 +565,38 @@ func TestCodeIsForgotten(t *testing.T) {
 		if next(&s); s.keepsCode() {
 			t.Errorf("the code outlives %q", name)
 		}
+	}
+}
+
+// A window that hides says what goes on and how to quit. Who closes it for the
+// first time hears that the connection stays, whatever was said before.
+func TestHideHint(t *testing.T) {
+	const click, closing = false, true
+	connected := []session{drive(status{phaseTunnel, ""}), drive(status{phaseBrowser, ""})}
+	others := []session{{phase: phaseIdle}, drive(), drive(status{phaseApproval, exampleRequest}), drive(status{phaseTunnel, ""}, status{phaseLost, ""}),
+		drive(status{phaseError, "x"})}
+	for _, l := range []locale{"en", "ko"} {
+		stays, quit := l.text("The connection stays on.", "연결은 그대로 유지됩니다."), l.text("Quit zRelay", "zRelay 종료")
+		for i, s := range append(connected, others...) {
+			for _, how := range []bool{click, closing} {
+				h := s.hint(l, how)
+				if h.weight == 0 || h.title == "" || len(utf16.Encode([]rune(h.title))) > 63 || len(utf16.Encode([]rune(h.text))) > 255 {
+					t.Errorf("%s %d: %+v", l, i, h)
+				}
+				if strings.Contains(h.text, stays) != (i < len(connected)) || !strings.Contains(h.text, quit) || !strings.Contains(h.text, l.text("right-click", "오른쪽 클릭")) {
+					t.Errorf("%s %s: %q", l, s.phase, h.text)
+				}
+			}
+		}
+	}
+	general, hidden, closed := others[1].hint("en", closing).weight, connected[0].hint("en", click).weight, connected[0].hint("en", closing).weight
+	if others[0].hint("en", click).weight != general || !(general < hidden && hidden < closed) {
+		t.Errorf("weights %d, %d, %d", general, hidden, closed)
+	}
+	s := connected[0]
+	s.quitting = true
+	s.stop(noon)
+	if h := s.hint("en", closing); h.weight != 0 {
+		t.Errorf("nothing keeps running, but %+v", h)
 	}
 }

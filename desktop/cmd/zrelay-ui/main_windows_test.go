@@ -324,6 +324,27 @@ func TestDraggedDown(t *testing.T) {
 	}
 }
 
+// X and minimizing keep the connection. The first X says so, also after
+// minimizing has said it.
+func TestHide(t *testing.T) {
+	openWindow(t, "en")
+	running := connected(t, "slow")
+	ui.tray.shown = true
+	for i, c := range []struct {
+		msg, wp uintptr
+		hinted  int
+	}{{0x112, 0xf020, 2}, {0x10, 0, 3}, {0x112, 0xf020, 3}} {
+		send(c.msg, c.wp, 0)
+		if visible(ui.hwnd) || !open() || !running() || ui.s.phase != phaseTunnel || ui.tray.hinted != c.hinted {
+			t.Fatalf("%d: visible %v, hint %d after %#x", i, visible(ui.hwnd), ui.tray.hinted, c.msg)
+		}
+		send(wmReveal, 0, 0)
+		if !visible(ui.hwnd) {
+			t.Fatal("the window does not come back")
+		}
+	}
+}
+
 // The keyboard stays on a control that is there, and never moves to Cancel by
 // itself.
 func TestFocus(t *testing.T) {
