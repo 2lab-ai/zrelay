@@ -47,7 +47,7 @@ const Reason *reason_named(const char *name);
 const Reason *reason_for(const char *sentence);
 
 typedef struct {
-    guint64 phone_us, active, pending, limit, up, down, tcp;
+    guint64 phone_us, active, pending, limit, down, tcp;
 } LinkStats;
 
 // All times are of one clock that never shows 0. There, 0 means never.
@@ -77,7 +77,7 @@ typedef struct {
     char reading[16];                       // response time of the phone, empty without one
     gboolean compare, entry, path;
     Mark hops[HOPS];
-    const char *word;                       // at the broken hop
+    const char *word;                       // at the broken hop, on screen unless the title says it
     Action action;
     const char *action_label, *stop_label;  // NULL hides the button
     gboolean other_phone;
