@@ -540,7 +540,7 @@ public final class LocalProxyTest {
                     check(status(p, local(p, "/"), 200).contains("<html lang=\"ko\""), "Language mismatch");
                     check(status(p, local(p, "/diagnostics"), 200).contains("요청 0"), "Diagnostic language");
                     check(status(p, local(p, "/"), 200).contains("href=\"https://example.com/\"") == !http, "HTTPS link state");
-                    check(status(p, http ? CONNECT : GET + EOL, 403).endsWith("zRelay\n\n공유하는 휴대폰\n공유하는 휴대폰에서 "
+                    check(status(p, http ? CONNECT : GET + EOL, 403).endsWith("zRelay\n\n공유하는 휴대폰\n"
                             + (http ? "HTTPS" : "HTTP") + "가 꺼져 있어요.\n\n→ 그 휴대폰의 zRelay 설정에서 켜고 다시 공유하세요.\n"),
                             "Missing translated error");
                 }

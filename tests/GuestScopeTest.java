@@ -137,7 +137,7 @@ public final class GuestScopeTest implements AutoCloseable {
             assert client.getInputStream().read() == 43;
         }
     }
-    /** Every refusal a browser can show names one place, says what happened and gives one next step. */
+    /** Every refusal a browser can show names one place, then has one sentence for what happened and one for the next step. */
     private void refused(boolean ko, String wire, int code, String hop, String hopKo, String detail) throws IOException {
         String text = response(wire, code);
         String[] parts = text.split("\r\n\r\n", 2);
@@ -150,11 +150,15 @@ public final class GuestScopeTest implements AutoCloseable {
         assert lines[0].equals("zRelay") && lines[1].isEmpty() && lines[2].equals(ko ? hopKo : hop) : parts[1];
         assert !lines[3].isEmpty() && lines[4].isEmpty() && lines[5].startsWith("→ ") : parts[1];
         assert parts[1].indexOf('→') == parts[1].lastIndexOf('→') && parts[1].contains(detail) : parts[1];
+        for (int line : new int[]{3, 5}) assert !lines[line].matches(".*[.?!] .*") && lines[line].endsWith(".") : parts[1];
+        assert !lines[3].toLowerCase(java.util.Locale.ROOT).contains(lines[2].toLowerCase(java.util.Locale.ROOT)) : "place said twice: " + parts[1];
+        assert !parts[1].matches("(?s).*\\S [·|/→] \\S.*") : parts[1];
         assert ko == lines[3].matches(".*\\p{IsHangul}.*") && ko == lines[5].matches(".*\\p{IsHangul}.*") : parts[1];
         assert !parts[1].contains("휴대전화") && !parts[1].contains("게스트") && !parts[1].contains("중계") : parts[1];
     }
     private static void refusals(boolean ko) throws Exception {
-        String[] approval = {"Approval", "승인"}, limit = {"Data limit", "데이터 한도"}, phone = {"Sharing phone", "공유하는 휴대폰"};
+        String[] approval = {"Approval", "승인"}, phone = {"Sharing phone", "공유하는 휴대폰"};
+        String limit = ko ? "데이터 한도" : "data limit";
         try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0, ko)) {
             f.refused(ko, GET, 403, approval[0], approval[1], IP);
             f.refused(ko, GET, 403, approval[0], approval[1], "http://" + IP + ":" + f.proxy.port() + "/guest");
@@ -204,16 +208,16 @@ public final class GuestScopeTest implements AutoCloseable {
                 } catch (IOException reset) { }
             });
             late.start();
-            f.refused(ko, upload, 502, limit[0], limit[1], "zRelay");
+            f.refused(ko, upload, 502, phone[0], phone[1], limit);
             late.join(3000);
-            f.refused(ko, GET, 403, limit[0], limit[1], "zRelay");
+            f.refused(ko, GET, 403, phone[0], phone[1], limit);
             assert f.policy.set(IP, false);
         }
         try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0, ko)) {
             f.response("GET /guest" + f.local, 200);
             assert f.policy.approve(IP, null);
             f.meter.reserve((int)f.meter.remaining() - 5);
-            f.refused(ko, GET, 403, limit[0], limit[1], "zRelay");
+            f.refused(ko, GET, 403, phone[0], phone[1], limit);
         }
         try (GuestScopeTest f = new GuestScopeTest(true, true, true, 0, ko)) {
             f.response("GET /guest" + f.local, 200);

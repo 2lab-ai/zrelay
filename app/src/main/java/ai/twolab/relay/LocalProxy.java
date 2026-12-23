@@ -620,19 +620,19 @@ public final class LocalProxy implements Closeable {
                     if (status == State.BLOCKED)
                         explain("403 Forbidden", "Approval", "승인", "This device (" + ip + ") is blocked.",
                                 "이 기기(" + ip + ")가 차단됐어요.",
-                                "On the sharing phone, tap Unblock for this number, then allow it.",
-                                "공유하는 휴대폰에서 이 번호의 차단을 해제한 뒤 승인하세요.");
+                                "Unblock this IP on the sharing phone, then allow it.",
+                                "공유하는 휴대폰에서 이 IP의 차단을 해제하고 승인하세요.");
                     else if (status == State.EXHAUSTED) limitReached("403 Forbidden");
                     else if (!https && req.tunnel && req.port == 443 && !req.udp) switchedOff("HTTPS");
                     else if (requireFull)
-                        explain("403 Forbidden", "Approval", "승인", "Web approval does not cover this connection.",
-                                "웹 승인만으로는 이 연결을 쓸 수 없어요.",
+                        explain("403 Forbidden", "Approval", "승인", "This device may use the web only.",
+                                "이 기기는 웹만 쓸 수 있어요.",
                                 "On a laptop, connect with zRelay Connect and allow all apps.",
                                 "노트북에서는 zRelay Connect로 연결하고 모든 앱을 승인하세요.");
-                    else explain("403 Forbidden", "Approval", "승인", "This device (" + ip + ") is waiting for approval.",
-                                "이 기기(" + ip + ")가 승인을 기다리고 있어요.",
-                                "Tap Allow for the same number on the sharing phone, then retry.",
-                                "공유하는 휴대폰에서 같은 번호를 승인한 뒤 다시 시도하세요.",
+                    else explain("403 Forbidden", "Approval", "승인", "This device (" + ip + ") is waiting.",
+                                "이 기기(" + ip + ")가 기다리고 있어요.",
+                                "Allow the same IP on the sharing phone, then retry.",
+                                "공유하는 휴대폰에서 같은 IP를 승인하고 다시 시도하세요.",
                                 "http://" + localAuthority + "/guest");
                     return;
                 }
@@ -705,16 +705,15 @@ public final class LocalProxy implements Closeable {
                     pump(remote.getInputStream(), back, false, -1);
                     if (!committed) explain("502 Bad Gateway", "Website", "웹사이트",
                             "The site closed the connection without a reply.", "사이트가 응답 없이 연결을 끊었어요.",
-                            "Retry. If other sites open, the problem is this site.",
-                            "다시 시도하세요. 다른 사이트가 열리면 이 사이트의 문제입니다.");
+                            "Retry or open another site.", "다시 시도하거나 다른 사이트를 여세요.");
                 }
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
             } catch (BadRequest invalid) {
                 explain("400 Bad Request", "Request", "요청", "zRelay cannot read this address or port.",
                         "zRelay가 처리할 수 없는 주소나 포트예요.",
-                        "Check the address. Web access covers HTTP on port 80 and HTTPS on port 443.",
-                        "주소를 확인하세요. 웹 승인은 HTTP 80번과 HTTPS 443번 포트에 적용됩니다.");
+                        "Open an HTTP address on port 80 or an HTTPS address on port 443.",
+                        "80번 포트의 HTTP 주소나 443번 포트의 HTTPS 주소를 여세요.");
             } catch (IOException | RuntimeException failed) {
                 if (!committed) {
                     if (gate.exhausted()) limitReached("502 Bad Gateway");
@@ -971,15 +970,14 @@ public final class LocalProxy implements Closeable {
 
         private void switchedOff(String protocol) {
             explain("403 Forbidden", "Sharing phone", "공유하는 휴대폰",
-                    protocol + " is off on the sharing phone.", "공유하는 휴대폰에서 " + protocol + "가 꺼져 있어요.",
+                    protocol + " is off.", protocol + "가 꺼져 있어요.",
                     "Turn it on in zRelay settings there, then share again.",
                     "그 휴대폰의 zRelay 설정에서 켜고 다시 공유하세요.");
         }
 
         private void limitReached(String status) {
-            explain(status, "Data limit", "데이터 한도", "The data limit is used up.",
-                    "데이터 한도를 모두 썼어요.", "Raise the limit in zRelay on the sharing phone.",
-                    "공유하는 휴대폰의 zRelay에서 한도를 늘리세요.");
+            explain(status, "Sharing phone", "공유하는 휴대폰", "The data limit is used up.", "데이터 한도를 다 썼어요.",
+                    "Raise the limit in zRelay there.", "그 휴대폰의 zRelay에서 한도를 늘리세요.");
         }
 
         private void unreachable(Exception failed) {
@@ -991,15 +989,14 @@ public final class LocalProxy implements Closeable {
                         "그 휴대폰의 모바일 데이터를 켜고 다시 시도하세요.");
             else if (step == Problem.DNS)
                 explain("502 Bad Gateway", "Website address", "웹사이트 주소", "The sharing phone could not find this site.",
-                        "공유하는 휴대폰이 이 사이트를 찾지 못했어요.", "Check the spelling. If every site fails, check mobile data on that phone.",
-                        "주소를 확인하세요. 모든 사이트가 안 열리면 그 휴대폰의 모바일 데이터를 확인하세요.");
+                        "공유하는 휴대폰이 이 사이트를 찾지 못했어요.", "Check the spelling, or mobile data on that phone if every site fails.",
+                        "주소를 확인하고, 모든 사이트가 안 열리면 그 휴대폰의 모바일 데이터를 확인하세요.");
             else if (step == Problem.ADDRESS)
                 explain("502 Bad Gateway", "Website address", "웹사이트 주소", "This address is not on the public internet.",
-                        "공개된 인터넷 주소가 아니에요.", "Check the address. zRelay opens public sites only.",
-                        "주소를 확인하세요. zRelay로는 공개된 사이트만 열 수 있어요.");
+                        "공개된 인터넷 주소가 아니에요.", "Check the address.", "주소를 확인하세요.");
             else explain("502 Bad Gateway", "Website", "웹사이트", "The site did not answer.", "사이트가 응답하지 않아요.",
-                        "Retry. If every site fails, check mobile data on the sharing phone.",
-                        "다시 시도하세요. 모든 사이트가 안 열리면 공유하는 휴대폰의 모바일 데이터를 확인하세요.");
+                        "Retry, or check mobile data on the sharing phone if every site fails.",
+                        "다시 시도하고, 모든 사이트가 안 열리면 공유하는 휴대폰의 모바일 데이터를 확인하세요.");
         }
 
         private State state(boolean register) {
@@ -1128,8 +1125,8 @@ public final class LocalProxy implements Closeable {
         private void download(ConnectDownloads.File file, boolean head) {
             if (state(false) != State.APPROVED) {
                 send("403 Forbidden", "text/plain; charset=utf-8",
-                        "zRelay\n\n" + (words.korean ? "다운로드\n이 노트북은 지금 파일을 받을 수 없어요.\n\n→ 이 주소에서 상태를 확인하세요.\n  http://"
-                                : "Download\nThis laptop cannot download now.\n\n→ Check its status at this address.\n  http://")
+                        "zRelay\n\n" + (words.korean ? "다운로드\n이 노트북은 지금 파일을 받을 수 없어요.\n\n→ http://"
+                                : "Download\nThis laptop cannot get files now.\n\n→ http://")
                                 + localAuthority + "/\n", head);
                 return;
             }
