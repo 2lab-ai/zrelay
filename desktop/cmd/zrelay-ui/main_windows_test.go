@@ -429,12 +429,25 @@ func TestHiddenControlsAreEmpty(t *testing.T) {
 	}
 }
 
-// A second start opens the window of the first.
+// A second start opens the window of the first. Without a window it goes away,
+// unless the first has ended meanwhile.
 func TestOneWindow(t *testing.T) {
-	openWindow(t, "en")
-	if !alone() {
+	usual := startPatience
+	defer func() { startPatience = usual }()
+	first, err := windows.CreateMutex(nil, false, wide(`Local\`+className))
+	if err != nil {
 		t.Skip("zRelay is running")
 	}
+	startPatience = 200 * time.Millisecond
+	if alone() {
+		t.Fatal("a second app starts beside one that has no window yet")
+	}
+	startPatience = 20 * time.Second
+	time.AfterFunc(200*time.Millisecond, func() { windows.CloseHandle(first) })
+	if !alone() {
+		t.Fatal("nothing runs, and nothing starts")
+	}
+	openWindow(t, "en")
 	show(ui.hwnd, false)
 	if alone() {
 		t.Fatal("two windows")

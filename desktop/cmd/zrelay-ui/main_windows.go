@@ -723,21 +723,25 @@ func prepare() {
 	user("SetProcessDPIAware")
 }
 
+// startPatience is how long a second start waits for the window of the first.
+// Tests wait less.
+var startPatience = 10 * time.Second
+
 // alone is false if the app already runs for this person. Its window opens
-// then, also if it is still starting.
+// then, also if it is still starting. If it has none, this start still goes
+// away: a second engine could only say that one is running already.
 func alone() bool {
-	// Windows gives the name back when the program ends.
-	_, err := windows.CreateMutex(nil, false, wide(`Local\`+className))
-	if err != windows.ERROR_ALREADY_EXISTS {
-		return true
-	}
-	for range 40 {
-		if revealOther() {
+	for end := time.Now().Add(startPatience); ; time.Sleep(50 * time.Millisecond) {
+		// Windows gives the name back when the first program ends.
+		name, err := windows.CreateMutex(nil, false, wide(`Local\`+className))
+		if err != windows.ERROR_ALREADY_EXISTS {
+			return true
+		}
+		windows.CloseHandle(name)
+		if revealOther() || time.Now().After(end) {
 			return false
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	return true
 }
 
 func revealOther() bool {
