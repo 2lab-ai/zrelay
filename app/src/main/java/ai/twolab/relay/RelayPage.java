@@ -271,7 +271,7 @@ final class RelayPage {
             + "#mine:empty,#mine h2,#mine p>b:first-child{display:none}#counters{white-space:pre-line;font-variant-numeric:tabular-nums}"
             + ":focus-visible{outline:3px solid currentColor;outline-offset:2px}"
             + ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}"
-            + "@media(max-width:17rem){main{padding:.5rem}.hero{padding:.875rem}.brand,#setup,details{padding:0 .875rem}}"
+            + "@media(max-width:17rem){main{padding:.5rem}.hero{padding:.875rem}.brand,#setup,details{padding:0 .875rem}.value b{flex:0 0 100%}}"
             + "@media(forced-colors:active){.hero,.go{border:1px solid CanvasText}}";
 
     private static String view(String name, String title, String say, String next) {
