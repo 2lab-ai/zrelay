@@ -59,6 +59,7 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 | Problem | what is wrong | what to do | the one action |
 
 - One label for every retry button: **Retry** / **다시 시도**.
+- The Windows app is complete. It gets no further updates. Changes to the engine still have to build and pass its tests.
 - Windows can open its prompt minimized. After ten seconds the title is **Click the shield on the taskbar** / **작업 표시줄의 방패를 누르세요**.
 - The dominant element while connected is the response time in ms. The Mac menu also keeps its small chart. Rates are in the Mac details window.
 - The Mac details window keeps the measurements that the user asked for. It loses explanations, repeated values and captions.
