@@ -194,8 +194,12 @@ public final class AddDeviceActivity extends RelayScreen {
         for (String[] value : new String[][]{{tr("Proxy server", "프록시 서버"), r.address}, {tr("Proxy port", "프록시 포트"), String.valueOf(r.options.port)}}) {
             LinearLayout line = row(body, stacked(), 8);
             line.setPadding(dp(largeText() ? 36 : 24), 0, 0, 0);
-            text(line, value[0], 16, muted, false, 0);
-            TextView v = text(line, value[1], 20, ink, true, 0);
+            TextView label = text(line, value[0], 16, muted, false, 0), v = text(line, value[1], 20, ink, true, 0);
+            if (!stacked()) { // Room for the longest address on one line.
+                ((LinearLayout.LayoutParams) label.getLayoutParams()).weight = 5;
+                ((LinearLayout.LayoutParams) v.getLayoutParams()).weight = 8;
+            }
+            oneLine(v, 20, largeText() ? 24 : 20);
             v.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             v.setTextDirection(View.TEXT_DIRECTION_LTR);
             v.setAccessibilityHeading(false);

@@ -500,7 +500,7 @@ public final class SettingsActivity extends RelayScreen {
             LinearLayout line = row(macs, false, 8);
             TextView code = text(line, MacTrust.code(key), 16, ink, false, 0);
             code.setTypeface(Typeface.MONOSPACE);
-            oneLine(code, 16, 25);
+            oneLine(code, 16, 20);
             button(line, tr("Forget", "잊기"), v -> {
                 RelayService live = RelayService.running;
                 if (live != null) live.forget(key);

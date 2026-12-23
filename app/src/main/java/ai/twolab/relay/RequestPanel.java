@@ -1,6 +1,7 @@
 package ai.twolab.relay;
 
 import android.content.res.ColorStateList;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -20,6 +21,7 @@ final class RequestPanel {
     private final LinearLayout page, actions;
     private final HomeState.TapGuard guard = new HomeState.TapGuard();
     private final Runnable answered, addData;
+    private Runnable repeat = () -> {};
     private String shown = "";
     // Request numbers start again with every session, so both choices belong to one session.
     private long session, chosen, remembering;
@@ -77,6 +79,7 @@ final class RequestPanel {
             draw(r, next, generation, waiting, mayAllow, full, buttons);
             if (first) owner.scroll.scrollTo(0, 0);
         }
+        owner.scroll.post(repeat); // After the layout, which also changes without a scroll.
         return true;
     }
 
@@ -121,13 +124,13 @@ final class RequestPanel {
                     "이 휴대폰에 공개키 지문을 저장해요. 잊거나 차단할 때까지 묻지 않고 연결돼요."));
         }
 
-        // With large text or a phone on its side the values can scroll away. They then repeat next to the buttons.
+        // With large text or a phone on its side a value can be off the screen. All of them then repeat next to the buttons.
         LinearLayout who = o.row(actions, o.stacked(), 0);
         for (String value : laptop ? new String[]{MacTrust.code(c.mac), c.ip} : new String[]{c.ip}) o.text(who, value, 14, o.ink, true, 0);
         who.setPadding(0, 0, 0, o.dp(10));
         who.setVisibility(View.GONE);
-        o.scroll.setOnScrollChangeListener((v, x, y, ox, oy) ->
-                who.setVisibility(!shown.isEmpty() && y > (code == null ? ip : code).getTop() ? View.VISIBLE : View.GONE));
+        repeat = () -> who.setVisibility(!seen(ip) || code != null && !seen(code) ? View.VISIBLE : View.GONE);
+        o.scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> repeat.run());
         LinearLayout pair = o.row(actions, false, 0);
         o.button(pair, o.tr("Block", "차단"), v -> {
             if (guard.ready(buttons, SystemClock.elapsedRealtime())) answer(r, r.authorize(generation, c, false));
@@ -158,6 +161,12 @@ final class RequestPanel {
         if (mayAllow && !laptop && options.extended && !options.discovery)
             ((LinearLayout.LayoutParams) o.button(page, o.tr("Manual laptop access…", "노트북 수동 승인…"), v -> manual(r, generation, c))
                     .getLayoutParams()).topMargin = o.dp(24);
+    }
+
+    /** All of it is on the screen. */
+    private static boolean seen(View v) {
+        Rect part = new Rect();
+        return v.getGlobalVisibleRect(part) && part.height() == v.getHeight();
     }
 
     /** A value that a person compares with the other screen. */
