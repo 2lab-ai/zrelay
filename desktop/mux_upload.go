@@ -38,7 +38,7 @@ type uploadPace struct {
 	asked    [uploadAsked]uploadQuestion
 	low      [6]time.Duration // shortest answer in each of the last periods
 	period   int64
-	open     time.Duration // to open the connection for the questions, zero if it is not open
+	open     time.Duration // to open the last connection for the questions, zero before the first one in this watch
 	nearby   time.Time     // until then somebody nearer than the server may open connections
 	near     time.Duration // length of that time
 
