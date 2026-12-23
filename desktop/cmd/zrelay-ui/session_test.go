@@ -157,20 +157,15 @@ func TestPermission(t *testing.T) {
 			}
 			asks := first.title == l.text("Allow zRelay-Connect", "zRelay-Connect를 허용하세요")
 			if c.want == promptMaybe {
-				asks = first.title == l.text("Connecting", "연결 중") && strings.Contains(first.note, l.text("If Windows asks", "Windows가 권한을 물으면"))
+				asks = first.title == l.text("Connecting", "연결 중")
 			}
 			// The permission lasts, and a person has to know that before.
-			if !asks || later.title != first.title {
-				t.Errorf("%s: %q, %q, then %q", c.name, first.title, first.note, later.title)
-			}
-			for _, note := range []string{first.note, later.note} {
-				if !strings.Contains(note, l.text("reconnecting", "다시 연결")) || !strings.Contains(note, l.text("until you disconnect.", "연결을 해제할 때까지")) {
-					t.Errorf("%s: %q does not say how long the permission lasts", c.name, note)
-				}
+			if lasts := l.text("The permission lasts until you disconnect.", "허용한 권한은 연결을 해제할 때까지 유지됩니다."); !asks || first.note != lasts || later.note != lasts {
+				t.Errorf("%s: %q, %q, then %q", c.name, first.title, first.note, later.note)
 			}
 			// The shield flashes only for a prompt that is really there.
-			if got := strings.Contains(later.note, l.text("shield on the taskbar", "작업 표시줄에서 깜박이는 방패")); got != (c.want == promptAhead) || got != (later.call != "") {
-				t.Errorf("%s: after a while %q, %q", c.name, later.note, later.call)
+			if got := later.title == l.text("Click the shield on the taskbar", "작업 표시줄의 방패를 누르세요"); got != (later.title != first.title) || got != (c.want == promptAhead) || got != (later.call != "") {
+				t.Errorf("%s: after a while %q, %q", c.name, later.title, later.call)
 			}
 		}
 	}
@@ -272,7 +267,7 @@ func TestLostConnection(t *testing.T) {
 		t.Fatal("the engine needs no help yet")
 	}
 	v = s.view("en", at(80))
-	if !v.offers(actRetry) || v.buttons[0].label != "&Retry now" || v.note != nearAndSharing.en || v.call == "" {
+	if !v.offers(actRetry) || v.buttons[0].label != "&Retry" || v.note != nearAndSharing.en || v.call == "" {
 		t.Fatalf("a long outage needs a way out: %+v", v)
 	}
 	// The command shows that it arrived.
@@ -343,7 +338,7 @@ func TestErrors(t *testing.T) {
 		case "data-limit", "cannot-approve", "not-verified", "phone-update":
 			alone = true
 		}
-		if first.offers(actRetry) == (alone && !laptop) || !later.offers(actRetry) || (later.buttons[0].label == "&Retry now") != alone || !first.offers(actStop) {
+		if first.offers(actRetry) == (alone && !laptop) || !later.offers(actRetry) || !first.offers(actStop) {
 			t.Errorf("%s: %v, then %v", name, first.buttons, later.buttons)
 		}
 		// The engine may call the same thing a loss.

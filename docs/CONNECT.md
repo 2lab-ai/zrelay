@@ -84,7 +84,7 @@ The window shows the state and what you can do. While connected, it also shows t
 
 Tap **Allow once** on the phone, then allow `zRelay-Connect` in the Windows prompt. The permission also covers reconnecting to this phone until you choose **Disconnect** or quit. If the prompt does not appear, look for a flashing shield on the taskbar.
 
-**A lost connection comes back by itself,** without another prompt. The window says **Reconnecting**, with the reason below the laptop or the phone. If it takes longer, **Retry now** shortens the wait. If the phone started a new sharing session, approve this laptop there again. Windows asks again only after you pair another phone, or when you choose **Retry** after a refused prompt or a problem on this laptop.
+**A lost connection comes back by itself,** without another prompt. The window says **Reconnecting**, with the reason below the laptop or the phone. If it takes longer, **Retry** shortens the wait. If the phone started a new sharing session, approve this laptop there again. Windows asks again only after you pair another phone, or when you choose **Retry** after a refused prompt or a problem on this laptop.
 
 Closing or minimizing the window keeps the connection. The icon in the notification area shows the state. Click it to open the window, or right-click it to connect, disconnect or quit. **Quit zRelay** ends the connection and restores the network settings. Signing out and shutting down do the same. If you cancel them, choose **Connect** again.
 
@@ -93,7 +93,7 @@ Closing or minimizing the window keeps the connection. The icon in the notificat
 | **Allow on your phone** | Tap **Allow once** only if the device code and the IP match on both screens. |
 | **Phone not found** | Turn on sharing and join the phone’s Wi-Fi on the laptop. If you changed phones, choose **Pair another phone**. |
 | **Reconnecting** or **Connecting** | Nothing at first. If it lasts, check that the phone is near and still sharing. |
-| **Network routes not set** or **DNS not set** | Turn off other VPNs. The laptop keeps trying. **Retry now** shortens the wait. |
+| **Network routes not set** or **DNS not set** | Turn off other VPNs. The laptop keeps trying. **Retry** shortens the wait. |
 | **Network adapter did not start** | Keep all files of the ZIP in one folder and turn off other VPNs. |
 | **Phone data limit reached** or **Phone cannot allow laptops now** | Raise the data limit, or start sharing again with **All apps** on. The laptop notices the change by itself. |
 | **Approval not confirmed** | An earlier approval can remain on this IP. Choose **Block → Unblock** for this laptop on the phone and allow the new request. |
@@ -424,7 +424,7 @@ Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하
 
 휴대폰에서 **한 번 승인**을 누른 다음 Windows 권한 창에서 `zRelay-Connect`를 허용하세요. 이 권한은 **연결 해제**를 누르거나 앱을 종료할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다. 권한 창이 안 보이면 작업 표시줄에서 깜박이는 방패를 찾으세요.
 
-**끊긴 연결은 자동으로 돌아옵니다.** 권한은 다시 묻지 않습니다. 창에는 **다시 연결 중**이 보이고, 노트북이나 휴대폰 아래에 이유가 나옵니다. 오래 걸리면 **지금 다시 시도**로 기다리는 시간을 줄일 수 있습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 노트북을 다시 승인하세요. Windows가 권한을 다시 묻는 때는 다른 휴대폰을 등록한 뒤, 그리고 권한을 거절했거나 노트북에 문제가 생긴 뒤 **다시 시도**를 누를 때뿐입니다.
+**끊긴 연결은 자동으로 돌아옵니다.** 권한은 다시 묻지 않습니다. 창에는 **다시 연결 중**이 보이고, 노트북이나 휴대폰 아래에 이유가 나옵니다. 오래 걸리면 **다시 시도**로 기다리는 시간을 줄일 수 있습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 노트북을 다시 승인하세요. Windows가 권한을 다시 묻는 때는 다른 휴대폰을 등록한 뒤, 그리고 권한을 거절했거나 노트북에 문제가 생긴 뒤 **다시 시도**를 누를 때뿐입니다.
 
 창을 닫거나 최소화해도 연결은 유지됩니다. 상태는 알림 영역의 아이콘에 표시됩니다. 아이콘을 누르면 창이 열리고, 오른쪽 클릭하면 연결, 연결 해제, 종료를 고를 수 있습니다. **zRelay 종료**를 누르면 연결을 끊고 네트워크 설정을 되돌립니다. 로그아웃하거나 Windows를 종료할 때도 같습니다. 이를 취소했다면 **연결**을 다시 누르세요.
 
@@ -433,7 +433,7 @@ Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하
 | **휴대폰에서 승인하세요** | 양쪽 화면의 기기 코드와 IP가 같을 때만 휴대폰에서 **한 번 승인**을 누르세요. |
 | **휴대폰을 찾지 못함** | 휴대폰에서 공유를 켜고 노트북을 그 Wi-Fi에 연결하세요. 휴대폰을 바꿨다면 **다른 휴대폰 등록**을 누르세요. |
 | **다시 연결 중** 또는 **연결 중** | 처음에는 기다리면 됩니다. 계속되면 휴대폰이 가까이 있고 공유 중인지 확인하세요. |
-| **네트워크 경로를 설정하지 못함** 또는 **DNS를 설정하지 못함** | 다른 VPN을 끄세요. 노트북은 계속 시도합니다. **지금 다시 시도**를 누르면 기다리는 시간이 줄어듭니다. |
+| **네트워크 경로를 설정하지 못함** 또는 **DNS를 설정하지 못함** | 다른 VPN을 끄세요. 노트북은 계속 시도합니다. **다시 시도**를 누르면 기다리는 시간이 줄어듭니다. |
 | **네트워크 어댑터가 시작되지 않음** | ZIP의 파일을 모두 한 폴더에 두고 다른 VPN을 끄세요. |
 | **휴대폰 데이터 한도 도달** 또는 **휴대폰에서 승인할 수 없음** | 데이터 한도를 늘리거나 **모든 앱**을 켜고 공유를 다시 시작하세요. 노트북이 바뀐 설정을 자동으로 알아차립니다. |
 | **승인을 확인하지 못함** | 이 IP에 이전 승인이 남아 있을 수 있습니다. 휴대폰에서 이 노트북을 **차단**했다가 **차단 해제**한 뒤 새 요청을 승인하세요. |
