@@ -225,6 +225,7 @@ public final class HomeStateTest {
         assert !d.settling(0) : "nothing was dark";
         assert !d.news(1,p.snapshot(),none,60_000)&&!d.due(60_000)&&d.due(60_000+after) : "sharing that opens slowly is not dark at once";
         d.darken();
+        assert d.settling(89_990) : "Android can deliver a touch before the home screen knows that it is back";
         d.back(90_000);
         assert d.settling(90_000)&&d.settling(90_000+settle-1)&&!d.settling(90_000+settle);
         assert !d.due(90_000+after-1)&&d.due(90_000+after) : "then the usual time runs again";

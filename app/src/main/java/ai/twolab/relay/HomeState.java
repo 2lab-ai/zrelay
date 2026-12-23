@@ -158,7 +158,7 @@ final class HomeState {
         }
 
         /** The tap that ends the dark screen, or a second one right behind it, was not meant for a button. */
-        boolean settling(long now) { return now - woke < TapGuard.SETTLE; }
+        boolean settling(long now) { return dark || now - woke < TapGuard.SETTLE; }
 
         /** True once for each reason. One that comes back within a minute is still the same. */
         boolean news(long session, List<NetworkPolicy.Client> clients, List<Trouble> troubles, long now) {
