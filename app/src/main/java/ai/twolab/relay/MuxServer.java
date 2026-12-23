@@ -289,7 +289,7 @@ final class MuxServer implements Closeable {
             signal(BUSY, id);
             return;
         }
-        Stream s = new Stream(id, type != OPEN_TCP, port);
+        Stream s = new Stream(id, type != OPEN_TCP, ipTarget, port);
         streams.put(id, s);
         try {
             if (s.udp) {
@@ -309,7 +309,7 @@ final class MuxServer implements Closeable {
                 s.ready();
                 return;
             }
-            gate.asked();
+            gate.asked(ipTarget);
             s.tcp = connector.tcp(ipTarget, port);
             if (!active() || gate.exhausted() || !gate.local(ip)) { s.end(RESET); return; }
             s.key = s.tcp.register(selector, 0, s);
@@ -322,6 +322,15 @@ final class MuxServer implements Closeable {
         } catch (IOException | RuntimeException failed) {
             s.fail(failed);
         }
+    }
+
+    /** A refusal comes from the other end, so the internet works. */
+    static boolean refused(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null && (message.contains("ECONNREFUSED") || message.contains("Connection refused"))) return true;
+        }
+        return false;
     }
 
     static boolean resourcePressure(Throwable e) {
@@ -431,6 +440,7 @@ final class MuxServer implements Closeable {
         long until = System.nanoTime() + 10 * SECOND;
         boolean connected, connecting, fin, wroteFin, readFin, replied, awaitingReply;
         long asked; // when the first data left
+        final Object place; // Every DNS question is about another one, although one server gets them all.
         SocketChannel tcp;
         UdpSocket socket;
         boolean sent;
@@ -439,10 +449,11 @@ final class MuxServer implements Closeable {
         int receiveCredit = CREDIT, sendCredit = CREDIT;
         ArrayDeque<ByteBuffer> queue;
 
-        Stream(int id, boolean udp, int port) {
+        Stream(int id, boolean udp, InetAddress target, int port) {
             this.id = id;
             this.udp = udp;
             dns = port == 53;
+            place = udp ? this : target;
             idle = (udp ? dns ? 5 : 90 : 180) * SECOND;
         }
 
@@ -457,7 +468,7 @@ final class MuxServer implements Closeable {
             connected = true;
             if (udp) progress.udp();
             else {
-                gate.heard();
+                gate.heard(place);
                 progress.connect();
             }
             touch();
@@ -520,7 +531,7 @@ final class MuxServer implements Closeable {
                 if (!readFin && !replied && !awaitingReply) {
                     awaitingReply = true;
                     asked = System.nanoTime();
-                    if (!udp || dns) gate.asked(); // Other datagrams promise no answer.
+                    if (!udp || dns) gate.asked(place); // Other datagrams promise no answer.
                 }
                 if (n > 0) gate.bytes(ip, n, 0);
                 touch();
@@ -602,6 +613,7 @@ final class MuxServer implements Closeable {
                     : resourcePressure(error) ? LocalProxy.Problem.BUSY
                     : error instanceof java.net.UnknownHostException ? LocalProxy.Problem.DNS
                     : udp ? LocalProxy.Problem.DATAGRAM : LocalProxy.Problem.CONNECT;
+            if (refused(error)) gate.heard(place);
             if (active() && !gate.exhausted()) progress.fail(reason);
             end(reason == LocalProxy.Problem.BUSY ? BUSY : RESET);
         }

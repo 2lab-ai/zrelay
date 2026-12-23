@@ -288,7 +288,7 @@ public final class MuxServerTest {
                 reply(b, source, (byte)10);
                 assert receive(c, 4, 2, 1)[0] == 10;
                 assert source.equals(upload(c, 8, lab.origins[0], (byte)11));
-                for (int i = 0; i < 2; i++) meter.asked(); // Three questions make a break.
+                for (int i = 0; i < 2; i++) meter.asked(i); // Three questions make a break.
                 c.setSoTimeout(8500);
                 receive(c, 6, 8, 0);
                 assert meter.recent.reply(meter.now()) == SessionMeter.Recent.NONE : "a DNS question without an answer";
@@ -354,13 +354,22 @@ public final class MuxServerTest {
         SessionMeter meter = new SessionMeter(gate, 0, clock::get);
         try (LocalProxy proxy = new LocalProxy(loop, 0, meter, (h,p) -> { throw new LocalProxy.DialFailure(LocalProxy.Problem.DNS); },
                      false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, new MuxServer.Connector() {
-                         public SocketChannel tcp(InetAddress address, int port) throws IOException { throw new NoRouteToHostException(); }
+                         public SocketChannel tcp(InetAddress address, int port) throws IOException {
+                             if (port == 80) throw new ConnectException("Connection refused");
+                             throw new NoRouteToHostException();
+                         }
                          public MuxServer.UdpRoute udp(InetAddress address, int port) { throw new AssertionError("Unexpected UDP"); }
                      })) {
             try (Socket c = request(proxy.port(), get(proxy.port(), "/mux").replace("GET ", "ZMUX "))) {
                 header(c, 200);
-                for (int id = 1; id <= 3; id++) {
-                    send(c, 1, id, TARGET);
+                // Four sites refuse, one site fails four times, then two more fail.
+                int id = 0;
+                for (int[] site : new int[][]{{1, 80}, {2, 80}, {3, 80}, {4, 80}, {5, 187}, {5, 187}, {5, 187}, {5, 187}, {6, 187}, {7, 187}}) {
+                    if (site[0] == 6) {
+                        clock.addAndGet(5_500);
+                        assert meter.recent.reply(meter.now()) == 0 : "one dead site";
+                    }
+                    send(c, 1, ++id, new byte[]{1, 1, 1, (byte) site[0], (byte) (site[1] >> 8), (byte) site[1]});
                     receive(c, 6, id, 0);
                 }
                 clock.addAndGet(5_500);
@@ -368,7 +377,7 @@ public final class MuxServerTest {
             }
             clock.addAndGet(60_000);
             assert meter.recent.reply(meter.now()) == 0;
-            for (int i = 0; i < 3; i++) try (Socket c = request(proxy.port(), "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")) {
+            for (int i = 0; i < 3; i++) try (Socket c = request(proxy.port(), "CONNECT " + i + ".example.com:443 HTTP/1.1\r\nHost: " + i + ".example.com:443\r\n\r\n")) {
                 while (c.getInputStream().read() != -1) { }
             }
             clock.addAndGet(5_500);

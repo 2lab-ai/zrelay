@@ -54,10 +54,10 @@ public final class LocalProxy implements Closeable {
             return (!requireFull || full(ip)) && allowed(ip);
         }
         void bytes(String ip, long up, long down);
-        /** A device opens a connection, or sends the first data of one that promises an answer. */
-        default void asked() {}
-        /** A connection opened, so somebody on the internet answers. */
-        default void heard() {}
+        /** A device opens a connection to a place, or sends the first data of one that promises an answer. */
+        default void asked(Object place) {}
+        /** The place answered that question by opening or refusing the connection. */
+        default void heard(Object place) {}
         /** The first answer of a connection took this long. */
         default void answered(long nanos) {}
         default boolean exhausted() { return false; }
@@ -550,6 +550,7 @@ public final class LocalProxy implements Closeable {
         boolean committed, replied;
         volatile boolean sent;
         private volatile long asked; // when the first data left
+        private volatile String place; // where it goes
         Progress progress;
         // The worker owns the duplicate descriptors until it leaves move(). Close
         // wakes blocked syscalls with shutdown, without recycling an in-use FD.
@@ -666,11 +667,12 @@ public final class LocalProxy implements Closeable {
                         relayUdp(req, in, udpDialer);
                         return;
                     }
-                    gate.asked();
+                    gate.asked(place = req.host);
                     remote = dialer.connect(req.host, req.port);
-                    gate.heard();
+                    gate.heard(place);
                     progress.connect();
                 } catch (IOException | RuntimeException ex) {
+                    if (place != null && MuxServer.refused(ex)) gate.heard(place);
                     progress.fail(ex instanceof DialFailure ? ((DialFailure)ex).problem
                             : ex instanceof java.net.UnknownHostException ? Problem.DNS
                             : req.ping ? Problem.ECHO : req.udp ? Problem.DATAGRAM : Problem.CONNECT);
@@ -707,7 +709,7 @@ public final class LocalProxy implements Closeable {
                         return;
                     }
                     out.write(req.header);
-                    first(true);
+                    first(place);
                     gate.bytes(ip, req.header.length, 0);
                     if (gate.exhausted()) return;
                     pump(in, out, true, req.length);
@@ -784,11 +786,11 @@ public final class LocalProxy implements Closeable {
             }
         }
 
-        private void first(boolean promised) {
+        private void first(Object place) {
             if (sent) return;
             asked = System.nanoTime();
             sent = true;
-            if (promised) gate.asked();
+            if (place != null) gate.asked(place); // Other datagrams promise no answer.
         }
 
         private void reply() {
@@ -825,7 +827,7 @@ public final class LocalProxy implements Closeable {
                                 gate.refundPacket(n);
                                 return;
                             }
-                            first(false);
+                            first(null);
                             gate.bytes(ip, n, 0);
                             touch();
                             if (gate.exhausted()) return;
@@ -942,7 +944,7 @@ public final class LocalProxy implements Closeable {
                     // arrives, before write() returns on this thread. Publish the
                     // attempt first, but account for bytes only after success.
                     if (!up) committed = true;
-                    else first(true);
+                    else first(place);
                     out.write(buffer, offset, n);
                     if (!up) reply();
                     touch();

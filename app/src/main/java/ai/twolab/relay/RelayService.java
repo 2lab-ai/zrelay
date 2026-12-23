@@ -69,8 +69,9 @@ public final class RelayService extends Service {
         return rate;
     }
     int reply(){return meter==null?0:meter.recent.reply(meter.now());}
-    /** Android itself reached the internet over this network. */
+    /** Something arrived a moment ago, or Android itself reached the internet over this network. */
     boolean checked(){
+        if(meter!=null&&meter.recent.alive(meter.now()))return true;
         Network n=cm.getActiveNetwork();
         NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
         return cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);

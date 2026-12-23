@@ -447,6 +447,7 @@ public final class MainActivity extends RelayScreen {
         netWord.setTextColor(net.problem ? getColor(R.color.alert) : ink);
         set(netValue, net.value);
         netValue.setVisibility(net.value.isEmpty() ? View.GONE : View.VISIBLE);
+        usage.setVisibility(left <= 0 && all > 0 ? View.VISIBLE : View.GONE);
         set(total, size(all));
         // A used-up limit is the title, with the same action.
         limit.setVisibility(left > 0 ? View.VISIBLE : View.GONE);
@@ -471,10 +472,9 @@ public final class MainActivity extends RelayScreen {
             shownDevices = key.toString();
             drawDevices(r, shown);
         }
-        // With one device the lines above say the same, so each number shows once.
-        usage.setVisibility(left < 0 && all > 0 && shown.size() != 1 ? View.VISIBLE : View.GONE);
-        boolean several = HomeState.connectedDevices(clients).size() > 1;
-        for (NetworkPolicy.Client c : shown) rows.get(c.ip).show(c, speeds.get(c.ip), several);
+        // The lines above are about all devices. With only one they say enough.
+        boolean rates = HomeState.connectedDevices(clients).size() > 1;
+        for (NetworkPolicy.Client c : shown) rows.get(c.ip).show(c, speeds.get(c.ip), rates, shown.size() > 1);
     }
 
     private void drawDevices(RelayService r, List<NetworkPolicy.Client> shown) {
@@ -487,7 +487,7 @@ public final class MainActivity extends RelayScreen {
 
     /** One device: its name, what it used in this session and what it moves right now. */
     private final class DeviceRow {
-        private final LinearLayout line;
+        private final LinearLayout line, second;
         private final TextView used, down, up;
         private final String name;
 
@@ -495,7 +495,7 @@ public final class MainActivity extends RelayScreen {
             name = HomeState.name(c, korean);
             line = item(devices, name, "", action);
             line.setMinimumHeight(dp(64));
-            LinearLayout words = (LinearLayout) line.getChildAt(0), second = row(words, false, 5);
+            second = row((LinearLayout) line.getChildAt(0), false, 5);
             String exception = HomeState.exception(c, korean);
             if (!exception.isEmpty()) {
                 TextView v = value(second, muted);
@@ -523,9 +523,11 @@ public final class MainActivity extends RelayScreen {
             return v;
         }
 
-        void show(NetworkPolicy.Client c, HomeState.Speed speed, boolean rates) {
+        void show(NetworkPolicy.Client c, HomeState.Speed speed, boolean rates, boolean usage) {
             boolean blocked = c.state == NetworkPolicy.DENIED;
-            set(used, blocked || c.rx + c.tx == 0 ? "" : size(c.rx + c.tx));
+            set(used, !usage || blocked || c.rx + c.tx == 0 ? "" : size(c.rx + c.tx));
+            // An empty line would push the name up.
+            second.setVisibility(used.length() == 0 && HomeState.exception(c, korean).isEmpty() ? View.GONE : View.VISIBLE);
             set(down, !rates || blocked || speed.down() == 0 ? "" : "↓ " + size(speed.down()) + "/s");
             set(up, !rates || blocked || speed.up() == 0 ? "" : "↑ " + size(speed.up()) + "/s");
             String spoken = String.join(", ", name, HomeState.exception(c, korean), tr("Used ", "사용 ") + size(c.rx + c.tx),
