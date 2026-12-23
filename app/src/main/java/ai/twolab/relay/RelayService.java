@@ -14,6 +14,9 @@ import android.content.pm.ServiceInfo;
 import android.net.*;
 import android.net.wifi.*;
 import android.os.*;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import java.io.*;
 import java.net.*;
 import java.util.*;
@@ -701,6 +704,14 @@ public final class RelayService extends Service {
             throw new DialFailure(Problem.ADDRESS);
         return n;
     }
+    /** Android would store megabytes of an upload that waits for the mobile
+     * network. On the laptop other connections can pass it. */
+    private static void storeLittle(Socket socket){
+        final int notSentLowWater=25; // TCP_NOTSENT_LOWAT in linux/tcp.h
+        try(ParcelFileDescriptor copy=ParcelFileDescriptor.fromSocket(socket)){
+            Os.setsockoptInt(copy.getFileDescriptor(),OsConstants.IPPROTO_TCP,notSentLowWater,128*1024);
+        }catch(ErrnoException|IOException|RuntimeException unavailable){ /* The upload works without it. */ }
+    }
     private final MuxServer.Connector muxConnector = new MuxServer.Connector() {
         @Override public SocketChannel tcp(InetAddress address, int port) throws IOException {
             Network n = muxNetwork(address);
@@ -708,6 +719,7 @@ public final class RelayService extends Service {
             try {
                 n.bindSocket(c.socket());
                 c.socket().setTcpNoDelay(true);
+                storeLittle(c.socket());
                 c.configureBlocking(false);
                 c.connect(new InetSocketAddress(address, port));
                 return c;

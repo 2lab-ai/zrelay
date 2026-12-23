@@ -31,6 +31,7 @@ type muxStream struct {
 	readBy, writeBy          time.Time
 	asked                    time.Time // TCP open or first DNS query
 	dns                      bool      // waiting for the first DNS reply
+	ahead                    bool      // never waits behind other data
 	err                      error
 }
 
@@ -65,8 +66,8 @@ func (s *muxStream) expireLocked() {
 	if !s.udp {
 		return
 	}
-	now := s.c.client.now()
-	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > muxDatagramAge {
+	now, age := s.c.client.now(), s.c.client.upload.age()
+	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > age {
 		s.popLocked()
 	}
 }
@@ -311,7 +312,7 @@ func (s *muxStream) Write(p []byte) (int, error) {
 			if !s.admitLocked(muxHeader + len(p)) {
 				return len(p), nil // Lost, as on any crowded link.
 			}
-		} else if full := c.fullLocked(); full || s.send == 0 {
+		} else if full := !s.ahead && c.fullLocked(); full || s.send == 0 {
 			if err := s.waitLocked(c.client.ctx, full, s.writeBy); err != nil {
 				return written, err
 			}

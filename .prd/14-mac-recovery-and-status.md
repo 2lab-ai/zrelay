@@ -41,7 +41,7 @@ One administrator prompt covers one Connect session with one phone identity. Int
 
 ### T52 · The tunnel is up and its path is stalled
 
-- Passive measurement only. The helper records the time from OPEN to READY for TCP and from first query to first reply for DNS on multiplexed streams. No extra destination is contacted.
+- Passive measurement only. The helper records the time from OPEN to READY for TCP and from first query to first reply for DNS on multiplexed streams. It contacts no extra destination.
 - An open that the phone does not answer within the laptop's own 20 second limit counts as a sample of 20 seconds. A refusal, a reset, a local capacity error and a cancelled open do not count. The phone resets an unreachable destination after 10 seconds, so a dead destination alone is never a slow sample.
 - The path is stalled when the fastest of at least four samples in the last 20 seconds is slower than 2 seconds in three consecutive checks, while the signed phone proof is under 500 ms.
 - A busy path is not a stalled one. A check does not count while the tunnel carries 0.5 Mbit/s or more, up and down together, averaged over the same 20 seconds. A tunnel younger than that is judged by its rate so far. A busy period neither starts nor resets the wait below.
