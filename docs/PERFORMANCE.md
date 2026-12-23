@@ -1,4 +1,4 @@
-# Measuring relay performance
+# Measuring transfer performance
 
 Use the phone’s built-in comparison to choose a transfer mode for direct web proxy connections. Use a laptop download to measure how long a file takes over Wi-Fi and the phone's internet connection. The two tests measure different parts of the trip.
 

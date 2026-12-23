@@ -159,7 +159,7 @@ public final class SettingsConsentTest {
             assert defaults.allApps() && defaults.http && defaults.https;
             assert http || !defaults.noticeAccepted(phone) : "enabling cleartext requires fresh consent";
         }
-        // The notice now also names request notifications and the limits of the plan.
+        // An answer to a notice with fewer facts does not count for this one.
         for(int sdk : new int[]{32,33}) for(int mask=0;mask<8;mask++) {
             android.os.Build.VERSION.SDK_INT=sdk;
             Context phone=new Context();

@@ -19,11 +19,11 @@ On another phone, set a manual proxy or proxy auto-configuration (PAC) URL for t
 
 After you accept the sharing notice, new and reset settings allow plain HTTP on port 80 and HTTPS via CONNECT on port 443. Saved protocol choices are preserved. Plain HTTP can expose URLs, cookies, headers and page contents in transit. Use HTTPS when possible. To disable plain HTTP for the web proxy, turn it off in Settings → Advanced.
 
-The proxy relays approved requests, including those from apps running in the background. Android resolves hostnames sent to the proxy. DNS providers and network operators may observe connection details. Sites receive requests and the internet connection’s public IP address. The optional web test opens example.com. Those providers and sites apply their own retention policies.
+The proxy forwards approved requests, including those from apps running in the background. Android resolves hostnames sent to the proxy. DNS providers and network operators may observe connection details. Sites receive requests and the internet connection’s public IP address. The optional web test opens example.com. Those providers and sites apply their own retention policies.
 
 Laptop connections
 
-When TCP, UDP and ping are enabled, a laptop with separate full access can send traffic to public servers on any TCP or UDP port and request ICMP Echo checks from the phone. With discovery off, Manual laptop access requires separate confirmation of the laptop’s IP. The phone tells approved laptops the connection limit and whether multiple streams can share one connection. The servers see your connection’s public IP address. Use encrypted applications. The relay does not add encryption.
+When TCP, UDP and ping are enabled, a laptop with separate full access can send traffic to public servers on any TCP or UDP port and request ICMP Echo checks from the phone. With discovery off, Manual laptop access requires separate confirmation of the laptop’s IP. The phone tells approved laptops the connection limit and whether multiple streams can share one connection. The servers see your connection’s public IP address. Use encrypted applications. zRelay does not add encryption.
 
 With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
 
@@ -41,7 +41,7 @@ Refresh network and ping sends HTTPS HEAD requests to Google (www.gstatic.com) a
 
 Storage and deletion
 
-The developer runs no relay server for this traffic. zRelay has no user accounts, ads or analytics, does not sell data and does not save visited sites or message bodies. Local addresses, approvals and usage counts are kept in memory for the session. The last ten service events, including times and power status, stay on the phone until replaced or cleared under Settings → Connection history. Copy places this history on the system clipboard.
+The developer runs no server that this traffic passes through. zRelay has no user accounts, ads or analytics, does not sell data and does not save visited sites or message bodies. Local addresses, approvals and usage counts are kept in memory for the session. The last ten service events, including times and power status, stay on the phone until replaced or cleared under Settings → Connection history. Copy places this history on the system clipboard.
 
 For signed All apps approval, Connect sends its public key and a signature to the phone over local HTTP. The Mac menu app keeps its private key locally. The public key can identify the same Mac across sessions. Only use Remember this Mac for a trusted Mac with a persistent key. This choice saves the full SHA-256 fingerprint on the phone for automatic approval on later connections. Remembered Macs → Forget removes the fingerprint and blocks the current connection. Blocking the identified Mac also removes its fingerprint.
 

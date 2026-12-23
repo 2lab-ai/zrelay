@@ -20,11 +20,11 @@ On another phone, set a manual proxy or proxy auto-configuration (PAC) URL for t
 
 After you accept the sharing notice, new and reset settings allow plain HTTP on port 80 and HTTPS via CONNECT on port 443. Saved protocol choices are preserved. Plain HTTP can expose URLs, cookies, headers and page contents in transit. Use HTTPS when possible. To disable plain HTTP for the web proxy, turn it off in Settings → Advanced.
 
-The proxy relays approved requests, including those from apps running in the background. Android resolves hostnames sent to the proxy. DNS providers and network operators may observe connection details. Sites receive requests and the internet connection’s public IP address. The optional web test opens example.com. Those providers and sites apply their own retention policies.
+The proxy forwards approved requests, including those from apps running in the background. Android resolves hostnames sent to the proxy. DNS providers and network operators may observe connection details. Sites receive requests and the internet connection’s public IP address. The optional web test opens example.com. Those providers and sites apply their own retention policies.
 
 ## Laptop connections
 
-When TCP, UDP and ping are enabled, a laptop with separate full access can send traffic to public servers on any TCP or UDP port and request ICMP Echo checks from the phone. With discovery off, Manual laptop access requires separate confirmation of the laptop’s IP. The phone tells approved laptops the connection limit and whether multiple streams can share one connection. The servers see your connection’s public IP address. Use encrypted applications. The relay does not add encryption.
+When TCP, UDP and ping are enabled, a laptop with separate full access can send traffic to public servers on any TCP or UDP port and request ICMP Echo checks from the phone. With discovery off, Manual laptop access requires separate confirmation of the laptop’s IP. The phone tells approved laptops the connection limit and whether multiple streams can share one connection. The servers see your connection’s public IP address. Use encrypted applications. zRelay does not add encryption.
 
 With All apps, Connect requests administrator permission to set temporary routes and Cloudflare DNS (1.1.1.1 and 1.0.0.1) on the laptop. System DNS queries can reach Cloudflare through the phone. Applications using their own resolvers may contact other providers. The phone checks ping with a separate Echo request. The original ping payload stays on the laptop.
 
@@ -42,7 +42,7 @@ Refresh network and ping sends HTTPS HEAD requests to Google (www.gstatic.com) a
 
 ## Storage and deletion
 
-The developer runs no relay server for this traffic. zRelay has no user accounts, ads or analytics, does not sell data and does not save visited sites or message bodies. Local addresses, approvals and usage counts are kept in memory for the session. The last ten service events, including times and power status, stay on the phone until replaced or cleared under Settings → Connection history. Copy places this history on the system clipboard.
+The developer runs no server that this traffic passes through. zRelay has no user accounts, ads or analytics, does not sell data and does not save visited sites or message bodies. Local addresses, approvals and usage counts are kept in memory for the session. The last ten service events, including times and power status, stay on the phone until replaced or cleared under Settings → Connection history. Copy places this history on the system clipboard.
 
 For signed All apps approval, Connect sends its public key and a signature to the phone over local HTTP. The Mac menu app keeps its private key locally. The public key can identify the same Mac across sessions. Only use Remember this Mac for a trusted Mac with a persistent key. This choice saves the full SHA-256 fingerprint on the phone for automatic approval on later connections. Remembered Macs → Forget removes the fingerprint and blocks the current connection. Blocking the identified Mac also removes its fingerprint.
 
@@ -74,7 +74,7 @@ zRelay는 전용 Wi-Fi를 열고 네트워크 상태를 확인해 노트북과 �
 
 다른 휴대폰에서 이 Wi-Fi의 프록시를 수동으로 설정하거나 프록시 자동 구성(PAC) 주소를 입력하세요. 프록시를 사용하는 앱만 zRelay를 통해 웹에 접속할 수 있습니다. 첫 요청은 다른 휴대폰의 Wi-Fi IP를 대조하고 공유하는 휴대폰에서 ‘웹 승인’을 누를 때까지 잠시 대기할 수 있습니다. 이번 공유에서 해당 주소만 승인하며 차단, 미사용 시 승인 만료와 공유 데이터 한도가 적용됩니다. 다른 TCP 포트, UDP, ping 또는 ‘모든 앱’은 허용하지 않습니다.
 
-처음 설치하거나 설정을 초기화한 뒤 공유에 동의하면 일반 HTTP 80번과 HTTPS CONNECT 443번을 기본으로 허용합니다. 프로토콜을 직접 선택해 저장한 경우 그 설정을 유지합니다. 일반 HTTP는 전송 중 주소, 쿠키, 헤더와 페이지 내용이 노출될 수 있습니다. 가능하면 HTTPS를 사용하세요. 설정 → 고급에서 일반 HTTP를 끌 수 있습니다.
+처음 설치하거나 설정을 초기화한 뒤 공유에 동의하면 일반 HTTP 80번과 HTTPS CONNECT 443번을 기본으로 허용합니다. 프로토콜을 직접 선택해 저장한 경우 그 설정을 유지합니다. 일반 HTTP는 전송 중 주소, 쿠키, 헤더와 페이지 내용이 노출될 수 있습니다. 가능하면 HTTPS를 사용하세요. 설정 → 고급에서 웹 프록시의 일반 HTTP를 끌 수 있습니다.
 
 프록시는 승인한 기기에서 백그라운드 앱이 보낸 요청도 대신 보냅니다. Android가 프록시로 받은 도메인을 조회하며, DNS 제공자와 통신망 사업자는 연결 정보를 볼 수 있습니다. 웹사이트는 요청과 인터넷 회선의 공인 IP 주소를 받습니다. 웹 연결 테스트를 선택하면 example.com이 열립니다. 각 사업자와 사이트의 보관 정책은 별도로 적용됩니다.
 
