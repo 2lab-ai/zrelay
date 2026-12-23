@@ -93,7 +93,6 @@ type linkStats struct {
 	Pending int    `json:"pending"`
 	Limit   int    `json:"limit"`
 	TCP     int    `json:"tcp"`
-	Up      uint64 `json:"up"`
 	Down    uint64 `json:"down"`
 }
 

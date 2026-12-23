@@ -81,7 +81,8 @@ func (w *window) trayUpdate() {
 			if v.tone == broken {
 				level = 2 // warning
 			}
-			w.trayCall(1, info, v.title, v.note, level)
+			title, text := v.notice()
+			w.trayCall(1, info, title, text, level)
 		} else if user("GetForegroundWindow") != w.hwnd {
 			user("FlashWindow", w.hwnd, 1) // Its button on the taskbar asks for attention.
 		}
@@ -128,7 +129,6 @@ func (w *window) trayMenu(x, y uintptr) {
 	}
 	const disabled, separator = 0x3, 0x800
 	add(disabled, actNone, w.view.title)
-	add(separator, actNone, "")
 	for _, b := range w.view.buttons {
 		// Pair needs the code in the window, and Quit follows below.
 		if b.action != actPair && b.action != actQuit {

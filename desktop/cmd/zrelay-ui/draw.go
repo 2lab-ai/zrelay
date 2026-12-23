@@ -11,7 +11,6 @@ type ink int
 const (
 	inkText ink = iota
 	inkMuted
-	inkLine
 	inkUnknown
 	inkGood
 	inkAttention
@@ -20,7 +19,6 @@ const (
 	inkOnTone // on a disc in the color of a state
 	inkDisc   // a hop without a known state
 	paperPage
-	paperPanel
 	paperBar
 	paperField
 	inkAccent
@@ -37,19 +35,19 @@ var tones = [...]ink{unknown: inkUnknown, good: inkGood, attention: inkAttention
 type palette [inkCount]uint32
 
 var lightPalette = palette{
-	inkText: 0x1b1b1b, inkMuted: 0x5d5d5d, inkLine: 0xdcdcdc, inkUnknown: 0x6b6b6b,
+	inkText: 0x1b1b1b, inkMuted: 0x5d5d5d, inkUnknown: 0x6b6b6b,
 	inkGood: 0x0f7b0f, inkAttention: 0x9d5d00, inkBroken: 0xc42b1c, inkWaiting: 0x005fb8,
 	inkOnTone: 0xffffff, inkDisc: 0xe6e6e6,
-	paperPage: 0xffffff, paperPanel: 0xf3f3f3, paperBar: 0xf3f3f3, paperField: 0xffffff,
+	paperPage: 0xffffff, paperBar: 0xf3f3f3, paperField: 0xffffff,
 	inkAccent: 0x005fb8, inkOnAccent: 0xffffff,
 	inkButton: 0xfdfdfd, inkButtonText: 0x1b1b1b, inkButtonEdge: 0xb8b8b8,
 }
 
 var darkPalette = palette{
-	inkText: 0xffffff, inkMuted: 0xc0c0c0, inkLine: 0x4a4a4a, inkUnknown: 0xa0a0a0,
+	inkText: 0xffffff, inkMuted: 0xc0c0c0, inkUnknown: 0xa0a0a0,
 	inkGood: 0x6ccb5f, inkAttention: 0xfce100, inkBroken: 0xff99a4, inkWaiting: 0x60cdff,
 	inkOnTone: 0x1b1b1b, inkDisc: 0x474747,
-	paperPage: 0x2b2b2b, paperPanel: 0x383838, paperBar: 0x202020, paperField: 0x1f1f1f,
+	paperPage: 0x2b2b2b, paperBar: 0x202020, paperField: 0x1f1f1f,
 	inkAccent: 0x60cdff, inkOnAccent: 0x101010,
 	inkButton: 0x373737, inkButtonText: 0xffffff, inkButtonEdge: 0x6a6a6a,
 }
@@ -60,7 +58,7 @@ func contrastPalette(window, text, face, faceText, highlight, highlightText uint
 	for i := range p {
 		p[i] = text
 	}
-	for _, i := range []ink{paperPage, paperPanel, paperBar, paperField, inkOnTone, inkDisc} {
+	for _, i := range []ink{paperPage, paperBar, paperField, inkOnTone, inkDisc} {
 		p[i] = window
 	}
 	p[inkAccent], p[inkOnAccent] = highlight, highlightText
@@ -179,8 +177,8 @@ func blend(under, color uint32, cover float64) uint32 {
 	return out
 }
 
-// mark is the symbol of a state: a check, an exclamation mark, a cross, dots
-// or a short line.
+// mark is the symbol of a state: a check, an exclamation mark, a cross or
+// dots.
 func mark(x, y, r float64, t tone, color ink) []shape {
 	line := func(x1, y1, x2, y2 float64) shape {
 		return shape{kind: shapeLine, x: x + x1*r, y: y + y1*r, x2: x + x2*r, y2: y + y2*r, r: r * 0.2, ink: color}
@@ -195,10 +193,8 @@ func mark(x, y, r float64, t tone, color ink) []shape {
 		return []shape{line(0, -0.85, 0, 0.15), dot(0, 0.75, 0.24)}
 	case broken:
 		return []shape{line(-0.6, -0.6, 0.6, 0.6), line(-0.6, 0.6, 0.6, -0.6)}
-	case waiting:
-		return []shape{dot(-0.75, 0, 0.24), dot(0, 0, 0.24), dot(0.75, 0, 0.24)}
 	}
-	return []shape{line(-0.6, 0, 0.6, 0)}
+	return []shape{dot(-0.75, 0, 0.24), dot(0, 0, 0.24), dot(0.75, 0, 0.24)}
 }
 
 // badge is a symbol on a disc in the color of its state.
@@ -231,27 +227,17 @@ func node(x, y, r float64, hop int, t tone) []shape {
 		shape{kind: shapeLine, x: x - 0.5*r, y: y, x2: x + 0.5*r, y2: y, r: line * 0.4, ink: color})
 }
 
-// link is the way into a hop: a line where traffic gets through, a cross at a
-// break and dots where nothing is known.
-func link(x, top, bottom, scale float64, t tone, reached bool) []shape {
-	if t == broken {
-		return mark(x, (top+bottom)/2, math.Min(5*scale, (bottom-top)/2), broken, inkBroken)
+// link is the way from one hop to the next: a line where traffic gets through
+// and dots where that is not known.
+func link(left, right, y, scale float64, open bool) []shape {
+	if open {
+		return []shape{{kind: shapeLine, x: left, y: y, x2: right, y2: y, r: 1.5 * scale, ink: inkGood}}
 	}
-	if bottom <= top {
-		return nil
-	}
-	if reached && (t == good || t == attention) {
-		return []shape{{kind: shapeLine, x: x, y: top + 1.5*scale, x2: x, y2: bottom - 1.5*scale, r: 1.5 * scale, ink: tones[t]}}
-	}
-	color := inkUnknown
-	if t == waiting {
-		color = inkWaiting
-	}
-	count := max(1, int((bottom-top)/(5*scale)))
-	gap := (bottom - top) / float64(count)
+	count := int((right - left) / (8 * scale))
+	gap := (right - left) / float64(count)
 	dots := make([]shape, count)
 	for i := range dots {
-		dots[i] = shape{kind: shapeDisc, x: x, y: top + gap*(float64(i)+0.5), r: 1.3 * scale, ink: color}
+		dots[i] = shape{kind: shapeDisc, x: left + gap*(float64(i)+0.5), y: y, r: 1.3 * scale, ink: inkUnknown}
 	}
 	return dots
 }
@@ -320,12 +306,20 @@ func trayIcon(size int, t tone) canvas {
 	return c
 }
 
+// cut copies a part, for a control that shows what the window has there.
+func (c canvas) cut(r rect) canvas {
+	part := newCanvas(r.w, r.h)
+	for y := range min(r.h, c.h-r.y) {
+		copy(part.pixels[y*r.w:(y+1)*r.w], c.pixels[(r.y+y)*c.w+r.x:(r.y+y+1)*c.w])
+	}
+	return part
+}
+
 // paint draws everything of the window but its controls.
 func (s scene) paint(p palette, focused bool, scale float64) canvas {
 	c := newCanvas(s.w, s.h)
 	c.fill(rect{0, 0, s.w, s.footer}, p[paperPage])
 	c.fill(rect{0, s.footer, s.w, s.h - s.footer}, p[paperBar])
-	c.fill(rect{0, s.footer, s.w, max(1, int(scale))}, p[inkLine])
 	c.draw(p, s.shapes...)
 	if s.field.w > 0 {
 		c.entryBox(p, s.field, focused, scale)

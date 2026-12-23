@@ -21,6 +21,7 @@ const (
 	wmEngine = 0x8002
 	wmReveal = 0x8003 // from a second start of the app
 
+	idLabel  = 50 // and one for each further label
 	idEntry  = 90
 	idButton = 100 // and one for each further slot
 	timerID  = 1
@@ -92,17 +93,17 @@ func (w *window) create() bool {
 	// The controls come in reading order. The label right before the entry
 	// gives it its name for a screen reader.
 	w.placed = map[uintptr]label{}
-	const plainText, alignRight, tab = 0x80, 0x2, 0x10000
+	const plainText, ownerDrawn, tab = 0x80, 0xd, 0x10000
 	hook := windows.NewCallback(buttonProc)
 	for i := range w.labels {
 		style := uintptr(plainText)
 		switch {
 		case i == labelEntry:
 			style = 0
-		case i == labelClock, i >= labelHops && (i-labelHops)%3 == 2:
-			style |= alignRight
+		case i >= labelReply:
+			style = ownerDrawn
 		}
-		w.labels[i] = w.control("STATIC", style, 0)
+		w.labels[i] = w.control("STATIC", style, uintptr(idLabel+i))
 		if i == labelEntry {
 			w.entry = w.control("EDIT", tab|0x80|0x8, idEntry) // scroll, upper case
 			user("SendMessageW", w.entry, 0xc5, 32, 0)         // EM_SETLIMITTEXT
@@ -181,13 +182,18 @@ func (w *window) restyle(l look, dpi int) {
 // refresh shows the session as it is now. It touches only what changed.
 func (w *window) refresh() {
 	v := w.s.view(w.l, w.now())
-	s := arrange(v, w.pen, w.scale)
+	s := arrange(w.l, v, w.pen, w.scale)
 	old, before := w.view, w.scene
 	if reflect.DeepEqual(v, old) && reflect.DeepEqual(s, before) {
 		return
 	}
 	focused := user("GetFocus")
 	w.view, w.scene = v, s
+	// The response time changes all the time. The drawing around it does not.
+	// It comes first, because some controls show a part of it at once.
+	if s.w != before.w || s.h != before.h || s.footer != before.footer || s.field != before.field || !reflect.DeepEqual(s.shapes, before.shapes) {
+		w.repaint()
+	}
 	w.resize()
 	for i, h := range w.labels {
 		w.place(h, s.labels[i])
@@ -206,11 +212,7 @@ func (w *window) refresh() {
 			w.place(h, label{})
 		}
 	}
-	// A clock or a rate changes every second. The drawing around it does not.
-	if s.w != before.w || s.h != before.h || s.footer != before.footer || s.field != before.field || !reflect.DeepEqual(s.shapes, before.shapes) {
-		w.repaint()
-	}
-	if v.entry && !old.entry || focused != 0 && focused != w.hwnd && !w.has(focused) {
+	if v.entry != "" && old.entry == "" || focused != 0 && focused != w.hwnd && !w.has(focused) {
 		w.focusMain()
 	}
 	if v.title != old.title {
@@ -227,7 +229,7 @@ func (w *window) has(h uintptr) bool { return w.placed[h].w > 0 }
 // moves to Cancel, where the next key would stop everything.
 func (w *window) focusMain() {
 	w.focus = w.hwnd
-	if w.view.entry {
+	if w.view.entry != "" {
 		w.focus = w.entry
 	} else if w.has(w.buttons[0]) {
 		w.focus = w.buttons[0]
@@ -308,6 +310,9 @@ func (w *window) resize() {
 func (w *window) repaint() {
 	w.canvas = w.scene.paint(w.look.palette, user("GetFocus") == w.entry, w.scale)
 	user("InvalidateRect", w.hwnd, 0, 0)
+	for _, h := range w.labels[labelReply:] {
+		user("InvalidateRect", h, 0, 0) // They show a part of the drawing.
+	}
 }
 
 func (w *window) paper(i ink) uintptr {
@@ -322,12 +327,27 @@ func (w *window) color(dc, control uintptr) uintptr {
 	text, paper := inkText, paperField
 	for i, h := range w.labels {
 		if h == control {
-			text, paper = w.scene.labels[i].ink, w.scene.labels[i].paper
+			text, paper = w.scene.labels[i].ink, paperPage
 		}
 	}
 	gdi("SetTextColor", dc, uintptr(swap(w.look.palette[text])))
 	gdi("SetBkColor", dc, uintptr(swap(w.look.palette[paper])))
 	return w.paper(paper)
+}
+
+// drawLabel puts what a person sees of a label on the drawing behind it. The
+// control itself has the words for a screen reader.
+func (w *window) drawLabel(d drawItem, l label) {
+	w.canvas.cut(l.rect).show(d.dc, 0, 0)
+	w.write(d, l.seen, l.font, w.look.palette[l.ink], uintptr(l.align|0x828)) // one line at the bottom, no access key
+}
+
+func (w *window) write(d drawItem, text string, f font, color uint32, format uintptr) {
+	gdi("SetBkMode", d.dc, 1)
+	gdi("SetTextColor", d.dc, uintptr(swap(color)))
+	old := gdi("SelectObject", d.dc, w.pen.fonts[f])
+	user("DrawTextW", d.dc, uintptr(unsafe.Pointer(wide(text))), ^uintptr(0), uintptr(unsafe.Pointer(&d.area)), format)
+	gdi("SelectObject", d.dc, old)
 }
 
 func (w *window) drawButton(d drawItem) {
@@ -340,15 +360,11 @@ func (w *window) drawButton(d drawItem) {
 		focused: d.state&focused != 0 && d.state&noFocus == 0,
 	}, w.scale)
 	c.show(d.dc, int(d.area[0]), int(d.area[1]))
-	gdi("SetBkMode", d.dc, 1)
-	gdi("SetTextColor", d.dc, uintptr(swap(text)))
-	old := gdi("SelectObject", d.dc, w.pen.fonts[fontText])
 	format := uintptr(0x25) // one line, centered both ways
 	if d.state&noKeys != 0 {
 		format |= 0x100000 // Hide the underline until Alt is pressed.
 	}
-	user("DrawTextW", d.dc, uintptr(unsafe.Pointer(wide(getText(d.hwnd)))), ^uintptr(0), uintptr(unsafe.Pointer(&d.area)), format)
-	gdi("SelectObject", d.dc, old)
+	w.write(d, getText(d.hwnd), fontText, text, format)
 }
 
 // buttonProc only adds the state under the pointer to a standard button.
@@ -587,7 +603,12 @@ func windowProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case 0x135: // WM_CTLCOLORBTN
 		return w.paper(paperBar)
 	case 0x2b: // WM_DRAWITEM
-		w.drawButton(**(**drawItem)(unsafe.Pointer(&lp)))
+		d := **(**drawItem)(unsafe.Pointer(&lp))
+		if d.id < idEntry {
+			w.drawLabel(d, w.scene.labels[d.id-idLabel])
+		} else {
+			w.drawButton(d)
+		}
 		return 1
 	case 0x113: // WM_TIMER
 		w.refresh()
@@ -708,8 +729,8 @@ func (w *window) selfTest() bool {
 	w.s.event(status{phaseTunnel, "192.168.49.1"}, now)
 	w.refresh()
 	title := getText(w.labels[labelTitle])
-	return title == w.l.text("Connected · All apps", "연결됨 · 모든 앱") && getText(w.entry) == "" &&
-		getText(w.labels[labelHops+3*hopPhone]) == w.l.text("Phone", "휴대폰") &&
+	return title == w.l.text("Connected", "연결됨") && getText(w.entry) == "" &&
+		getText(w.labels[labelHops+hopPhone]) == w.l.text("Phone, works", "휴대폰, 정상") &&
 		strings.Contains(getText(w.buttons[1]), "&D")
 }
 

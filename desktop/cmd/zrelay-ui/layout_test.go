@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -40,14 +41,14 @@ func TestLayout(t *testing.T) {
 			for _, e := range examples(l) {
 				v := e.session.view(l, e.now)
 				m := wideText(scale)
-				s := arrange(v, m, scale)
+				s := arrange(l, v, m, scale)
 				name := e.name + " " + string(l)
 				var all []rect
 				for i, p := range s.labels {
 					if p.text == "" {
 						continue
 					}
-					lines := strings.Split(p.text, newline)
+					lines := strings.Split(p.seen, newline)
 					for _, line := range lines {
 						if w := m.width(p.font, shown(line)); w > p.w {
 							t.Errorf("%s at %v: %q needs %d of %d", name, scale, line, w, p.w)
@@ -56,8 +57,7 @@ func TestLayout(t *testing.T) {
 					if len(lines)*m.height(p.font) > p.h {
 						t.Errorf("%s at %v: %q is too high", name, scale, p.text)
 					}
-					// The step with the permission also says what it covers.
-					if i == labelNote && len(lines) > 2 && v.step != 3 && e.name != "error-long" {
+					if i == labelNote && len(lines) > 2 && e.name != "error-long" {
 						t.Errorf("%s at %v: three lines of text: %q", name, scale, p.text)
 					}
 					if i == labelTitle && len(lines) > 1 {
@@ -71,7 +71,7 @@ func TestLayout(t *testing.T) {
 					}
 					all = append(all, p.rect)
 				}
-				if v.entry {
+				if v.entry != "" {
 					all = append(all, s.field)
 				}
 				all = append(all, s.buttons...)
@@ -90,8 +90,8 @@ func TestLayout(t *testing.T) {
 						t.Errorf("%s: a button is only %d high", name, b.h)
 					}
 				}
-				if limit := int(sceneHeight*scale) + 20; s.h > limit && e.name != "error-long" {
-					t.Errorf("%s at %v: height %d jumps past %d", name, scale, s.h, limit)
+				if want := int(math.Round((sceneHeight-barHeight)*scale)) + int(math.Round(barHeight*scale)); s.h != want {
+					t.Errorf("%s at %v: the height is %d, not %d", name, scale, s.h, want)
 				}
 			}
 		}
@@ -121,6 +121,8 @@ func TestWindowStaysWhereItIs(t *testing.T) {
 	}
 }
 
+func tonesOf(v view) []tone { return []tone{v.path[0].tone, v.path[1].tone, v.path[2].tone} }
+
 // Each state names itself, has at most one main action and keeps its access
 // keys apart. Both languages carry the same facts.
 func TestWords(t *testing.T) {
@@ -128,10 +130,10 @@ func TestWords(t *testing.T) {
 	for i := range en {
 		a, b := en[i].session.view("en", en[i].now), ko[i].session.view("ko", ko[i].now)
 		name := en[i].name
-		if a.title == "" || a.note == "" || b.title == a.title || b.note == a.note && name != "error-long" {
+		if a.title == "" || b.title == a.title || (a.note == "") != (b.note == "") || a.note != "" && b.note == a.note && name != "error-long" {
 			t.Errorf("%s: missing words: %q %q %q %q", name, a.title, a.note, b.title, b.note)
 		}
-		if a.tone != b.tone || a.step != b.step || len(a.buttons) != len(b.buttons) || (a.request.code == "") != (b.request.code == "") {
+		if a.tone != b.tone || !reflect.DeepEqual(tonesOf(a), tonesOf(b)) || a.reply != b.reply || len(a.buttons) != len(b.buttons) || (a.request.code == "") != (b.request.code == "") {
 			t.Errorf("%s: the languages differ", name)
 		}
 		for l, v := range map[locale]view{"en": a, "ko": b} {
@@ -153,13 +155,7 @@ func TestWords(t *testing.T) {
 			if main > 1 {
 				t.Errorf("%s %s: %d main actions", name, l, main)
 			}
-			words := v.title + v.note + v.entryLabel + v.sinceLabel + strings.Join(v.steps, "")
-			for _, h := range v.path {
-				if h.name == "" || h.word == "" {
-					t.Errorf("%s %s: a hop without a state word", name, l)
-				}
-				words += h.name + h.word
-			}
+			words := v.title + v.note + v.entry
 			if strings.Contains(words, "휴대전화") || strings.Contains(strings.ToLower(words), "password") || strings.Contains(words, "암호") {
 				t.Errorf("%s %s: %q", name, l, words)
 			}
@@ -190,7 +186,7 @@ func contrast(a, b uint32) float64 {
 
 func TestContrast(t *testing.T) {
 	for name, p := range map[string]palette{"light": lightPalette, "dark": darkPalette, "contrast": contrastPalette(0, 0xffffff, 0, 0xffffff, 0x1aebff, 0)} {
-		for _, pair := range [][2]ink{{inkText, paperPage}, {inkMuted, paperPage}, {inkText, paperPanel}, {inkMuted, paperPanel}, {inkText, paperField},
+		for _, pair := range [][2]ink{{inkText, paperPage}, {inkMuted, paperPage}, {inkText, paperField},
 			{inkOnAccent, inkAccent}, {inkButtonText, inkButton}, {inkOnTone, inkGood}, {inkOnTone, inkAttention}, {inkOnTone, inkBroken}, {inkOnTone, inkWaiting}, {inkOnTone, inkUnknown}} {
 			if c := contrast(p[pair[0]], p[pair[1]]); c < 4.5 {
 				t.Errorf("%s: colors %v have a contrast of %.1f", name, pair, c)
@@ -221,5 +217,29 @@ func TestIcons(t *testing.T) {
 			}
 			seen[key] = true
 		}
+	}
+}
+
+// A control that shows a part of the window has the same pixels there, and
+// none from beyond the edge.
+func TestCut(t *testing.T) {
+	e := drive(status{phaseTunnel, ""})
+	s := arrange("en", e.view("en", noon), wideText(1), 1)
+	all := s.paint(lightPalette, false, 1)
+	for _, r := range []rect{s.labels[labelHops+hopPhone].rect, {s.w - 10, s.h - 10, 30, 30}} {
+		part := all.cut(r)
+		for i, got := range part.pixels {
+			x, y := r.x+i%r.w, r.y+i/r.w
+			want := uint32(0)
+			if x < s.w && y < s.h {
+				want = all.pixels[y*s.w+x]
+			}
+			if got != want {
+				t.Fatalf("%v: %#x at %d, %d, not %#x", r, got, x, y, want)
+			}
+		}
+	}
+	if len(canvas{}.cut(rect{0, 0, 4, 4}).pixels) != 16 {
+		t.Fatal("nothing is drawn yet")
 	}
 }
