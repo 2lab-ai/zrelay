@@ -27,6 +27,14 @@ type reason struct {
 
 var retryAndAllow = words{"Retry and allow zRelay-Connect when Windows asks.", "다시 시도한 뒤 Windows가 물으면 zRelay-Connect를 허용하세요."}
 
+// What is known when the engine has not confirmed that it restored the
+// network settings.
+var (
+	unconfirmed = words{"Network settings not confirmed", "네트워크 설정 복구를 확인하지 못함"}
+	checkNeeded = words{"Check needed", "확인 필요"}
+	ifOffline   = words{"If this laptop is offline without zRelay, restart Windows.", "zRelay 없이도 인터넷이 안 되면 Windows를 다시 시작하세요."}
+)
+
 var reasons = []reason{
 	// The phone decides.
 	{
@@ -137,9 +145,9 @@ var reasons = []reason{
 			{"Could not restore network settings. Check routes and DNS in macOS.", "네트워크 설정 복구를 확인하지 못했습니다. macOS의 경로와 DNS를 확인하세요."},
 			{"Could not verify network cleanup.", "네트워크 설정 복구를 확인하지 못했습니다."},
 		},
-		hop: hopLaptop, word: words{"Check needed", "확인 필요"}, action: actRetry, helper: true,
-		title: words{"Network settings not confirmed", "네트워크 설정 복구를 확인하지 못함"},
-		note:  words{"Retry. If this laptop is offline without zRelay, restart Windows.", "다시 시도하세요. zRelay 없이도 인터넷이 안 되면 Windows를 다시 시작하세요."},
+		hop: hopLaptop, word: checkNeeded, action: actRetry, helper: true,
+		title: unconfirmed,
+		note:  words{"Retry. " + ifOffline.en, "다시 시도하세요. " + ifOffline.ko},
 		again: words{"zRelay is checking that your network settings were restored.", "네트워크 설정이 복구됐는지 확인하고 있습니다."},
 	}, {
 		engine: []words{{"No supported browser found in its default location. See manual setup on your phone.",

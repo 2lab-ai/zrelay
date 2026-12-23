@@ -128,7 +128,8 @@ func (w *window) trayMenu(x, y uintptr) {
 	add(disabled, actNone, w.view.title)
 	add(separator, actNone, "")
 	for _, b := range w.view.buttons {
-		if b.action != actPair { // It needs the code in the window.
+		// Pair needs the code in the window, and Quit follows below.
+		if b.action != actPair && b.action != actQuit {
 			add(0, b.action, b.label)
 		}
 	}

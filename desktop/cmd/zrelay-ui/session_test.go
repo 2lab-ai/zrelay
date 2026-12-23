@@ -499,3 +499,42 @@ func TestEnd(t *testing.T) {
 		t.Fatalf("got %+v", s)
 	}
 }
+
+// An engine that takes too long to end is no reason to say nothing, or to say
+// that all is well. The window can close, and the engine goes on without it.
+func TestSlowEnd(t *testing.T) {
+	for _, quit := range []bool{false, true} {
+		for _, l := range []locale{"en", "ko"} {
+			s := drive(status{phaseTunnel, ""})
+			s.quitting = quit
+			s.stop(noon)
+			s.event(status{phaseLost, ""}, at(44))
+			usual := l.text("Disconnecting…", "연결 해제 중…")
+			if quit {
+				usual = l.text("Quitting…", "종료 중…")
+			}
+			if v := s.view(l, at(44)); v.title != usual || len(v.buttons) != 0 || v.call != "" {
+				t.Fatalf("too early: %+v", v)
+			}
+			cleanup := explain("Could not verify network cleanup.")
+			v := s.view(l, at(45))
+			if v.title != l.say(cleanup.title) || v.path[hopLaptop].word != l.say(cleanup.word) || v.tone != broken || v.call == "" ||
+				!strings.HasSuffix(l.say(cleanup.note), v.note[strings.Index(v.note, ". ")+2:]) {
+				t.Errorf("quit %v: %+v", quit, v)
+			}
+			// Retry needs an engine that has ended.
+			if len(v.buttons) != 1 || !v.offers(actQuit) || shown(v.buttons[0].label) != l.text("Close window", "창 닫기(C)") || !v.buttons[0].primary || strings.Contains(v.note, l.text("Retry", "다시 시도")) {
+				t.Errorf("quit %v: %q with %+v", quit, v.note, v.buttons)
+			}
+			// The end of the engine still counts.
+			ends := s
+			if ends.end(phaseExited, at(50)) != quit || ends.phase != phaseIdle {
+				t.Errorf("quit %v: %+v", quit, ends)
+			}
+			s.event(status{phaseFatal, l.say(cleanup.engine[2])}, at(50))
+			if s.end(phaseFailed, at(51)) || !s.view(l, at(51)).offers(actRetry) || s.view(l, at(51)).title != v.title {
+				t.Errorf("quit %v: %+v", quit, s)
+			}
+		}
+	}
+}

@@ -172,6 +172,7 @@ func examples(l locale) []example {
 	add("browser-lost", begin, search, connect, "browser\t192.168.49.1", 95*second, "disconnected\t", 6*second)
 	add("disconnecting", on(act{"Disconnect", func(s *session, now time.Time) { s.stop(now) }}, second)...)
 	add("quitting", on(act{"Quit", func(s *session, now time.Time) { s.quitting = true; s.stop(now) }}, second)...)
+	add("disconnecting-long", on(act{"Disconnect", func(s *session, now time.Time) { s.stop(now) }}, quitPatience)...)
 	add("missing", begin, exit(phaseMissing))
 	add("failed", begin, exit(phaseFailed))
 	return all
@@ -328,6 +329,7 @@ browser | + Connected · Browser only | + Separate browser window | + Browser on
 browser-lost | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
 disconnecting | . Disconnecting… | . Restoring settings | - Not connected | - Not checked |
 quitting | . Quitting… | . Restoring settings | - Not connected | - Not checked |
+disconnecting-long | x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Close window
 missing | x zRelay-Connect did not start | x Not started | - Not connected | - Not checked | Retry
 failed | x Connect stopped unexpectedly | x Stopped | - Not connected | - Not checked | Retry
 `

@@ -30,6 +30,14 @@ func TestUIChild(t *testing.T) {
 			}
 			fmt.Println("@zrelay\t" + step.reply)
 		}
+	case "slow", "stuck": // two ways to end a connection
+		fmt.Println("@zrelay\ttunnel\t192.168.49.1")
+		io.ReadAll(os.Stdin)
+		if os.Getenv("ZRELAY_GUI_FIXTURE") == "stuck" {
+			time.Sleep(time.Minute)
+		}
+		time.Sleep(300 * time.Millisecond)
+		fmt.Println("@zrelay\tdisconnected\t")
 	case "wait":
 		input, _ := io.ReadAll(os.Stdin)
 		fmt.Printf("@zrelay\tfatal\t%s\n", input)

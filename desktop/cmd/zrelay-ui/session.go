@@ -164,6 +164,12 @@ func (s *session) retry(now time.Time) {
 
 func (s *session) stop(now time.Time) { s.enter(phaseStopping, "", now) }
 
+// overdue is true when the engine should have ended long ago. The window need
+// not wait for it then.
+func (s *session) overdue(now time.Time) bool {
+	return s.phase == phaseStopping && now.Sub(s.since) >= quitPatience
+}
+
 // end takes the last event of the engine. It reports whether the window
 // should close too. A failure stays visible, also when the app was told to
 // quit.

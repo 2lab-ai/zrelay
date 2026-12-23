@@ -82,6 +82,93 @@ func TestNativeControls(t *testing.T) {
 	}
 }
 
+// connected gives the window an engine with a tunnel. The answer says whether
+// that engine still runs.
+func connected(t *testing.T, mode string) (running func() bool) {
+	t.Helper()
+	ended := make(chan struct{})
+	cmd := child(mode)
+	in, err := launch(cmd, func() {}, func(s status) {
+		ui.report(s)
+		if s.state == phaseMissing || s.state == phaseFailed || s.state == phaseExited {
+			close(ended)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui.s.begin(ui.now())
+	ui.stdin = in
+	t.Cleanup(func() {
+		in.Close()
+		if cmd.Process != nil {
+			cmd.Process.Kill()
+		}
+		<-ended // Its last event must not reach the next window.
+	})
+	until(t, func() bool { return ui.s.phase == phaseTunnel })
+	return func() bool {
+		select {
+		case <-ended:
+			return false
+		default:
+			return true
+		}
+	}
+}
+
+// until handles messages until the window gets there.
+func until(t *testing.T, there func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); !there(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the window stays at %q", getText(ui.labels[labelTitle]))
+		}
+		pump()
+	}
+}
+
+func send(msg, wp, lp uintptr) uintptr { return user("SendMessageW", ui.hwnd, msg, wp, lp) }
+
+func open() bool { return user("IsWindow", ui.hwnd) != 0 }
+
+// An engine that does not end leaves a window that says so and that closes.
+func TestSlowEngine(t *testing.T) {
+	for name, act := range map[string]struct{ end, close func() }{
+		"disconnect, then the button": {func() { ui.do(actStop) }, func() { send(0x111, idButton, ui.buttons[0]) }},
+		"quit, then X":                {func() { ui.do(actQuit) }, func() { send(0x10, 0, 0) }},
+		"disconnect, then quit":       {func() { ui.do(actStop) }, func() { ui.do(actQuit) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			openWindow(t, "en")
+			ui.tray.shown = true
+			late := time.Duration(0)
+			ui.now = func() time.Time { return time.Now().Add(late) }
+			running := connected(t, "stuck")
+			act.end()
+			late = quitPatience - 5*time.Second
+			send(0x113, timerID, 0)
+			if ui.s.phase != phaseStopping || ui.has(ui.buttons[0]) {
+				t.Fatalf("too early: %q", getText(ui.labels[labelTitle]))
+			}
+			late = quitPatience
+			send(0x113, timerID, 0)
+			if !open() {
+				t.Fatal("the window went away without a word")
+			}
+			if title := getText(ui.labels[labelTitle]); title != "Network settings not confirmed" || !visible(ui.buttons[0]) || getText(ui.buttons[0]) != "&Close window" {
+				t.Fatalf("%q with %q", title, getText(ui.buttons[0]))
+			}
+			if act.close(); open() {
+				t.Fatal("the window does not close")
+			}
+			if !running() {
+				t.Fatal("the engine has to restore the settings")
+			}
+		})
+	}
+}
+
 // The keyboard stays on a control that is there, and never moves to Cancel by
 // itself.
 func TestFocus(t *testing.T) {

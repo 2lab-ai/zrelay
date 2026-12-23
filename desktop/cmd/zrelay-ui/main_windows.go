@@ -417,8 +417,8 @@ func (w *window) stop() {
 }
 
 func (w *window) quit() {
-	if w.stdin == nil {
-		user("DestroyWindow", w.hwnd)
+	if w.stdin == nil || w.s.overdue(w.now()) {
+		user("DestroyWindow", w.hwnd) // An engine that still runs restores the settings by itself.
 		return
 	}
 	w.s.quitting = true
@@ -486,15 +486,6 @@ func (w *window) hide() bool {
 	return true
 }
 
-func (w *window) tick() {
-	if w.s.quitting && w.now().Sub(w.s.since) >= quitPatience {
-		// The engine restores the settings without this window too.
-		user("DestroyWindow", w.hwnd)
-		return
-	}
-	w.refresh()
-}
-
 // defaultID answers what Enter does: the button that has the focus, otherwise
 // the main action. Cancel is never the answer by itself.
 func (w *window) defaultID() uintptr {
@@ -550,7 +541,7 @@ func windowProc(hwnd, msg, wp, lp uintptr) uintptr {
 		w.drawButton(**(**drawItem)(unsafe.Pointer(&lp)))
 		return 1
 	case 0x113: // WM_TIMER
-		w.tick()
+		w.refresh()
 		return 0
 	case 0x24: // WM_GETMINMAXINFO
 		// The layout decides the size, also for one larger than the screen.
@@ -591,9 +582,9 @@ func windowProc(hwnd, msg, wp, lp uintptr) uintptr {
 			w.restyle(w.look, w.dpi)
 		}
 	case 0x10: // WM_CLOSE
-		if w.stdin == nil {
-			user("DestroyWindow", hwnd)
-		} else if !w.hide() {
+		// Without an engine, or with one that does not end, there is no
+		// connection to keep.
+		if w.stdin == nil || w.s.overdue(w.now()) || !w.hide() {
 			w.quit()
 		}
 		return 0

@@ -115,6 +115,8 @@ func (l locale) button(a action) button {
 		return button{a, t("&Pair again", "다시 등록(&P)"), true}
 	case actOther:
 		return button{a, t("Pair &another phone", "다른 휴대폰 등록(&A)"), false}
+	case actQuit:
+		return button{a, t("&Close window", "창 닫기(&C)"), true}
 	default:
 		return button{actStop, t("&Disconnect", "연결 해제(&D)"), false}
 	}
@@ -272,6 +274,14 @@ func (s *session) view(l locale, now time.Time) view {
 		v.note = t("Restoring your network settings.", "네트워크 설정을 되돌리고 있습니다.")
 		v.tone = waiting
 		v.set(hopLaptop, waiting, t("Restoring settings", "설정 되돌리는 중"))
+		if s.overdue(now) {
+			// Nobody can retry before the engine has ended. It goes on without
+			// the window too.
+			v.tone, v.title, v.call = broken, l.say(unconfirmed), "problem "+unconfirmed.en
+			v.note = t("zRelay is still checking. ", "아직 확인하고 있습니다. ") + l.say(ifOffline)
+			v.set(hopLaptop, broken, l.say(checkNeeded))
+			v.offer(l.button(actQuit))
+		}
 
 	default:
 		v.title = t("Not connected", "연결 안 됨")
