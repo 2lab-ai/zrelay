@@ -227,8 +227,8 @@ public final class LocalProxyTest {
         check(registrations.get() == started, "A read-only route registered a client");
         String setup = status(port, local(port, "/"), 200);
         check(setup.contains("<html lang=\"en\"") && setup.contains("data-state=\"pending\"")
-                && setup.contains("http://" + endpoint + "/proxy.pac") && setup.contains("fetch('/status'")
-                && setup.contains("fetch('/diagnostics'") && setup.contains("id=\"webTest\"")
+                && setup.replace("<wbr>", "").contains("http://" + endpoint + "/proxy.pac") && setup.contains("get('/status'")
+                && setup.contains("get('/diagnostics'") && setup.contains("href=\"https://example.com/\"")
                 && setup.contains("Content-Security-Policy:") && setup.contains("frame-ancestors 'none'")
                 && setup.contains("Cache-Control: no-store"), "Invalid setup HTML or security headers");
         check(registrations.get() == started + 1, "Landing page must register the laptop");
@@ -381,7 +381,7 @@ public final class LocalProxyTest {
             }
             int before = dials.get();
             status(port, CONNECT, 503);
-            status(port, GET + EOL, 503);
+            check(status(port, GET + EOL, 503).contains("Sharing phone\nAll connections are in use.\n\n→ "), "Busy reply");
             check(status(port, local(port, "/status"), 200).endsWith("approved"), "Starved local status");
             status(port, local(port, "/proxy.pac"), 200);
             check(dials.get() == before, "Attempted an upstream connection at capacity");
@@ -539,8 +539,10 @@ public final class LocalProxyTest {
                             "PAC must direct disabled web protocols to local rejection");
                     check(status(p, local(p, "/"), 200).contains("<html lang=\"ko\""), "Language mismatch");
                     check(status(p, local(p, "/diagnostics"), 200).contains("요청 0"), "Diagnostic language");
-                    check(status(p, local(p, "/"), 200).contains("webTest\"") == !http, "HTTPS link state");
-                    check(status(p, http ? CONNECT : GET + EOL, 403).contains("휴대전화"), "Missing translated error");
+                    check(status(p, local(p, "/"), 200).contains("href=\"https://example.com/\"") == !http, "HTTPS link state");
+                    check(status(p, http ? CONNECT : GET + EOL, 403).endsWith("zRelay\n\n공유하는 휴대폰\n"
+                            + (http ? "HTTPS" : "HTTP") + "가 꺼져 있어요.\n\n→ 그 휴대폰의 zRelay 설정에서 켜고 다시 공유하세요.\n"),
+                            "Missing translated error");
                 }
             }
             approved = false;
@@ -553,7 +555,8 @@ public final class LocalProxyTest {
                 wpad = testWpad(proxy);
                 testSetup(port);
                 testBoundaries(port);
-                status(port, CONNECT.replace("CONNECT", "ZUDP").replace(":443",":53"), 403);
+                check(status(port, CONNECT.replace("CONNECT", "ZUDP").replace(":443",":53"), 403)
+                        .endsWith("zRelay\n\nThis protocol is disabled on the phone.\n"), "Connect reply changed");
                 status(port, "ZMUX /mux HTTP/1.1\r\nHost: " + LOCAL_IP + ":" + port + EOL + EOL, 403);
                 status(port, CONNECT, 403);
                 status(port, GET + EOL, 403);

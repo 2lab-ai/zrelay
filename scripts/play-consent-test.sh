@@ -97,7 +97,6 @@ public final class SettingsConsentTest {
         for(int limit:new int[]{32768,128,30000,16}) {
             new RelaySettings(8787,0,0,0,true,true,false,true,false,true,false,"","",limit).save(appWithChoice);
             assert RelaySettings.load(appWithChoice).maxSessions==limit : "explicit capacity "+limit;
-            assert RelaySettings.setAllApps(appWithChoice,true).maxSessions==limit;
         }
         System.out.println("Settings capacity PASS: default, migration, custom limits and explicit 128");
         int pairs=0;
@@ -108,9 +107,9 @@ public final class SettingsConsentTest {
         assert !first.noticeAccepted(fresh);
         first.acceptNotice(fresh);
         assert RelaySettings.load(fresh).noticeAccepted(fresh);
-        RelaySettings web=RelaySettings.setAllApps(fresh,false);
+        settings(3,false).save(fresh);
+        RelaySettings web=RelaySettings.load(fresh);
         assert !web.allApps() && !web.extended && !web.noticeAccepted(fresh);
-        assert web.http && web.https : "switching modes preserves web choices";
         web.acceptNotice(fresh);
         assert RelaySettings.load(fresh).noticeAccepted(fresh) && !RelaySettings.load(fresh).allApps();
         fresh.getSharedPreferences("relay-preferences",0).edit()
@@ -151,7 +150,7 @@ public final class SettingsConsentTest {
                     .putInt("sharingNotice",(http?702:700)+(sdk>=33?10:0)).apply();
             RelaySettings loaded=RelaySettings.load(phone);
             assert loaded.http==http && loaded.https==https : "preserve saved web protocol choices";
-            assert !loaded.noticeAccepted(phone) : "old consent cannot authorize guest sharing";
+            assert !loaded.noticeAccepted(phone) : "consent to a narrower text is not enough";
             loaded.acceptNotice(phone);
             assert RelaySettings.load(phone).noticeAccepted(phone);
             RelaySettings.DEFAULT.save(phone);
@@ -159,29 +158,18 @@ public final class SettingsConsentTest {
             assert defaults.allApps() && defaults.http && defaults.https;
             assert http || !defaults.noticeAccepted(phone) : "enabling cleartext requires fresh consent";
         }
-        System.out.println("Web defaults PASS: fresh, reset, partial settings, saved choices and new disclosure");
-        for(int mode=0;mode<8;mode++) {
-            Context app=new Context();
-            RelaySettings initial=settings(mode,true);
-            initial.save(app);
-            initial.acceptNotice(app);
-            long generation=RelaySettings.revision(app);
-            RelaySettings.markReady(app,generation,3,5L);
-            RelaySettings full=RelaySettings.setAllApps(app,true);
-            assert full.allApps() && full.discovery && full.extended;
-            assert full.http==initial.http && full.https==initial.https && full.korean && full.openPage;
-            if(!initial.allApps()) {
-                assert !full.noticeAccepted(app);
-                assert !app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
-                assert RelaySettings.revision(app)==generation+1;
-            }
-            full.acceptNotice(app);
-            assert RelaySettings.setAllApps(app,true).noticeAccepted(app);
-            RelaySettings restored=RelaySettings.setAllApps(app,false);
-            assert !restored.noticeAccepted(app) && !restored.allApps();
-            assert restored.discovery==initial.discovery;
-            assert restored.extended==(initial.extended&&!initial.discovery);
+        // An answer to a notice with fewer facts does not count for this one.
+        for(int sdk : new int[]{32,33}) for(int mask=0;mask<8;mask++) {
+            android.os.Build.VERSION.SDK_INT=sdk;
+            Context phone=new Context();
+            RelaySettings same=settings(mask,mask%2==0);
+            same.save(phone);
+            phone.getSharedPreferences("relay-preferences",0).edit().putInt("sharingNotice",800+mask+(sdk>=33?10:0)).apply();
+            assert !RelaySettings.load(phone).noticeAccepted(phone) : "a notice with more facts is shown again";
+            same.acceptNotice(phone);
+            assert RelaySettings.load(phone).noticeAccepted(phone) : "and only once";
         }
+        System.out.println("Web defaults PASS: fresh, reset, partial settings, saved choices and new disclosure");
         for(int old=0;old<8;old++) for(int next=0;next<8;next++) {
             android.os.Build.VERSION.SDK_INT=32;
             Context app=new Context();
@@ -195,6 +183,8 @@ public final class SettingsConsentTest {
             RelaySettings.markReady(app,generation,3,5L);
             assert app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
             settings(next,true).save(app);
+            // Only the web protocols belong to the network that is open now.
+            assert RelaySettings.revision(app)==generation+(((old^next)&2)==0?0:1);
             assert RelaySettings.load(app).extended==((next&4)!=0);
             assert !app.getSharedPreferences("relay-preferences",0).contains("sessionReady");
             assert !app.getSharedPreferences("relay-preferences",0).contains("sessionBoot");
@@ -211,7 +201,7 @@ public final class SettingsConsentTest {
             assert RelaySettings.load(app).noticeAccepted(app);
             pairs++;
         }
-        System.out.println("Settings consent PASS: "+pairs+" combinations, optional mode reversals, locale changes, OS 32/33/36, saved session invalidation");
+        System.out.println("Settings consent PASS: "+pairs+" combinations, locale changes, OS 32/33/36, saved session invalidation");
     }
 }
 JAVA

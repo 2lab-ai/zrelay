@@ -22,7 +22,7 @@ public final class SharingNoticeTest {
                 assert body.contains(ko?"Wi-Fi 암호":"Wi-Fi password");
                 assert body.contains(ko?"서명":"signed")== (discovery && extended);
                 assert body.contains(ko?"수동 연결":"manual connection")== (!discovery && extended);
-                assert body.contains(ko?"설정 → 프록시":"Settings → Proxy")==http;
+                assert body.contains(ko?"설정 → 고급":"Settings → Advanced")==http;
                 assert body.contains(ko?"공개 키":"public key")==discovery;
                 assert body.contains("WPAD")==discovery;
                 assert body.contains("80")== (discovery||extended);
@@ -39,6 +39,12 @@ public final class SharingNoticeTest {
                 assert body.contains(ko?"로컬 IP":"local IP");
                 assert body.contains(ko?"10건":"10 service events");
                 assert body.contains(ko?"백그라운드":"background");
+                assert body.contains(ko?"공유가 허용된 회선":"where sharing is allowed");
+                for(String other:new String[]{"휴대전화","핸드폰","스마트폰","게스트","중계","guest","Guest"})assert !body.contains(other);
+                for(String[] part:new SharingNotice(ko).parts(nearby,discovery,http,extended)){
+                    assert part.length==2 && !part[0].isEmpty() && part[0].length()<=40 : "short titles";
+                    assert body.contains(part[0]+"\n"+part[1]) : "the screen and the notice share every part";
+                }
             }
         }
         assert versions.size()==16;

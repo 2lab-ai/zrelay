@@ -14,7 +14,6 @@ struct NetworkSnapshot {
     var internetChecks: [WebObservation] = []
     var downloadBps: Double?
     var uploadBps: Double?
-    var interface: String?
     var lastInternet: Date?
     var lastTailscale: Date?
     var checking = false
@@ -291,7 +290,6 @@ private struct InterfaceSample {
     func update(_ state: inout NetworkSnapshot, since previous: InterfaceSample?) {
         state.downloadBps = nil
         state.uploadBps = nil
-        state.interface = counters.isEmpty ? nil : counters.keys.sorted().joined(separator: ", ")
         guard let previous = previous, !counters.isEmpty, counters.keys == previous.counters.keys else { return }
         let elapsed = time - previous.time
         guard elapsed > 0, elapsed < 4 else { return }
@@ -417,6 +415,8 @@ final class NetworkMonitor: NSObject {
         generation += 1
         previous = nil
         snapshot = NetworkSnapshot()
+        // Known at once, so that no place for Tailscale appears and goes away.
+        if LocalStatus.executable == nil { snapshot.tailscale = .missing }
         nextStatus = 0
         nextWeb = 0
         statusToken?.cancel()
@@ -544,7 +544,7 @@ final class NetworkMonitor: NSObject {
         after.add("en0", 5_000_002_000, 30)
         after.add("utun1", 2050, 30)
         after.update(&state, since: before)
-        precondition(state.downloadBps == 1000 && state.uploadBps == 10 && state.interface == "en0")
+        precondition(state.downloadBps == 1000 && state.uploadBps == 10)
         after.add("en0", 0, 40)
         after.update(&state, since: before)
         precondition(state.downloadBps == nil && state.uploadBps == nil)
@@ -591,7 +591,7 @@ struct LinkHistory {
     private(set) var download: Double?
     private(set) var upload: Double?
     private(set) var time: TimeInterval = 0
-    private(set) var date: Date?
+    private var date: Date?
     // Recent phone checks. A missed one counts as a timeout. A stretch without
     // any report stays visible as an attempt without a result.
     private(set) var replies: [PeerSample] = []
@@ -605,10 +605,6 @@ struct LinkHistory {
 
     // Time without a report, counted from the start for a new connection.
     func silence(at now: TimeInterval) -> TimeInterval { max(0, now - max(time, started)) }
-
-    var lastReply: Date? {
-        replies.last { if case .reply = $0.result { return true } else { return false } }?.at
-    }
 
     private mutating func remember(_ result: PeerPingResult, at date: Date) {
         replies = replies.suffix(9) + [PeerSample(result: result, path: nil, at: date)]

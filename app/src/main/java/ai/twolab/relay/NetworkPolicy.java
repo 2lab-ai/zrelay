@@ -35,6 +35,9 @@ final class NetworkPolicy implements LocalProxy.Gate {
     private long nextRequest;
     private int waiting;
     private volatile boolean closed, checking;
+    // Called with the lock held after a request, grant or revocation. It must return at once.
+    private Runnable changed=()->{};
+    synchronized void onChange(Runnable listener){changed=listener;}
     private final LinkedHashMap<String,Client> clients=new LinkedHashMap<>();
     NetworkPolicy(Inet4Address ap,int prefix,Clock clock){
         this(ap,prefix,clock,0);
@@ -103,6 +106,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
             c=new Client(ip,clock.now());
             c.requestId=++nextRequest;
             clients.put(ip,c);
+            changed.run();
             return LocalProxy.State.PENDING;
         }
         if(c.state==DENIED)return LocalProxy.State.BLOCKED;
@@ -161,6 +165,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
         c.state=allow?ALLOWED:DENIED;c.touched=clock.now();
         if(!allow)c.requestId=++nextRequest;
         notifyAll();
+        changed.run();
         return true;
     }
     // Reject stale buttons, including an expired request with a recycled IP.
@@ -199,6 +204,7 @@ final class NetworkPolicy implements LocalProxy.Gate {
         c.scope=Scope.NONE;
         c.touched=clock.now();
         notifyAll();
+        changed.run();
         return true;
     }
     synchronized boolean identify(String ip,String key,boolean trusted){
@@ -218,12 +224,14 @@ final class NetworkPolicy implements LocalProxy.Gate {
             c.temporary=temporary;
             c.requestId=++nextRequest;
             notifyAll();
+            changed.run();
         }
         if(temporary)return true;
         if(state==LocalProxy.State.APPROVED&&trusted&&!expiredIps.contains(ip)&&!expiredKeys.contains(key)){
             for(Client peer:clients.values())if(peer!=c&&key.equals(peer.mac)&&peer.state==ALLOWED)return true;
             c.keyGrant=true;
             c.scope=Scope.FULL;
+            changed.run();
         }
         if(!trusted||c.state!=PENDING||expiredIps.contains(ip)||expiredKeys.contains(key))return true;
         // Never fan one remembered key out to multiple active addresses in this reservation.
@@ -242,8 +250,8 @@ final class NetworkPolicy implements LocalProxy.Gate {
                 if(c.mac!=null)expiredKeys.add(c.mac);
                 if(revoked.isEmpty())revoked=new ArrayList<>();
                 c.state=PENDING;c.keyGrant=false;c.scope=Scope.NONE;c.requestId=++nextRequest;
-                c.touched=now;revoked.add(c.ip);notifyAll();
-            }else if(c.state==PENDING&&now-c.touched>=180_000&&c.rx+c.tx==0)it.remove();
+                c.touched=now;revoked.add(c.ip);notifyAll();changed.run();
+            }else if(c.state==PENDING&&now-c.touched>=180_000&&c.rx+c.tx==0){it.remove();changed.run();}
         }
         return revoked;
     }

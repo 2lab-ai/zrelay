@@ -48,7 +48,7 @@ type relay struct {
 }
 
 func phoneRelay(addr string, links linkTable) (relay, error) {
-	invalid := errors.New(msg("Use the phone's private IPv4:port on this Wi-Fi.", "이 Wi-Fi에 연결된 휴대전화의 사설 IPv4:포트를 입력하세요."))
+	invalid := errors.New(msg("Use the phone's private IPv4:port on this Wi-Fi.", "이 Wi-Fi에 연결된 휴대폰의 사설 IPv4:포트를 입력하세요."))
 	a, err := netip.ParseAddrPort(addr)
 	if err != nil || !a.Addr().Is4() || !a.Addr().IsPrivate() || a.Port() < 1024 || a.Port() == discoveryPort || a.String() != addr {
 		return relay{}, invalid
@@ -105,7 +105,7 @@ func (o relayOptions) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf(msg("ICMP Echo reply · phone RTT %.3f ms\n", "ICMP Echo 응답 · 휴대전화 기준 왕복 시간 %.3f ms\n"), float64(rtt)/float64(time.Millisecond))
+		fmt.Printf(msg("ICMP Echo reply · phone RTT %.3f ms\n", "ICMP Echo 응답 · 휴대폰 기준 왕복 시간 %.3f ms\n"), float64(rtt)/float64(time.Millisecond))
 		return nil
 	}
 	port, dest, err := mapping(o.tcp + o.udp)
@@ -113,7 +113,7 @@ func (o relayOptions) run(ctx context.Context) error {
 		return err
 	}
 	ip := net.IPv4(127, 0, 0, 1)
-	notice := msg("Manual relay · no pairing · Ctrl+C to stop", "수동 중계 · 페어링 없음 · Ctrl+C로 종료")
+	notice := msg("Forwarding this port · no pairing · Ctrl+C to stop", "이 포트를 전달 중 · 휴대폰 등록 없음 · Ctrl+C로 종료")
 	if o.tcp != "" {
 		l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: ip, Port: port})
 		if err != nil {
@@ -160,23 +160,23 @@ func (r relay) tunnel(ctx context.Context, method, dest string, use func(*net.TC
 	in := bufio.NewReader(bounded)
 	resp, err := http.ReadResponse(in, nil)
 	if err != nil || resp.Proto != "HTTP/1.1" {
-		return errors.New(msg("Invalid relay response.", "잘못된 중계 응답입니다."))
+		return errors.New(msg("The phone sent an invalid reply.", "휴대폰의 응답이 올바르지 않습니다."))
 	}
 	switch resp.StatusCode {
 	case 200:
 	case 403:
-		return errors.New(msg("HTTP 403: check device approval, relay settings and data limit.", "HTTP 403: 기기 승인, 중계 설정과 데이터 한도를 확인하세요."))
+		return errors.New(msg("HTTP 403: check the approval, the settings and the data limit on the phone.", "HTTP 403: 휴대폰에서 승인, 설정, 데이터 한도를 확인하세요."))
 	case 502:
-		return errors.New(msg("HTTP 502: destination or relay unavailable.", "HTTP 502: 목적지 또는 중계를 사용할 수 없습니다."))
+		return errors.New(msg("HTTP 502: the phone could not reach the destination.", "HTTP 502: 휴대폰이 목적지에 연결하지 못했습니다."))
 	case 503:
 		return errRelayBusy
 	case 504:
-		return errors.New(msg("HTTP 504: the phone timed out waiting for a reply.", "HTTP 504: 휴대전화의 응답 대기 시간이 지났습니다."))
+		return errors.New(msg("HTTP 504: the phone timed out waiting for a reply.", "HTTP 504: 휴대폰의 응답 대기 시간이 지났습니다."))
 	default:
 		return fmt.Errorf("zRelay HTTP %d", resp.StatusCode)
 	}
 	if resp.ContentLength > 0 || len(resp.TransferEncoding) != 0 {
-		return errors.New(msg("Unexpected relay body.", "예상하지 못한 중계 응답 본문입니다."))
+		return errors.New(msg("The phone’s reply has unexpected content.", "휴대폰 응답에 예상하지 못한 내용이 있습니다."))
 	}
 	bounded.N = math.MaxInt64
 	if err = c.SetDeadline(time.Time{}); err != nil {

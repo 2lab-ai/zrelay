@@ -41,10 +41,6 @@ final class ApprovalCode {
     }
 
     synchronized String display() { rotate(); return current; }
-    synchronized long remaining() {
-        rotate();
-        return current == null ? 0 : Math.max(0, (window + PERIOD - clock.now() + 999) / 1000);
-    }
     synchronized String[] choices() {
         rotate();
         if (current == null) return new String[0];

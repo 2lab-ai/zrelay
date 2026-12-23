@@ -27,36 +27,13 @@ struct PeerSample {
     let at: Date
 }
 
-// Average and extrema cover replies only. A timeout counts as a loss and an
-// unknown attempt stays outside the denominator.
-struct ReplyStats {
-    let average, fastest, slowest: Int?
-    let replies, lost, unknown: Int
-
-    init(_ samples: [PeerSample]) {
-        let times = samples.compactMap { sample -> Int? in
-            if case let .reply(ms, _) = sample.result { return ms }
-            return nil
-        }
-        lost = samples.filter { $0.result == .loss }.count
-        unknown = samples.filter { $0.result == .unknown }.count
-        replies = times.count
-        fastest = times.min()
-        slowest = times.max()
-        average = times.isEmpty ? nil :
-            Int((Double(times.reduce(0, +)) / Double(times.count)).rounded())
+// Timeouts and unknown attempts have no time, so the average leaves them out.
+func averageReply(_ samples: [PeerSample]) -> Int? {
+    let times = samples.compactMap { sample -> Int? in
+        if case let .reply(ms, _) = sample.result { return ms }
+        return nil
     }
-
-    var timing: String {
-        guard let average = average, let fastest = fastest, let slowest = slowest else { return "–" }
-        return "\(average) / \(fastest) / \(slowest) ms"
-    }
-
-    var loss: String {
-        let measured = replies + lost
-        let ratio = measured == 0 ? "–" : text("\(lost) of \(measured)", "\(measured)회 중 \(lost)회")
-        return unknown == 0 ? ratio : ratio + text(" · \(unknown) unknown", " · 미확인 \(unknown)회")
-    }
+    return times.isEmpty ? nil : Int((Double(times.reduce(0, +)) / Double(times.count)).rounded())
 }
 
 struct PeerSnapshot {
@@ -374,10 +351,8 @@ final class PeerMonitor: NSObject {
         precondition(parsePingOutput("daemon timed out") == .unknown)
         precondition(parsePingOutput("ping \"100.64.1.2\" timed out", expected: "100.64.1.3") == .unknown)
 
-        // Unknown samples have no measured denominator and must stay explicit.
         let now = Date()
-        let silent = ReplyStats([PeerSample](repeating: PeerSample(result: .unknown, path: nil, at: now), count: 2))
-        precondition(silent.average == nil && silent.loss == text("– · 2 unknown", "– · 미확인 2회"))
+        precondition(averageReply([PeerSample](repeating: PeerSample(result: .unknown, path: nil, at: now), count: 2)) == nil)
 
         // The same rolling history and snapshot used by the menu, without I/O.
         let monitor = PeerMonitor()
@@ -388,26 +363,23 @@ final class PeerMonitor: NSObject {
         monitor.record(PeerSample(result: .loss, path: nil, at: now))
         monitor.record(PeerSample(result: .unknown, path: nil, at: now))
         let sample = monitor.makeSnapshot(now: now)
-        let stats = ReplyStats(sample.history)
-        precondition(sample.history.count == 6 && stats.replies == 4)
-        precondition(stats.average == 2757 && stats.fastest == 8 && stats.slowest == 9999)
-        precondition(stats.loss == text("1 of 5 · 1 unknown", "5회 중 1회 · 미확인 1회"))
+        precondition(sample.history.count == 6 && averageReply(sample.history) == 2757)
         precondition(sample.path == nil && sample.latencyMs == nil)
         for _ in 0..<5 { monitor.record(PeerSample(result: .unknown, path: nil, at: now)) }
         let full = monitor.makeSnapshot(now: now)
-        precondition(full.history.count == 10 && ReplyStats(full.history).average == 342)
+        precondition(full.history.count == 10 && averageReply(full.history) == 342)
         monitor.pingStarted = now
         let waiting = monitor.makeSnapshot(now: now.addingTimeInterval(3))
         precondition(waiting.pendingSlow && waiting.latencyMs == nil)
-        let pending = StatusReadout(phase: .tunnel, peer: PeerReadout(waiting), now: now.addingTimeInterval(3))
-        precondition(pending.reading == .waiting && pending.note.contains(text("Waiting", "기다리고")))
+        let pending = StatusReadout(phase: .tunnel, peer: PeerReadout(waiting))
+        precondition(pending.reading == .waiting && pending.issue == .waiting)
         monitor.pingStarted = nil
         monitor.record(PeerSample(result: .reply(latencyMs: 3021, path: "ICMP"), path: "Direct", at: now))
         let fresh = monitor.makeSnapshot(now: now)
         precondition(fresh.latencyMs == 3021 && fresh.path == "Direct")
         let expired = monitor.makeSnapshot(now: now.addingTimeInterval(35))
         precondition(expired.isStale && expired.latencyMs == nil && expired.path == nil)
-        precondition(StatusReadout(phase: .tunnel, peer: PeerReadout(expired), now: now).reading == .missing)
+        precondition(StatusReadout(phase: .tunnel, peer: PeerReadout(expired)).reading == .missing)
         monitor.clear()
         precondition(monitor.makeSnapshot(now: now).history.isEmpty)
     }

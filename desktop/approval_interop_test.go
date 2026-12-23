@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -213,6 +214,10 @@ func TestJavaApproval(t *testing.T) {
 		approve: func(ctx context.Context, p phone, key *ecdsa.PrivateKey) (bool, error) {
 			return exchangeDeviceApproval(ctx, p, key, onLink, true)
 		},
+		prove: func(context.Context, phone) proofResult {
+			checkIP(true) // Verifies the signature over the virtual AP address.
+			return approvalProof
+		},
 		launch: func(context.Context, phone, helperEvents) (func() error, error) {
 			checkIP(true)
 			launched = true
@@ -232,7 +237,7 @@ func TestJavaApproval(t *testing.T) {
 	if err != nil || stop == nil || !launched || control("saved") != 0 {
 		t.Fatal("missing one-time signed Connect launch")
 	}
-	if err := stop(); err != nil {
+	if err := errors.Join(stop(), manual.end()); err != nil {
 		t.Fatal(err)
 	}
 	tap("deny")

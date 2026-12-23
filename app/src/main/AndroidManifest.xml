@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ai.twolab.relay"
-    android:versionCode="1142" android:versionName="1.0.1">
+    android:versionCode="1143" android:versionName="1.1.0">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
     <uses-feature android:name="android.hardware.wifi" android:required="true"/>
     <uses-feature android:name="android.hardware.wifi.direct" android:required="false"/>
@@ -24,6 +24,11 @@
             </intent-filter>
         </activity>
         <activity android:name=".SettingsActivity" android:label="zRelay Settings" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".ConsentActivity" android:label="zRelay" android:exported="false"/>
+        <activity android:name=".AddDeviceActivity" android:label="zRelay" android:exported="false"/>
+        <activity android:name=".DetailsActivity" android:label="zRelay" android:exported="false"/>
+        <activity android:name=".HistoryActivity" android:label="zRelay" android:exported="false"/>
+        <activity android:name=".DimActivity" android:label="zRelay" android:exported="false" android:theme="@style/Dimmed" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"/>
         <activity android:name=".ManifestoActivity" android:label="zRelay" android:exported="false"/>
         <service android:name=".RelayService" android:stopWithTask="false" android:exported="false" android:foregroundServiceType="connectedDevice" />
     </application>

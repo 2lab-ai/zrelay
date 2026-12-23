@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -72,7 +73,7 @@ func tunnelApproved(ctx context.Context, p phone, proof proofResult) bool {
 	return approved && ctx.Err() == nil
 }
 
-var fullUnavailable = osError{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대전화 연결과 노트북 승인을 확인하세요."}
+var fullUnavailable = osError{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대폰 연결과 노트북 승인을 확인하세요."}
 var adminNeeded = osError{"Administrator access is required for All apps.", "모든 앱 연결에는 관리자 권한이 필요합니다."}
 
 // Only the interactive Mac client registers this option. The phone cannot
@@ -82,8 +83,8 @@ var startPrimary func(context.Context, string, phone) (restore func() error, hea
 
 // The UI remains unprivileged. The helper gets a single immutable request,
 // bound to the digest supplied at launch. No shell, paths or route instructions
-// are accepted on the local control connection. With Keep, which only the Mac
-// menu sets, the helper also waits between tunnels for the same phone key.
+// are accepted on the local control connection. With Keep the helper also
+// waits between tunnels for the same phone key.
 type networkRequest struct {
 	Phone, Local, Session, Pin, Nonce, Lang string
 	Index                                   int
@@ -113,7 +114,9 @@ func launchTunnel(ctx context.Context, p phone, events helperEvents) (func() err
 	if !p.full || !laptopApproved(ctx, p) {
 		return nil, registrationError{fullUnavailable}
 	}
-	return startNetworkHelper(ctx, p, runElevated, events)
+	return startNetworkHelper(ctx, p, func(exe, port, hash string) error {
+		return runElevated(exe, port, hash, events.keep != nil)
+	}, events)
 }
 
 func launchRequest(p phone) networkRequest {
@@ -152,6 +155,9 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	fmt.Println(msg("All apps · Allow temporary network routes and Cloudflare DNS (1.1.1.1, 1.0.0.1) in the administrator prompt.",
 		"모든 앱 · 임시 네트워크 경로와 Cloudflare DNS(1.1.1.1, 1.0.0.1)를 적용하려면 관리자 권한을 허용하세요."))
+	if v.Keep && !v.UI {
+		fmt.Println(msg("This also covers reconnecting to this phone until you quit.", "종료할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다."))
+	}
 	session, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	finished := make(chan struct{})
@@ -208,11 +214,12 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 			return
 		}
 		c.SetDeadline(time.Time{})
-		stop := context.AfterFunc(session, func() { c.CloseWrite(); c.SetReadDeadline(time.Now().Add(20 * time.Second)) })
+		app := newAppConn(c)
+		stop := context.AfterFunc(session, func() { app.CloseWrite(); c.SetReadDeadline(time.Now().Add(20 * time.Second)) })
 		defer stop()
 		var link *helperLink
 		if events.keep != nil {
-			link = newHelperLink(c, token, finished)
+			link = newHelperLink(app, token, finished)
 			events.keep(link)
 		}
 		ready := false
@@ -268,7 +275,7 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				ready = true
 				notify(true)
 				if macPrimaryRequested && link == nil {
-					fmt.Println(msg("Temporary IPv4 default active · phone reachable over Wi-Fi", "임시 IPv4 기본 경로 적용 완료 · 휴대전화 Wi-Fi 경로 확인"))
+					fmt.Println(msg("Temporary IPv4 default active · phone reachable over Wi-Fi", "임시 IPv4 기본 경로 적용 완료 · 휴대폰 Wi-Fi 경로 확인"))
 				}
 				fmt.Println(msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping"))
 			case line == "stopped\n":
@@ -280,10 +287,13 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 				}
 				return
 			default:
+				line = line[:len(line)-1]
 				if events.failed != nil {
-					failure = menuFailureDetail(line[:len(line)-1], failure)
-				} else if events.ui == nil {
-					fmt.Fprintf(os.Stderr, "zRelay · %q\n", line[:len(line)-1])
+					failure = menuFailureDetail(line, failure)
+				}
+				// A helper for one tunnel also explains itself to a terminal.
+				if link == nil && events.ui == nil && !strings.HasPrefix(line, "failure ") {
+					fmt.Fprintf(os.Stderr, "zRelay · %q\n", line)
 				}
 			}
 		}
@@ -342,19 +352,24 @@ func systemTunnels() tunnelHost {
 		}}
 }
 
+// adapterError is a virtual adapter that did not start.
+type adapterError struct{ error }
+
+func (e adapterError) Unwrap() error { return e.error }
+
 func openDevice() (tun.Device, error) {
 	name, err := deviceName()
 	if err != nil {
-		return nil, err
+		return nil, adapterError{err}
 	}
 	if name != "utun" {
 		if _, err := net.InterfaceByName(name); err == nil {
-			return nil, errors.New("zRelay adapter already exists")
+			return nil, adapterError{errors.New("zRelay adapter already exists")}
 		}
 	}
 	device, err := tun.CreateTUN(name, tunnelMTU)
 	if err != nil {
-		return nil, fmt.Errorf("TUN: %w", err)
+		return nil, adapterError{fmt.Errorf("TUN: %w", err)}
 	}
 	return device, nil
 }
@@ -373,6 +388,7 @@ func (host tunnelHost) run(ctx context.Context, conn net.Conn, in *bufio.Reader,
 	}
 	if err != nil {
 		fmt.Fprintln(c, err)
+		fmt.Fprintln(c, helperFailure(err))
 	}
 	fmt.Fprintln(c, "stopped")
 	return err
@@ -402,11 +418,18 @@ type tunnelOptions struct {
 // missLimit ends a kept tunnel after this many consecutive checks without a
 // signed reply. A check runs every 3 s and waits 1.5 s, so replies that stop
 // for up to 9 s are survived and a silent phone is given up within 14 s. The
-// menu leaves this decision to the helper while a tunnel is up.
+// app leaves this decision to the helper while a tunnel is up.
 const missLimit = 4
 
 // errPhoneSilent means no answer. fullUnavailable means a negative one.
-var errPhoneSilent = osError{"Lost contact with the phone. Trying again.", "휴대전화와 연결이 끊겼습니다. 다시 시도하고 있습니다."}
+var errPhoneSilent = osError{"Lost contact with the phone. Trying again.", "휴대폰과 연결이 끊겼습니다. 다시 시도하고 있습니다."}
+
+// lastCheck is the first failed check of a helper for one tunnel. A terminal
+// gets one text for all of them, and Connect gets the reason.
+type lastCheck struct{ reason error }
+
+func (lastCheck) Error() string     { return fullUnavailable.Error() }
+func (e lastCheck) Unwrap() []error { return []error{fullUnavailable, e.reason} }
 
 func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control *controlConn, o tunnelOptions) (result error) {
 	if o.primary && host.primary == nil {
@@ -430,10 +453,10 @@ func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control *con
 		switch {
 		case ctx.Err() != nil:
 			return false, fullUnavailable
-		case o.keep && proof == invalidProof:
+		case proof == invalidProof:
 			return true, errPhoneSilent
 		case o.keep && proof != approvalProof, !o.keep && !tunnelApproved(ctx, p, proof):
-			// The Mac menu requires an IP-bound signed grant at every
+			// A kept helper requires an IP-bound signed grant at every
 			// privilege boundary. A plain status response is insufficient.
 			return false, fullUnavailable
 		}
@@ -443,7 +466,7 @@ func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control *con
 	valid := func() error {
 		_, err := check()
 		if err != nil && !o.keep {
-			return fullUnavailable
+			return lastCheck{err}
 		}
 		return err
 	}
@@ -541,8 +564,11 @@ func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control *con
 		case now := <-ticks:
 			missed, err := check()
 			if !o.keep {
-				if err != nil || o.primary && !primary.healthy() {
-					return fullUnavailable
+				if err != nil {
+					return lastCheck{err}
+				}
+				if o.primary && !primary.healthy() {
+					return lastCheck{errTunnelRoutes}
 				}
 				continue
 			}

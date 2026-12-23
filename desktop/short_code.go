@@ -18,12 +18,16 @@ import (
 )
 
 var (
-	errPhoneBudget         = errors.New(msg("The phone's data limit was reached. Increase the limit and retry.", "휴대전화의 공유 한도를 소진했습니다. 한도를 늘린 뒤 다시 시도하세요."))
-	errApprovalUnavailable = errors.New(msg("Phone approval is unavailable. Restart sharing with All apps on.", "휴대전화의 승인을 시작할 수 없습니다. 모든 앱을 켜고 공유를 다시 여세요."))
-	errMacUpdate           = errors.New(msg("Update zRelay on the phone to approve this Mac securely.", "이 Mac을 승인하려면 휴대전화의 zRelay를 업데이트하세요."))
-	errShortCodeInvalid    = errors.New(msg("Code expired, already used or incorrect. Show a new code on the phone.", "코드가 만료됐거나 이미 사용했거나 일치하지 않습니다. 휴대전화에서 새 코드를 열어 주세요."))
+	errPhoneBudget         = errors.New(msg("The phone's data limit was reached. Increase the limit and retry.", "휴대폰의 공유 한도를 소진했습니다. 한도를 늘린 뒤 다시 시도하세요."))
+	errApprovalUnavailable = errors.New(msg("Phone approval is unavailable. Restart sharing with All apps on.", "휴대폰의 승인을 시작할 수 없습니다. 모든 앱을 켜고 공유를 다시 여세요."))
+	errMacUpdate           = errors.New(msg("Update zRelay on the phone to approve this Mac securely.", "이 Mac을 승인하려면 휴대폰의 zRelay를 업데이트하세요."))
+	errShortCodeInvalid    = errors.New(msg("Code expired, already used or incorrect. Show a new code on the phone.", "코드가 만료됐거나 이미 사용했거나 일치하지 않습니다. 휴대폰에서 새 코드를 열어 주세요."))
 	errShortCodeLimited    = errors.New(msg("Too many code requests. Try again in one minute.", "코드 요청이 너무 많습니다. 1분 뒤 다시 시도하세요."))
 )
+
+// errNoAnswer is an errMacProof without an HTTP answer. The phone may still
+// allow this laptop.
+var errNoAnswer = fmt.Errorf("%w", errMacProof)
 
 func approvalFailure(status int) error {
 	switch status {
@@ -66,14 +70,17 @@ func approvalRequest(ctx context.Context, p phone, onLink func() bool, path, hea
 	client := http.Client{Timeout: 1500 * time.Millisecond, Transport: localTransport(ip), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
-		return "", errMacProof
+		return "", errNoAnswer
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return "", approvalFailure(res.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 513))
-	if err != nil || len(raw) > 512 || ctx.Err() != nil || !onLink() {
+	if err != nil || ctx.Err() != nil {
+		return "", errNoAnswer
+	}
+	if len(raw) > 512 || !onLink() {
 		return "", errMacProof
 	}
 	return string(raw), nil

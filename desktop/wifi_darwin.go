@@ -54,8 +54,10 @@ func launchWifi(ctx context.Context, p phone) (func() error, error) {
 	if !p.full || !laptopApproved(ctx, p) {
 		return nil, registrationError{fullUnavailable}
 	}
-	return startNetworkHelper(ctx, p, runElevated, helperEvents{state: func(ready bool) {
-		text := msg("Disconnected. Open zRelay.command to reconnect.", "연결이 해제됐습니다. zRelay.command에서 재연결할 수 있습니다.")
+	return startNetworkHelper(ctx, p, func(exe, port, hash string) error {
+		return runElevated(exe, port, hash, false)
+	}, helperEvents{state: func(ready bool) {
+		text := msg("Disconnected. Open zRelay.command to reconnect.", "연결이 해제됐습니다. zRelay.command에서 다시 연결할 수 있습니다.")
 		if ready {
 			text = msg("All apps connected · TCP, UDP and ping", "모든 앱 연결 완료 · TCP, UDP, ping")
 		}
@@ -130,13 +132,13 @@ func (cfg loginConfig) pairWifi(ctx context.Context) error {
 	if pin, err := readPin(path); err != nil || pin != "" {
 		return err
 	}
-	value, err := macDialog(ctx, codeScript, msg("Turn on All apps and automatic discovery on your phone, and join its Wi-Fi. Enter the phone’s 12-character pairing code. Do not enter a password.", "휴대전화에서 모든 앱과 자동 연결을 켜고 해당 Wi-Fi에 연결하세요. 휴대전화의 12자리 연결 코드를 입력하세요. 암호는 입력하지 마세요."))
+	value, err := macDialog(ctx, codeScript, msg("Turn on All apps on your phone and join its Wi-Fi. Enter the 12-character phone code. The phone shows it under Wi-Fi password and addresses. Do not enter a password.", "휴대폰에서 모든 앱을 켜고 그 Wi-Fi에 연결하세요. 휴대폰의 ‘Wi-Fi 암호와 주소’에 있는 휴대폰 코드 12자리를 입력하세요. 암호는 입력하지 마세요."))
 	if err != nil {
 		return err
 	}
 	code := parseCode(value)
 	if code == "" {
-		return errors.New(msg("Check the phone code (12 characters, 0–9 and A–F).", "휴대전화의 연결 코드 12자리(숫자와 A~F)를 확인하세요."))
+		return errors.New(msg("Check the phone code (12 characters, 0–9 and A–F).", "휴대폰 코드 12자리(숫자와 A~F)를 확인하세요."))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -146,7 +148,7 @@ func (cfg loginConfig) pairWifi(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return errors.New(msg("Check the phone code, All apps, automatic discovery and Local Network permission, then try again.", "연결 코드, 모든 앱, 자동 연결, Mac의 로컬 네트워크 권한을 확인하고 다시 시도하세요."))
+			return errors.New(msg("Check the phone code, All apps on the phone and Local Network permission on the Mac, then try again.", "휴대폰 코드와 휴대폰의 모든 앱 설정, Mac의 로컬 네트워크 권한을 확인하고 다시 시도하세요."))
 		case q := <-replies:
 			links := m.links()
 			if !q.liveness && q.full && !elapsed(time.Now(), q.at, 3*time.Second) && len(q.pin) == 64 && strings.HasPrefix(q.pin, code) && links.contains(q.phone) && httpProof(ctx, q.phone, links[q.link]) && m.links().contains(q.phone) {
@@ -168,7 +170,7 @@ func (cfg loginConfig) setupWifi(ctx context.Context, exe string) (bool, error) 
 		if !isWifiItem(r) {
 			return true, errors.New(msg("Browser login is enabled. Run ./zRelay-Connect -autostart disable first.", "브라우저 자동 시작이 켜져 있습니다. 먼저 ./zRelay-Connect -autostart disable 을 실행하세요."))
 		}
-		disable, again := msg("Disable", "자동 해제"), msg("Reconnect", "재연결")
+		disable, again := msg("Disable", "자동 해제"), msg("Reconnect", "다시 연결")
 		choice, err := macDialog(ctx, menuScript, msg("Reconnect all apps now, or stop and remove automatic connection?", "모든 앱을 다시 연결하거나 자동 연결을 중지하고 해제할 수 있습니다."), cancel, disable, again)
 		if err != nil {
 			return true, err
@@ -194,7 +196,7 @@ func (cfg loginConfig) setupWifi(ctx context.Context, exe string) (bool, error) 
 		}
 	} else {
 		once, setup := msg("Just once", "이번만"), msg("Set up automatically", "자동 설정")
-		choice, err := macDialog(ctx, menuScript, msg("At login, look for your paired phone. When connected, macOS will ask permission for temporary network routes and Cloudflare DNS. Keep this folder in ~/Applications. Open this file again to disable.", "로그인할 때 등록한 휴대전화를 탐색합니다. 연결 시 macOS에서 임시 네트워크 경로와 Cloudflare DNS 권한을 요청합니다. 폴더는 ~/Applications에 두세요. 다시 열면 해제할 수 있습니다."), cancel, once, setup)
+		choice, err := macDialog(ctx, menuScript, msg("At login, look for your paired phone. When connected, macOS will ask permission for temporary network routes and Cloudflare DNS. Keep this folder in ~/Applications. Open this file again to disable.", "로그인할 때 등록한 휴대폰을 탐색합니다. 연결 시 macOS에서 임시 네트워크 경로와 Cloudflare DNS 권한을 요청합니다. 폴더는 ~/Applications에 두세요. 다시 열면 해제할 수 있습니다."), cancel, once, setup)
 		if err != nil {
 			return true, err
 		}
@@ -267,7 +269,7 @@ func (cfg loginConfig) watchWifi(ctx context.Context, exe string) error {
 	gate := wifiGate{pin: pin, links: networks, prove: httpProof, register: register, launch: launchWifi,
 		trust: func(ctx context.Context, p phone) (bool, error) { return requestMacTrust(ctx, p, key) },
 		prompt: func(ctx context.Context, p phone) {
-			_, _ = macDialog(ctx, infoScript, fmt.Sprintf(msg("Mac · %s\n%s\nOn the phone, check both values. Select Remember this Mac, then Remember and allow.", "Mac 확인 코드 · %s\n%s\n휴대전화에서 코드와 IP가 일치하면 ‘이 Mac 기억’ → ‘기억하고 승인’을 선택하세요."), code, p.link.address))
+			_, _ = macDialog(ctx, infoScript, fmt.Sprintf(msg("Mac · %s\n%s\nOn the phone, check both values. Select Remember this Mac, then Remember and allow.", "Mac 확인 코드 · %s\n%s\n휴대폰에서 코드와 IP가 일치하면 ‘이 Mac 기억’ → ‘기억하고 승인’을 선택하세요."), code, p.link.address))
 		}}
 	defer gate.closePrompt()
 	m := &monitor{links: networks, wake: make(chan struct{}, 1), login: &cfg}

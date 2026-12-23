@@ -73,6 +73,34 @@ public final class ConnectDownloadsTest {
                 false, true, false, LocalProxy.MIN_SESSIONS, null, downloads);
     }
 
+    /** A refused download names the reason and leads back to the page that shows the current state. */
+    private static void refusals(ConnectDownloads catalog) throws Exception {
+        for (boolean ko : new boolean[]{false, true}) {
+            Gate gate = new Gate();
+            try (LocalProxy server = new LocalProxy((Inet4Address)InetAddress.getByName("127.0.0.1"), 0, gate,
+                    (host, port) -> { throw new AssertionError(); }, true, true, ko, LocalProxy.MIN_SESSIONS, null, catalog)) {
+                String home = "http://127.0.0.1:" + server.port() + "/\n";
+                gate.state = State.PENDING;
+                String denied = new String(body(request(server, "GET", ZIP, 403)), StandardCharsets.UTF_8);
+                assert denied.startsWith("zRelay\n\n" + (ko ? "다운로드\n" : "Download\n")) && denied.endsWith(home)
+                        && denied.split("\n").length == 6 && denied.split("\n")[5].startsWith("→ ") : denied;
+                gate.state = State.APPROVED;
+                String missing = new String(body(request(server, "GET", "/none", 404)), StandardCharsets.UTF_8);
+                assert missing.contains(ko ? "페이지가 없어요" : "no page at this address") && missing.endsWith("→ " + home) : missing;
+                assert body(request(server, "HEAD", "/none", 404)).length == 0;
+                java.lang.reflect.Field slots = LocalProxy.class.getDeclaredField("downloadSlots");
+                slots.setAccessible(true);
+                java.util.concurrent.Semaphore busy = (java.util.concurrent.Semaphore)slots.get(server);
+                int free = busy.drainPermits();
+                String full = new String(body(request(server, "GET", ZIP, 503)), StandardCharsets.UTF_8);
+                assert free == 4 && full.contains(ko ? "다른 다운로드가 진행 중" : "Other downloads are running")
+                        && full.contains(ko ? "→ 잠시 후 다시 시도" : "→ Wait a moment, then retry") : full;
+                busy.release(free);
+                request(server, "GET", ZIP, 200);
+            }
+        }
+    }
+
     static ConnectDownloads fullCatalog() { return fullCatalog(new Assets()); }
 
     private static ConnectDownloads fullCatalog(Assets assets) {
@@ -101,27 +129,28 @@ public final class ConnectDownloadsTest {
     }
 
     private static void checkPage(ConnectDownloads catalog, boolean ko) throws Exception {
-        RelayPage page = new RelayPage("192.168.49.1", 8787, true, true, ko, catalog);
-        String html = page.html("192.168.49.2", State.APPROVED);
-        assert html.contains(ko ? "zRelay Connect 다운로드" : "Download zRelay Connect");
-        assert html.contains(ko ? "프록시 자동 검색" : "Auto proxy discovery");
-        assert html.contains(ko ? "모든 앱" : "All apps");
-        assert html.contains(ko ? "관리자 권한" : "administrator access");
-        assert html.contains("zRelay.app") && html.contains("zRelay.exe") && html.contains("<code>zrelay</code>");
-        assert html.contains(ko ? "상단 메뉴 막대" : "menu bar");
-        assert html.contains("Wintun") && html.contains("systemd-resolved");
-        assert html.contains("navigator.userAgent") && html.contains("files.prepend(match)");
-        assert HASH.equals(catalog.archive("macos", "arm64").sha256);
-        assert html.contains(ko ? "Connect 다운로드 검증" : "Verify Connect download");
-        assert html.contains("Apple") && html.contains("Intel") && html.contains("ARM64");
+        RelayPage page = new RelayPage("192.168.49.1", 8787, true, true, ko, catalog, true);
+        String html = page.html("192.168.49.2", State.APPROVED, false);
+        String webOnly = new RelayPage("192.168.49.1", 8787, true, true, ko, catalog, false)
+                .html("192.168.49.2", State.APPROVED, false);
         String script = html.substring(html.indexOf("<script>") + 8, html.indexOf("</script>"));
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(script.getBytes(StandardCharsets.UTF_8));
         assert page.csp().contains("'sha256-" + Base64.getEncoder().encodeToString(hash) + "'");
-        for (String os : new String[]{"macos", "windows", "linux"}) {
-            assert html.contains("data-os=\"" + os + "\"");
-            for (String cpu : new String[]{"arm64", "amd64"}) {
-                String href = "href=\"/connect/zRelay-Connect-" + os + "-" + cpu + ".zip";
-                assert html.contains(href + "\"") && html.contains(href + ".sha256\"");
+        assert HASH.equals(catalog.archive("macos", "arm64").sha256);
+        // The app opens no window on a Mac. Every other step is in the app itself.
+        assert html.contains(ko ? "메뉴 막대" : "menu bar") && !webOnly.contains(ko ? "메뉴 막대" : "menu bar");
+        assert webOnly.contains(ko ? "<b>노트북의 모든 앱</b>" : "<b>All apps on laptops</b>") && !html.contains(ko ? "<b>노트북의 모든 앱</b>" : "<b>All apps on laptops</b>");
+        for (String each : new String[]{html, webOnly}) {
+            assert each.contains(ko ? "zRelay Connect 다운로드" : "Download zRelay Connect");
+            assert each.contains(ko ? "Connect 다운로드 검증" : "Verify Connect download");
+            for (String os : new String[]{"macos", "windows", "linux"}) {
+                // The page offers the first file that carries the name of the system.
+                assert each.indexOf("<li data-os=\"" + os + "\"><a download href=\"/connect/zRelay-Connect-" + os
+                        + (os.equals("macos") ? "-arm64" : "-amd64")) == each.indexOf("<li data-os=\"" + os) : os;
+                for (String cpu : new String[]{"arm64", "amd64"}) {
+                    String href = "href=\"/connect/zRelay-Connect-" + os + "-" + cpu + ".zip";
+                    assert each.contains(href + "\"") && each.contains(href + ".sha256\"");
+                }
             }
         }
     }
@@ -144,11 +173,16 @@ public final class ConnectDownloadsTest {
         assert partial.available() && partial.find(ZIP) != null && partial.archive("linux", "amd64") == null;
         assert partial.archive("windows", "amd64") == null && assets.scans == 0;
         assert partial.archive("linux", "arm64") == null;
+        // A system without a file has its browser steps on the page, and the script must not take them for a download.
+        String some = new RelayPage("192.168.49.1", 8787, true, true, false, partial, true).html("192.168.49.2", State.APPROVED, false);
+        assert some.contains("<li data-os=\"macos\">") && !some.contains("<li data-os=\"windows\">") && some.contains("<p data-os=\"windows\">");
+        assert some.contains("more.querySelector((own ? 'li' : '') + '[data-os=' + os + ']')");
         assets.oversized = null;
         ConnectDownloads catalog = fullCatalog(assets);
         assert assets.scans == 2 : "Only assets without a usable descriptor need a length scan";
         checkPage(catalog, false);
         checkPage(catalog, true);
+        refusals(catalog);
         try (LocalProxy server = start(gate, catalog)) {
             int opens = assets.opens;
             for (State state : State.values()) if (state != State.APPROVED) {
@@ -181,6 +215,6 @@ public final class ConnectDownloadsTest {
             request(server, "GET", ZIP, 403);
             assert gate.upstream == 0 && gate.registrations == 2;
         }
-        System.out.println("ConnectDownloads PASS: platform links, CSP, stored and compressed ZIPs, hashes, HEAD, approval and revocation");
+        System.out.println("ConnectDownloads PASS: platform links, CSP, stored and compressed ZIPs, hashes, HEAD, approval, refusal texts and revocation");
     }
 }

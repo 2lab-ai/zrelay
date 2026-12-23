@@ -13,7 +13,11 @@ func renderFixtures() {
     let menuFill = NSColor(white: dark ? 0.17 : 0.965, alpha: 1)
     let barFill = NSColor(white: dark ? 0.13 : 0.90, alpha: 1)
     let suffix = language + (dark ? "-dark" : "-light")
-    var clipped: [String] = []
+    var flaws: [String] = []
+
+    func check(_ view: NSView, _ file: String) {
+        flaws += (clippedText(in: view) + readableText(in: view).filter(isJoined)).map { "\(file): \($0)" }
+    }
 
     func save(_ rep: NSBitmapImageRep, _ file: String) {
         let data = rep.representation(using: .png, properties: [:])!
@@ -42,7 +46,7 @@ func renderFixtures() {
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         host.displayIfNeeded()
-        clipped += clippedText(in: host).map { "\(file): \($0)" }
+        check(host, file)
         save(capture(host), file)
         window.close()
     }
@@ -82,18 +86,14 @@ func renderFixtures() {
             } else {
                 let color: NSColor = item.isEnabled ? .labelColor : .disabledControlTextColor
                 if item.state == .on { label("✓", NSRect(x: 16, y: y + 2, width: 16, height: 19), color) }
-                let icon = NSImageView(frame: NSRect(x: 16, y: y + 4, width: 16, height: 16))
-                icon.image = item.image
-                icon.contentTintColor = color
-                view.addSubview(icon)
-                label(item.title, NSRect(x: 38, y: y + 2, width: 236, height: 19), color)
-                if !item.keyEquivalent.isEmpty {
-                    label("⌘" + item.keyEquivalent.uppercased(), NSRect(x: 260, y: y + 2, width: 44, height: 19),
-                          .tertiaryLabelColor, right: true)
-                }
+                label(item.title, NSRect(x: 32, y: y + 2, width: 236, height: 19), color)
+                let key = item.submenu != nil ? "›" : item.keyEquivalent.isEmpty ? "" : "⌘" + item.keyEquivalent.uppercased()
+                label(key, NSRect(x: 260, y: y + 2, width: 44, height: 19), .tertiaryLabelColor, right: true)
             }
         }
         renderView(view, name, on: menuFill)
+        flaws += menu.items.flatMap { [$0] + ($0.submenu?.items ?? []) }.flatMap { [$0.title, $0.toolTip ?? ""] }
+            .filter(isJoined).map { "\(name): \($0)" }
     }
 
     appearance.performAsCurrentDrawingAppearance {
@@ -117,20 +117,21 @@ func renderFixtures() {
                        on: NSColor(calibratedHue: 0.6, saturation: 0.35, brightness: dark ? 0.35 : 0.85, alpha: 1))
         }
 
-        for (name, value) in states where ["connected", "default", "reconnecting", "approval", "first-connection", "join-failed", "denied", "idle",
-                                                      "phone-silent", "tailscale-broken"]
-            .contains(name) {
+        for (name, value) in states where ["connected", "default", "reconnecting", "approval", "searching", "not-found", "permission",
+                                           "join-failed", "denied", "idle", "phone-silent", "tailscale-broken"].contains(name) {
             renderMenu(RelayApp().menu(showing: value, joinFailure: name == "join-failed"), "actions-" + name)
         }
         renderView(QRScanner.previewView().view, "scan", on: .windowBackgroundColor)
         for (file, prompt) in [("confirm-network", QRScanner.confirmation("DIRECT-xy-zRelay-demo")),
+                               ("choose-device", RelayApp.peerPrompt([PeerChoice(name: "office-mac", ip: "100.64.1.2")!]).0),
+                               ("choose-device-none", RelayApp.peerPrompt([]).0),
                                ("code", RelayApp.codePrompt(invalid: false).0),
                                ("invalid-code", RelayApp.codePrompt(invalid: true).0)] {
             prompt.window.appearance = appearance
             prompt.layout()
             let view = prompt.window.contentView!
             view.layoutSubtreeIfNeeded()
-            clipped += clippedText(in: view).map { "\(file): \($0)" }
+            check(view, file)
             let bitmap = capture(view)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
@@ -140,7 +141,7 @@ func renderFixtures() {
             save(bitmap, file)
         }
     }
-    precondition(clipped.isEmpty, "Clipped text:\n" + clipped.joined(separator: "\n"))
+    precondition(flaws.isEmpty, "Clipped or joined text:\n" + flaws.joined(separator: "\n"))
 }
 
 // Every state people can meet, with invented measurements.
@@ -148,17 +149,15 @@ func renderFixtures() {
 private func healthStates() -> [(String, StatusReadout)] {
     let now = Date(timeIntervalSince1970: 43_260)
     let approval = text("Mac 12CD-3456-78EF · 192.168.49.212 · Check both on the phone and allow.",
-                        "Mac 12CD-3456-78EF · 192.168.49.212 · 휴대전화에서 두 값을 확인하고 승인하세요.")
-    let search = text("Join the Wi-Fi shown on your phone. Check Local Network access if the phone is missing.",
-                      "휴대전화에 표시된 Wi-Fi에 연결하세요. 찾지 못하면 로컬 네트워크 권한을 확인하세요.")
+                        "Mac 12CD-3456-78EF · 192.168.49.212 · 휴대폰에서 두 값을 확인하고 승인하세요.")
+    let lost = text("Lost contact with the phone. Trying again.", "휴대폰과 연결이 끊겼습니다. 다시 시도하고 있습니다.")
     let missing = text("Phone not found. Turn on All apps, restart sharing and check Wi-Fi and Local Network permission.",
-                       "휴대전화를 찾지 못했습니다. 모든 앱을 켜고 공유를 다시 시작한 뒤 Wi-Fi와 로컬 네트워크 권한을 확인하세요.")
-    let refused = text("The phone declined this Mac.", "휴대전화에서 이 Mac의 연결을 거절했습니다.")
-    let unanswered = text("No approval yet. Open zRelay on your phone.", "아직 승인되지 않았습니다. 휴대전화에서 zRelay를 여세요.")
+                       "휴대폰을 찾지 못했습니다. 모든 앱을 켜고 공유를 다시 시작한 뒤 Wi-Fi와 로컬 네트워크 권한을 확인하세요.")
+    let refused = text("The phone declined this Mac.", "휴대폰에서 이 Mac의 연결을 거절했습니다.")
+    let unanswered = text("No approval yet. Open zRelay on your phone.", "아직 승인되지 않았습니다. 휴대폰에서 zRelay를 여세요.")
 
     func network(_ internet: NetworkState, _ tailscale: NetworkState, codes: [(Int, Int)] = [(204, 81), (204, 63)]) -> NetworkSnapshot {
         var net = NetworkSnapshot()
-        net.interface = "en0"
         net.downloadBps = 1_300_000
         net.uploadBps = 213_542
         net.internet = internet
@@ -194,26 +193,26 @@ private func healthStates() -> [(String, StatusReadout)] {
 
     let steady = [20, 21, 18, 26, 17, 16, 18, 25, 20, 18]
     func connected(_ net: NetworkSnapshot, _ history: LinkHistory? = nil, _ peer: PeerReadout = PeerReadout()) -> StatusReadout {
-        StatusReadout(phase: .tunnel, detail: "192.168.49.1", network: net, history: history ?? link(), peer: peer, automatic: true,
-                      duration: 3878, now: now)
+        StatusReadout(phase: .tunnel, detail: "192.168.49.1", network: net, history: history ?? link(), peer: peer)
     }
-    func pairing(_ phase: Phase, _ detail: String = "", prompt: Session.Prompt = .expected, outage: TimeInterval? = nil,
-                 step: Int = 0) -> StatusReadout {
-        StatusReadout(phase: phase, detail: detail, network: network(.unknown, outage == nil ? .stopped : .offline),
-                      outage: outage, prompt: prompt, step: step, now: now)
+    func pairing(_ phase: Phase, _ detail: String = "", prompt: Session.Prompt = .expected, recovering: Bool = false) -> StatusReadout {
+        StatusReadout(phase: phase, detail: detail, network: network(.unknown, recovering ? .offline : .stopped),
+                      recovering: recovering, prompt: prompt)
     }
-    var unchecked = connected(network(.unknown, .online))
-    unchecked.automatic = false
+    let unchecked = connected(network(.unknown, .online))
     var checking = unchecked
     checking.network.checkingInternet = true
-    var started = connected(network(.unknown, .unknown), LinkHistory())
-    started.duration = 2
+    let started = connected(network(.unknown, .unknown), LinkHistory())
     let good = network(.online, .online)
     var paused = link()
     paused.expire(at: 1000)
     var stale = connected(good, paused), staleDevice = connected(good, paused, device(steady))
     stale.silence = 14
     staleDevice.silence = 14
+    let routes = text("Check the phone's Wi-Fi link and other VPN routes.", "휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요.")
+    var measured = pairing(.idle)
+    measured.network = good
+    measured.peer = device(steady)
     let longName = text("design-studio-workstation-seoul-second-floor-by-the-window", "서울 본사 2층 디자인 스튜디오 창가 쪽 공용 작업용 Mac Studio")
     var extremes = connected(good, link([1_400, 1_500, 1_400, 1_500], edit: {
         $0.replacingOccurrences(of: "\"active\":6", with: "\"active\":32768").replacingOccurrences(of: "\"tcp\":4", with: "\"tcp\":32001")
@@ -221,8 +220,6 @@ private func healthStates() -> [(String, StatusReadout)] {
             .replacingOccurrences(of: "\"dns\":1", with: "\"dns\":1024").replacingOccurrences(of: "\"busy\":7", with: "\"busy\":1234567")
             .replacingOccurrences(of: "\"down\":", with: "\"down\":98765").replacingOccurrences(of: "\"up\":", with: "\"up\":98765")
     }), device([9_800, -1, 11_900], path: "DERP (custom-region-in-the-basement-1)", name: longName))
-    extremes.duration = 1_234_567
-    extremes.network.interface = "en0, en1, en10, en11"
     extremes.network.downloadBps = 888_800_000
     extremes.network.uploadBps = 888_800_000
     return [
@@ -253,21 +250,26 @@ private func healthStates() -> [(String, StatusReadout)] {
             .replacingOccurrences(of: "\"tcp\":4", with: "\"tcp\":32019") }), device(steady))),
         ("long-name", connected(good, link(), device([181, 312, 207, 250, -1, 1021, 186, 225, 2504, 3128], path: "DERP (sin)", name: longName))),
         ("extremes", extremes),
-        ("reconnecting", pairing(.disconnected, missing, prompt: .unneeded, outage: 6)),
-        ("reconnecting-long", pairing(.disconnected, missing, prompt: .unneeded, outage: 47)),
-        ("trying-again", pairing(.disconnected, unanswered, prompt: .possible, step: 1)),
-        ("reapproval", pairing(.approval, approval, prompt: .unneeded, outage: 21)),
-        ("first-connection", pairing(.searching, search)),
+        ("reconnecting", pairing(.disconnected, lost, prompt: .unneeded, recovering: true)),
+        ("reconnecting-long", pairing(.disconnected, missing, prompt: .unneeded, recovering: true)),
+        ("reapproval", pairing(.approval, approval, prompt: .unneeded, recovering: true)),
+        ("searching", pairing(.searching)),
         ("not-found", pairing(.searching, missing)),
         ("joining", pairing(.joining)),
         ("approval", pairing(.approval, approval)),
-        ("new-phone", pairing(.approval, text("Phone identity changed. ", "휴대전화 식별자가 바뀌었습니다. ") + approval)),
-        ("password", pairing(.connecting, "192.168.49.1", step: 2)),
-        ("retrying", pairing(.connecting, "192.168.49.1", prompt: .possible, step: 2)),
+        ("new-phone", pairing(.approval, text("Phone identity changed. ", "휴대폰 식별자가 바뀌었습니다. ") + approval)),
+        ("permission", pairing(.connecting, "192.168.49.1")),
+        ("connecting", pairing(.connecting, "192.168.49.1", prompt: .possible)),
+        ("no-approval", pairing(.disconnected, unanswered, prompt: .possible)),
         ("join-failed", pairing(.error, JoinError.joinFailed.message)),
+        ("location", pairing(.error, JoinError.location.message)),
         ("denied", pairing(.error, refused)),
+        ("routes", pairing(.disconnected, routes, prompt: .possible)),
+        ("reconnecting-routes", pairing(.disconnected, routes, prompt: .unneeded, recovering: true)),
+        ("admin", pairing(.error, text("Administrator access is required for All apps.", "모든 앱 연결에는 관리자 권한이 필요합니다."))),
         ("stopping", pairing(.stopping)),
-        ("idle", pairing(.idle))
+        ("idle", pairing(.idle)),
+        ("idle-measured", measured)
     ]
 }
 

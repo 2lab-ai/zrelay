@@ -3,49 +3,79 @@ package ai.twolab.relay;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** All variable HTML values come from the bound IPv4 socket or a closed set of states. */
+/**
+ * The laptop page and the page for another phone.
+ * All variable HTML values come from the bound IPv4 socket or a closed set of states.
+ */
 final class RelayPage {
+    /** An element names the views that show it. */
+    private static final Pattern SHOW = Pattern.compile("data-show=\"([a-z ]+)\"(?:><h1>([^<]+))?");
     private final String template;
     private final String guestTemplate;
     private final String pac;
     private final String csp;
 
-    private final boolean korean;
+    final boolean korean;
+    private final boolean http, https, allApps;
 
-    RelayPage(String host, int port, boolean http, boolean https) {
-        this(host, port, http, https, false);
-    }
-
-    RelayPage(String host, int port, boolean http, boolean https, boolean korean) {
-        this(host, port, http, https, korean, ConnectDownloads.NONE);
-    }
-
-    RelayPage(String host, int port, boolean http, boolean https, boolean korean, ConnectDownloads downloads) {
+    RelayPage(String host, int port, boolean http, boolean https, boolean korean, ConnectDownloads downloads,
+            boolean allApps) {
         this.korean = korean;
-        String protocols = http && https ? "HTTP · HTTPS" : http ? "HTTP" : "HTTPS";
-        String script = downloads.available() ? SCRIPT + PLATFORM_SCRIPT : SCRIPT;
-        // /guest always uses the small script. Only the desktop page sorts downloads by platform.
-        csp = "default-src 'none'; connect-src 'self'; script-src 'sha256-" + hash(SCRIPT) + "'"
-                + (downloads.available() ? " 'sha256-" + hash(script) + "'" : "")
-                + "; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+        this.http = http;
+        this.https = https;
+        this.allApps = allApps;
+        // Both pages run the same script, so one hash covers them.
+        csp = "default-src 'none'; connect-src 'self'; script-src 'sha256-" + hash(SCRIPT)
+                + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
                 + "form-action 'none'; frame-ancestors 'none'";
-        template = content(https, downloads).replace("@host", host).replace("@port", Integer.toString(port))
-                .replace("@protocols", protocols).replace("@script", script);
-        guestTemplate = guestContent(https).replace("@host", host).replace("@port", Integer.toString(port))
-                .replace("@protocols", protocols).replace("@script", SCRIPT);
+        template = bind(laptop(downloads), host, port);
+        guestTemplate = bind(guest(), host, port);
         pac = pacScript(host + ":" + port, http, https);
     }
 
-    String html(String client, LocalProxy.State state) {
-        return template.replace("@client", client).replace("@state", state.name().toLowerCase(Locale.ROOT));
+    private static String bind(String page, String host, int port) {
+        // A word joiner keeps these names on one line without another font glyph.
+        return page.replace("Wi-Fi", "Wi-\u2060Fi").replace("SHA-256", "SHA-\u2060256").replace("@host", escape(host)).replace("@port", Integer.toString(port));
     }
 
-    /** A phone-sized setup page for a second phone that has no zRelay app. */
-    String guestHtml(String client, LocalProxy.State state) {
-        return guestTemplate.replace("@client", client).replace("@state", state.name().toLowerCase(Locale.ROOT));
+    /** full is true only when this laptop holds the wider All apps grant. */
+    String html(String client, LocalProxy.State state, boolean full) {
+        String name = name(state);
+        return fill(template, client, name, full && allApps && state == LocalProxy.State.APPROVED ? "full" : name, false);
+    }
+
+    /** proxied reports how this request itself arrived. A browser sends the full URL only to its proxy. */
+    String guestHtml(String client, LocalProxy.State state, boolean proxied) {
+        String name = name(state);
+        String view = state == LocalProxy.State.PENDING ? proxied ? "wait" : "proxy"
+                : state == LocalProxy.State.APPROVED ? proxied ? "open" : "left" : name;
+        return fill(guestTemplate, client, name, view, proxied);
+    }
+
+    private static String name(LocalProxy.State state) { return state.name().toLowerCase(Locale.ROOT); }
+
+    private static String fill(String page, String client, String state, String view, boolean proxied) {
+        StringBuffer shown = new StringBuffer();
+        String title = "";
+        Matcher part = SHOW.matcher(page);
+        while (part.find()) {
+            boolean here = Arrays.asList(part.group(1).split(" ")).contains(view);
+            if (here && part.group(2) != null) title = part.group(2);
+            part.appendReplacement(shown, here ? "$0" : "data-show=\"$1\" hidden" + (part.group(2) == null ? "" : "><h1>$2"));
+        }
+        return part.appendTail(shown).toString().replace("@title", title).replace("@view", view).replace("@state", state)
+                .replace("@seen", proxied ? "yes" : "no").replace("@client", escape(client));
+    }
+
+    private static String escape(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
     }
 
     String pac() { return pac; }
@@ -79,378 +109,308 @@ final class RelayPage {
     }
 
     private static final String SCRIPT = "'use strict';\n"
-            + "const hero = document.getElementById('hero');\n"
-            + "for (const button of document.querySelectorAll('button[data-copy]')) button.addEventListener('click',async () => {\n"
-            + "  const field = document.getElementById(button.dataset.copy);\n"
-            + "  const result = document.getElementById(button.dataset.result);\n"
-            + "  field.focus(); field.select(); field.setSelectionRange(0, field.value.length);\n"
+            + "const [app, live, record, counters, more, own, retry, setup] = ['app', 'live', 'record', 'counters', 'more', 'own', 'retry', 'setup'].map(id => document.getElementById(id));\n"
+            + "const guest = app.dataset.page === 'guest';\n"
+            // The user agent stays on this device. It picks the steps, the download and the page for a phone.
+            + "const ua = navigator.userAgent, mac = /Macintosh/.test(ua);\n"
+            + "const os = /iPhone|iPad|iPod/.test(ua) || (mac && navigator.maxTouchPoints > 1) ? 'iphone'\n"
+            + " : /Android/.test(ua) ? 'android' : /Windows NT/.test(ua) ? 'windows' : mac ? 'macos'\n"
+            + " : /Linux/.test(ua) && !/CrOS/.test(ua) ? 'linux' : '';\n"
+            // Connect does not run on a phone. Take it straight to its own steps.
+            + "if (!guest && ['android', 'iphone'].includes(os)) location.replace('/guest');\n"
+            // Show what this system needs and close the rest. An unknown system, or one without a file, sees everything.
+            + "const mine = os && more.querySelector((own ? 'li' : '') + '[data-os=' + os + ']');\n"
+            + "if (mine) {\n"
+            + "  if (own) {\n"
+            + "    const file = mine.querySelector('a');\n"
+            + "    own.href = file.href; own.textContent = own.textContent.replace('*', file.textContent); own.hidden = false;\n"
+            + "    if (os === 'macos') own.previousElementSibling.textContent = own.dataset.mac;\n"
+            + "  } else document.getElementById('mine').append(mine);\n"
+            + "  more.open = false;\n"
+            + "}\n"
+            // Plain HTTP pages have no Clipboard API. Select the value and use the copy command.
+            + "const copies = document.querySelectorAll('[data-copy]'), copy = copies[0].textContent;\n"
+            + "for (const button of copies) button.addEventListener('click', async () => {\n"
+            + "  const field = document.getElementById(button.dataset.copy), choice = getSelection();\n"
+            + "  choice.selectAllChildren(field);\n"
             + "  let copied = false;\n"
             + "  try {\n"
             + "    if (navigator.clipboard && window.isSecureContext) {\n"
-            + "      await navigator.clipboard.writeText(field.value); copied = true;\n"
+            + "      await navigator.clipboard.writeText(field.textContent); copied = true;\n"
             + "    } else copied = document.execCommand('copy');\n"
             + "  } catch (_) {}\n"
-            + "  result.textContent = copied ? result.dataset.success : result.dataset.manual;\n"
+            + "  for (const other of copies) other.textContent = copy;\n"
+            + "  if (copied) { button.textContent = app.dataset.copied; choice.removeAllRanges(); }\n"
+            + "  button.nextElementSibling.textContent = copied ? '' : app.dataset.manual;\n"
+            + "  live.textContent = copied ? field.previousElementSibling.textContent + ' ' + app.dataset.copied : app.dataset.manual;\n"
             + "});\n"
-            + "const counters = document.getElementById('counters');\n"
-            + "const test = document.getElementById('webTest');\n"
-            + "if (test) test.addEventListener('click', () => {\n"
-            + "  if (hero.dataset.state !== 'approved') return;\n"
-            + "  const link = document.createElement('a');\n"
-            + "  link.target = '_blank'; link.rel = 'noopener noreferrer';\n"
-            + "  link.href = test.dataset.url; link.click();\n"
-            + "});\n"
-            + "let pending = null;\n"
-            + "async function diagnostics(approved) {\n"
-            + "  if (pending) pending.abort();\n"
-            + "  pending = null;\n"
-            + "  if (!approved) { counters.textContent = ''; return; }\n"
-            + "  if (document.hidden) return;\n"
-            + "  const controller = pending = new AbortController();\n"
-            + "  const timeout = setTimeout(() => controller.abort(), 1800);\n"
+            + "let state = app.dataset.view === 'full' ? 'full' : app.dataset.state;\n"
+            + "let asked = 0, replies = 0, lost = 0, base = 0, cut = 0, cutBase = 0, failed = false;\n"
+            + "function view() {\n"
+            + "  if (state === 'approved') {\n"
+            + "    if (cut > cutBase) return 'nonet';\n"
+            + "    if (lost > base + (replies ? 4 : 0)) return 'trouble';\n"
+            + "    if (replies) return 'works';\n"
+            + "  }\n"
+            + "  if (!guest || !['pending', 'approved'].includes(state)) return state;\n"
+            + "  const proxied = app.dataset.proxy === 'yes' || asked > 0;\n"
+            + "  return state === 'pending' ? proxied ? 'wait' : 'proxy' : proxied ? 'open' : 'left';\n"
+            + "}\n"
+            + "function show() {\n"
+            + "  const next = view();\n"
+            + "  record.hidden = state !== 'approved' || !failed;\n"
+            + "  if (app.dataset.view === next) return;\n"
+            + "  app.dataset.view = next;\n"
+            // The steps for a browser come first until a site answers. Then they are one of the other ways.
+            + "  if (setup && !guest) next === 'approved' ? more.before(setup) : more.firstElementChild.after(setup);\n"
+            + "  for (const part of app.querySelectorAll('[data-show]')) part.hidden = !part.dataset.show.split(' ').includes(next);\n"
+            + "  const words = [...app.querySelectorAll('div:not([hidden]) > h1, div:not([hidden]) > .say')].map(part => part.textContent);\n"
+            + "  document.title = words[0];\n"
+            + "  live.textContent = words.join('. ');\n"
+            + "}\n"
+            + "let tongue;\n"
+            + "async function get(path, limit) {\n"
+            + "  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), limit);\n"
             + "  try {\n"
-            + "    const response = await fetch('/diagnostics', {cache:'no-store', credentials:'omit', mode:'same-origin', redirect:'error', signal:controller.signal});\n"
+            + "    const response = await fetch(path, {cache:'no-store', credentials:'omit', mode:'same-origin', redirect:'error', signal:controller.signal});\n"
             + "    if (!response.ok) throw Error();\n"
-            + "    const value = (await response.text()).trim();\n"
-            + "    if (!value) throw Error();\n"
-            + "    if (pending === controller && counters.textContent !== value) counters.textContent = value;\n"
-            + "  } catch (_) {\n"
-            + "    if (pending === controller) counters.textContent = counters.dataset.error;\n"
-            + "  } finally {\n"
-            + "    clearTimeout(timeout);\n"
-            + "    if (pending === controller) pending = null;\n"
-            + "  }\n"
+            + "    tongue = response.headers.get('content-language');\n"
+            + "    return (await response.text()).trim();\n"
+            + "  } finally { clearTimeout(timeout); }\n"
             + "}\n"
-            + "let failures = 0, pendingChecks = 0, timer, checking = false;\n"
-            + "async function update() {\n"
-            + "  if (checking || document.hidden) return;\n"
-            + "  checking = true; clearTimeout(timer);\n"
-            + "  const controller = new AbortController();\n"
-            + "  const timeout = setTimeout(() => controller.abort(), 3500);\n"
+            // First line: requests come first and replies last. Each later line names one failure and its count.
+            // A private address says nothing about the web, so it never counts as trouble.
+            + "async function count() {\n"
+            + "  if (state !== 'approved') { asked = replies = lost = base = cut = cutBase = 0; failed = false; return; }\n"
             + "  try {\n"
-            + "    const response = await fetch('/status', {cache:'no-store', credentials:'omit', redirect:'error', signal:controller.signal});\n"
-            + "    const grant = await response.text();\n"
-            // Both pages report web access. Connect must still see the distinct grant on the wire.
-            + "    const state = grant === 'web' ? 'approved' : grant;\n"
-            + "    if (!response.ok || !['pending','approved','blocked','expired','exhausted'].includes(state)) throw Error();\n"
-            + "    if (hero.dataset.state !== state) hero.dataset.state = state;\n"
-            + "    failures = 0;\n"
-            + "    diagnostics(state === 'approved');\n"
-            + "  } catch (_) {\n"
-            + "    diagnostics(false);\n"
-            + "    if (++failures >= 2) hero.dataset.state = 'offline';\n"
-            + "  } finally {\n"
-            + "    clearTimeout(timeout);\n"
-            + "    checking = false;\n"
-            + "    if (!document.hidden) {\n"
-            + "      const fast = hero.dataset.state === 'pending' && pendingChecks++ < 24;\n"
-            + "      timer = setTimeout(update, fast ? 350 : 2000);\n"
+            + "    const lines = (await get('/diagnostics', 1800)).split('\\n');\n"
+            + "    const numbers = (lines[0].match(/\\d+/g) || [0]).map(Number), answered = numbers[numbers.length - 1];\n"
+            + "    asked = numbers[0];\n"
+            + "    lost = cut = 0;\n"
+            + "    for (const line of lines.slice(1)) {\n"
+            + "      const n = Number((line.match(/\\d+$/) || [0])[0]);\n"
+            + "      if (line.startsWith(app.dataset.off)) cut += n; else if (!line.startsWith(app.dataset.local)) lost += n;\n"
             + "    }\n"
-            + "  }\n"
+            + "    if (answered !== replies) { replies = answered; base = lost; cutBase = cut; }\n"
+            + "    failed = asked > 0 && lines.length > 1;\n"
+            + "    const text = lines.join('\\n').replace(/ · /g, '\\n');\n"
+            + "    if (counters.textContent !== text) counters.textContent = text;\n"
+            + "  } catch (_) {}\n"
             + "}\n"
-            + "document.addEventListener('visibilitychange', () => {\n"
-            + "  if (document.hidden) clearTimeout(timer); else update();\n"
+            + "let misses = 0, quick = 24, looks = 0, busy = false, again = false, timer;\n"
+            // Ask how this page itself arrives, at most three times after the person returns
+            // from Settings. An expired request needs a deliberate new one.
+            + "async function look() {\n"
+            + "  if (!guest || !looks || !['pending', 'approved'].includes(state)) return;\n"
+            + "  looks--;\n"
+            + "  try {\n"
+            + "    const page = new DOMParser().parseFromString(await get('/guest', 3000), 'text/html');\n"
+            + "    app.dataset.proxy = page.getElementById('app').dataset.proxy;\n"
+            + "    if (app.dataset.proxy === 'yes') looks = 0;\n"
+            + "  } catch (_) {}\n"
+            + "}\n"
+            + "async function update() {\n"
+            + "  if (document.hidden) return;\n"
+            // A question from before the tab slept can still be open. Its end must not cost another wait.
+            + "  if (busy) { again = true; return; }\n"
+            + "  busy = true; again = false; clearTimeout(timer);\n"
+            + "  try {\n"
+            + "    const grant = await get('/status', misses ? 1500 : 2500);\n"
+            // Both pages report web access. Connect must still see the distinct grant on the wire.
+            + "    const next = grant === 'web' ? 'approved' : grant === 'approved' && app.dataset.apps === 'yes' && !guest ? 'full' : grant;\n"
+            + "    if (!['pending', 'approved', 'full', 'blocked', 'expired', 'exhausted'].includes(next)) throw Error();\n"
+            // The phone changed its language. An expired request stays until a person asks again.
+            + "    if (tongue && tongue !== document.documentElement.lang && next !== 'expired') { location.reload(); return; }\n"
+            + "    state = next;\n"
+            + "    await count();\n"
+            + "    await look();\n"
+            + "    misses = 0;\n"
+            + "  } catch (_) {\n"
+            + "    if (++misses > 1) state = 'offline';\n"
+            + "  }\n"
+            + "  show();\n"
+            + "  busy = false;\n"
+            // The page goes on by itself when the phone is back. Until then it asks after 2, 4, 8 and then every 15 seconds.
+            + "  if (!document.hidden) timer = setTimeout(update, again ? 0 : misses > 1 ? Math.min(15000, 1000 * 2 ** (misses - 1))\n"
+            + "    : misses || (state === 'pending' && quick-- > 0) ? 350 : 2000);\n"
+            + "}\n"
+            + "retry.addEventListener('click', async () => {\n"
+            + "  retry.disabled = true; await update();\n"
+            + "  setTimeout(() => { retry.disabled = false; }, 500);\n"
             + "});\n"
-            + "if (!document.hidden) timer = setTimeout(update, hero.dataset.state === 'pending' ? 250 : 1000);";
-
-    // Browser UA strings often hide CPU type. Keep both choices, even on an apparent Intel Mac.
-    private static final String PLATFORM_SCRIPT = "\nconst ua = navigator.userAgent || '';\n"
-            + "const mobile = /Android|iPhone|iPad|iPod|CrOS|Mobile/i.test(ua)"
-            + " || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);\n"
-            + "const os = mobile ? '' : /Windows NT/i.test(ua) ? 'windows'"
-            + " : /Macintosh|Mac OS X/i.test(ua) ? 'macos' : /Linux/i.test(ua) ? 'linux' : '';\n"
-            + "const files = document.getElementById('platforms');\n"
-            + "const match = files.querySelector('[data-os=\"' + os + '\"]');\n"
-            + "if (match) {\n"
-            + "  files.prepend(match);\n"
-            + "  for (const group of files.children) group.open = group === match;\n"
-            + "}\n";
-
-    private static final String DOWNLOAD_STYLE =
-              "#hero:not([data-state=approved])~#connect .files,#hero[data-state=approved]~#connect .notice,"
-            + "#hero:not([data-state=approved]):not([data-state=pending])~#connect{display:none}"
-            + "#platforms{margin:12px 0;border-bottom:1px solid var(--line)}"
-            + "#platforms details{padding:10px 0;border-top:1px solid var(--line)}"
-            + "#platforms summary{font-size:16px}.choices{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}"
-            + ".choices div{flex:1 1 220px}.choices a{font-size:13px;color:var(--muted);text-underline-offset:3px}"
-            + ".choices .zip{display:block;text-align:center;font-size:15px;text-decoration:none;margin-bottom:4px;"
-            + "padding:11px;border-radius:9px;font-weight:650;color:var(--surface);background:var(--ink)}"
-            + ".zip:hover{opacity:.85}.files code{background:var(--soft);padding:3px 5px;border-radius:4px}";
+            + "const resume = () => { looks = 3; update(); };\n"
+            + "document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(timer); else resume(); });\n"
+            + "addEventListener('pageshow', event => { if (event.persisted) resume(); });\n"
+            + "if (!document.hidden) timer = setTimeout(update, 250);";
 
     private String t(String en, String ko) { return korean ? ko : en; }
 
-    private String choice(ConnectDownloads.File zip, String label) {
-        if (zip == null) return "";
-        return "<div><a class=\"zip\" download href=\"" + zip.path() + "\">↓ " + label
-                + "</a><small>ZIP · " + String.format(Locale.ROOT, "%.1f", zip.size / 1000000.0)
-                + " MB　</small><a download href=\"" + zip.path() + ".sha256\" aria-label=\""
-                + zip.name + " SHA-256\">SHA-256</a></div>";
-    }
-
-    private String platform(ConnectDownloads downloads, String os, String title) {
-        ConnectDownloads.File arm = downloads.archive(os, "arm64");
-        ConnectDownloads.File x64 = downloads.archive(os, "amd64");
-        if (arm == null && x64 == null) return "";
-        String choices = os.equals("macos")
-                ? choice(arm, t("Apple silicon · ARM64", "Apple 실리콘 · ARM64")) + choice(x64, "Intel · x64")
-                : choice(x64, "Intel / AMD · x64") + choice(arm, "ARM64");
-        String command = os.equals("windows") ? "zRelay.exe" : os.equals("macos") ? "zRelay.app" : "zrelay";
-        return "<details open data-os=\"" + os + "\"><summary>" + title
-                + "</summary><div class=\"choices\">" + choices + "</div><p>"
-                + t("Extract the folder and open ", "압축을 풀고 ") + "<code>" + command + "</code>"
-                + t(". Select <b>Connect</b>.", " 실행 후 <b>연결</b>을 누르세요.")
-                + (os.equals("macos") ? t(" Click zRelay in the menu bar.", " 상단 메뉴 막대에 zRelay가 표시됩니다.") : "")
-                + "</p></details>";
-    }
-
-    private String downloadCard(ConnectDownloads downloads) {
-        if (!downloads.available()) return "";
-        return "<section class=\"card\" id=\"connect\"><h2>"
-                + t("Download zRelay Connect", "zRelay Connect 다운로드") + "</h2><p class=\"notice\">"
-                + t("Approve web access for this IP to download directly from the phone.",
-                    "휴대폰에서 이 IP의 웹 연결을 승인하면 바로 내려받을 수 있어요.")
-                + "</p><div class=\"files\"><p>"
-                + t("Choose your processor. The ZIP comes from your phone over Wi-Fi, even when you’re offline.",
-                    "노트북의 프로세서를 선택하세요. 인터넷 없이도 Wi-Fi로 휴대전화에서 ZIP을 바로 받아요.")
-                + "</p><div id=\"platforms\">"
-                + platform(downloads, "macos", "macOS") + platform(downloads, "windows", "Windows")
-                + platform(downloads, "linux", "Linux") + "</div><p>"
-                + t("All apps is enabled by default. On Mac, scan the Wi-Fi QR in zRelay, compare the Mac device code and IP, approve the Mac key on the phone, and allow administrator access on the Mac. It covers reconnecting until you disconnect. For Windows, Linux or terminal Connect, enter the 12-character phone code on first pairing. For All apps, compare the temporary Connect code and laptop IP, then tap <b>Allow once</b>. Windows needs Wintun. Linux needs GTK 3.24 and systemd-resolved.",
-                    "<b>모든 앱</b>은 기본으로 켜져 있습니다. Mac에서는 zRelay에서 Wi-Fi QR을 스캔하고 Mac 기기 코드와 IP를 대조한 뒤 휴대전화에서 Mac 키를 승인하고 Mac에서 관리자 권한을 허용하세요. 연결을 해제할 때까지 다시 묻지 않습니다. Windows·Linux와 터미널에서는 처음 등록할 때 휴대전화의 12자리 코드를 입력하세요. 모든 앱 연결 시 임시 Connect 기기 코드와 노트북 IP를 대조한 뒤 <b>한 번 승인</b>을 누르세요. Windows에는 Wintun, Linux에는 GTK 3.24와 systemd-resolved가 필요합니다.")
-                + "</p><p>"
-                + t("For a separate browser only, turn on <b>Auto proxy discovery</b> and keep TCP, UDP and ping off.",
-                    "전용 브라우저만 사용하려면 <b>프록시 자동 검색</b>을 켜고 ‘TCP·UDP와 ping’을 끄세요.")
-                + "</p><p><small>"
-                + t("Local HTTP downloads are unencrypted. Before opening the ZIP, check its SHA-256 using <b>Verify Connect download</b> on the phone.",
-                    "로컬 HTTP 다운로드는 암호화되지 않아요. 압축을 풀기 전에 휴대전화의 <b>Connect 다운로드 검증</b>에서 ZIP의 SHA-256을 대조하세요.")
-                + "</small></p></div></section>";
-    }
-
-    private String pageStart(String title, String styles) {
-        return "<!doctype html><html "
-            + t("lang=\"en\"",
-                "lang=\"ko\"")
-            + "><head><meta charset=\"utf-8\"><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>zRelay · "
-            + title
-            + "</title><link rel=\"icon\" href=\"data:,\"><style>*{box-sizing:border-box}"
-            + ":root{color-scheme:light dark;--paper:#f7f7f7;--ink:#101010;--surface:#fff;--soft:#efefef;--line:#e3e3e3;--muted:#575757;"
+    // Mono by design. Words carry the state, never a color or a symbol.
+    private static final String STYLE = "*{box-sizing:border-box}[hidden]{display:none!important}"
+            + ":root{color-scheme:light dark;--paper:#f4f4f4;--ink:#101010;--muted:#565656;--hero:#101010;"
             + "font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif;"
-            + "color:var(--ink);background:var(--paper);word-break:keep-all;overflow-wrap:anywhere;line-height:1.62}"
-            + "@media(prefers-color-scheme:dark){:root{--paper:#080808;--ink:#f7f7f7;--surface:#181818;--soft:#2c2c2c;--line:#383838;--muted:#b9b9b9}}"
-            + "body{margin:0}main{max-width:860px;margin:auto;padding:clamp(18px,5vw,60px) 20px}"
-            + "header,.split,.copy{display:flex;align-items:center;justify-content:space-between;gap:12px}header{margin-bottom:24px}"
-            + ".brand{font-size:26px;letter-spacing:-1.3px;line-height:1;font-weight:800}small,footer{font-size:13px;color:var(--muted)}"
-            + ".hero{position:relative;overflow:hidden;border-radius:16px;background:#101010;border:1px solid #262626;color:#fff;padding:clamp(25px,5vw,40px)}"
-            + ".lamp{display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:650}"
-            + ".lamp:before{content:\"\";width:7px;height:7px;border:1.5px solid currentColor;border-radius:50%}"
-            + ".hero[data-state=approved] .lamp:before{background:currentColor}"
-            + ".hero:is([data-state=expired],[data-state=exhausted]) .lamp:before{border-radius:1px;transform:rotate(45deg)}"
-            + ".hero:is([data-state=blocked],[data-state=offline]) .lamp:before{border-radius:1px;background:currentColor}"
-            + "h1{font-size:clamp(25px,4.6vw,36px);line-height:1.26;letter-spacing:-.045em;margin:14px 0 9px;text-wrap:balance}"
-            + "h2,summary{font-size:18px;letter-spacing:-.025em;font-weight:700}h2,p{margin:0}"
-            + "p,li{font-size:15px;color:var(--muted)}.hero p{color:#dedede}.hero svg{width:84px;height:auto;color:#fff;flex-shrink:0}"
-            + ".info{display:flex;gap:12px 40px;flex-wrap:wrap;border-top:1px solid #424242;margin-top:28px;padding-top:19px}"
-            + ".info small{display:block;color:#b9b9b9;margin-bottom:2px}.info strong{font-variant-numeric:tabular-nums;font-size:18px}"
-            + ".card{margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:22px 26px;background:var(--surface)}"
-            + ".card p{margin-top:7px}summary{cursor:pointer}summary::marker{font-size:.8em}summary:hover,footer a:hover{text-decoration:underline}"
-            + "#hero:not([data-state=approved])~#diagnostics{display:none}#diagnostics .split{flex-wrap:wrap;gap:6px 12px}"
-            + "#webTest{padding:9px 14px;font-size:14px}#counters{white-space:pre-line;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}"
-            + "#diagnostics summary{font-size:14px;margin-top:9px;color:var(--muted)}.copy{margin-top:14px;gap:8px}"
-            + "input,button{font:inherit;font-size:14px;border-radius:9px;padding:12px;border:1px solid var(--line)}"
-            + "input{background:var(--soft);color:var(--ink);min-width:0;flex:1}button{background:var(--ink);border-color:var(--ink);color:var(--surface);font-weight:650;cursor:pointer;padding:12px 20px}"
-            + "button:hover{opacity:.85}button:active{opacity:.72}button:focus-visible,summary:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}"
-            + "ol{padding-left:22px;margin:12px 0}li{padding-left:4px}li+li{margin-top:7px}footer{padding:18px 3px}footer a{color:var(--ink);text-underline-offset:3px}"
-            + ".copymsg{display:block;margin:6px 0;color:var(--ink)}[data-show]{display:none}"
-            + "[data-state=pending] [data-show=pending],[data-state=approved] [data-show=approved],[data-state=blocked] [data-show=blocked],"
-            + "[data-state=expired] [data-show=expired],[data-state=exhausted] [data-show=exhausted],[data-state=offline] [data-show=offline]{display:block}"
-            + "@media(max-width:650px){.hero svg{display:none}.card{padding:18px 20px}.info{column-gap:18px}.hero{padding:24px 21px}.info strong{font-size:16px}"
-            + ".brand{font-size:23px}main{padding:22px 14px}header{margin:0 3px 18px}.copy{flex-wrap:wrap}button{padding:12px 14px}}"
-            + "@media(max-width:400px){.copy input,.copy button{width:100%;flex-basis:100%}}"
-            + "@media(forced-colors:active){.hero,.card{border-color:CanvasText}.lamp:before{border-color:CanvasText}}"
-            + styles + "</style></head><body><main>"
-            + "<header><span class=\"brand\">zRelay</span><small>2lab.ai　/　" + title + "</small></header>";
+            + "color:var(--ink);background:var(--paper);word-break:keep-all;overflow-wrap:break-word;line-height:1.55;"
+            + "-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}"
+            + "@media(prefers-color-scheme:dark){:root{--paper:#080808;--ink:#f5f5f5;--muted:#b9b9b9;--hero:#202020}}"
+            + "body,h1,h2,p,ol,ul{margin:0}main{max-width:40rem;margin:auto;padding:1rem 1rem 2rem}"
+            + ".brand,main>#setup,details{padding:0 1.25rem}.brand{font-size:1.375rem;font-weight:800;letter-spacing:-.05em;margin-bottom:.75rem}"
+            + ".hero{border-radius:1.125rem;background:var(--hero);color:#fff;padding:1.25rem}"
+            + "h1{font-size:clamp(1.5rem,7vw,1.875rem);line-height:1.25;letter-spacing:-.03em;text-wrap:balance}h2{font-size:1.0625rem}"
+            + ".say{margin-top:.375rem}.say,.hero small{color:#c4c4c4}small,.small{font-size:.875rem;color:var(--muted)}small{display:block}"
+            + ".id{margin-top:1rem}.id b{font-size:clamp(.9375rem,7vw,1.75rem);line-height:1.2}b[dir]{white-space:nowrap;font-variant-numeric:tabular-nums}"
+            + "#setup,details{margin-top:1.25rem}#setup>*+*,details>*+*,h2+ol{margin-top:.75rem}#mine,details>div[data-os]+*,*+h2{margin-top:1.5rem}"
+            + ".value{display:flex;flex-wrap:wrap;align-items:center;gap:0 .75rem}.value small{flex:0 0 100%}"
+            + ".value b{flex:1 1 auto;font-size:clamp(1rem,6.4vw,1.5rem);line-height:1.3;-webkit-user-select:all;user-select:all}"
+            + ".value .url{flex:1 1 9rem;min-width:0;font-size:clamp(.875rem,4.4vw,1rem);font-weight:600;white-space:normal}"
+            + ".note{flex:0 0 100%;font-weight:650}.note:empty{display:none}"
+            + "button,.go{display:inline-flex;align-items:center;justify-content:center;min-height:2.75rem;min-width:6rem;padding:.5rem 1rem;border:1px solid;border-radius:.75rem;"
+            + "font:inherit;font-weight:650;text-align:center;text-decoration:none;cursor:pointer;background:none;color:inherit;touch-action:manipulation}"
+            + ".go{margin-top:1rem;min-height:3rem;width:100%;border-color:#fff;background:#fff;color:#101010}"
+            + "button:active,.go:active,button:disabled{opacity:.6}@media(hover:hover){button:hover,.go:hover{opacity:.86}summary:hover{text-decoration:underline}}"
+            + "a{color:inherit;text-underline-offset:.2em}.alt,li a{display:inline-flex;align-items:center;min-height:2.75rem}.alt{margin-right:1.25rem}"
+            + "summary{min-height:2.75rem;padding:.5rem 0;font-weight:650;cursor:pointer;display:list-item;align-content:center}"
+            + "ol{padding-left:1.5rem}li+li{margin-top:.375rem}ul{list-style:none;padding:0}ul li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 1rem;margin:0}"
+            + "#mine:empty,#mine h2,#mine p>b:first-child{display:none}#counters{white-space:pre-line;font-variant-numeric:tabular-nums}"
+            + ":focus-visible{outline:3px solid currentColor;outline-offset:2px}"
+            + ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}"
+            + "@media(max-width:17rem){main{padding:.5rem}.hero{padding:.875rem}.brand,main>#setup,details{padding:0 .875rem}.value b{flex:0 0 100%}}"
+            + "@media(forced-colors:active){.hero,.go{border:1px solid CanvasText}}";
+
+    private static String view(String name, String title, String say, String next) {
+        return "<div data-show=\"" + name + "\"><h1>" + title + "</h1>"
+                + (say.isEmpty() ? "" : "<p class=\"say\">" + say + "</p>") + next + "</div>";
     }
 
-    private String copyFields(String field, String label, String value, String button, boolean mobile) {
-        String buttonId = field.equals("pac") ? "copy" : "copyHost";
-        String resultId = field.equals("pac") ? "result" : "hostResult";
-        String fallback = mobile ? t("Touch and hold the address, then tap Copy.", "주소를 길게 눌러 복사하세요.")
-                : t("Press ⌘C or Ctrl+C to copy the selected address.", "선택한 주소를 ⌘C 또는 Ctrl+C로 복사하세요.");
-        return "<div class=\"copy\"><input id=\"" + field + "\" aria-label=\"" + label
-                + "\" readonly dir=\"ltr\" value=\"" + value + "\"><button id=\"" + buttonId
-                + "\" type=\"button\" data-copy=\"" + field + "\" data-result=\"" + resultId + "\">"
-                + button + "</button></div><small class=\"copymsg\" id=\"" + resultId + "\" data-success=\""
-                + t("Address copied.", "주소를 복사했어요.") + "\" data-manual=\"" + fallback + "\" role=\"status\"></small>";
+    private String site(String style) {
+        return "<a class=\"" + style + "\" target=\"_blank\" rel=\"noopener noreferrer\" href=\""
+                + (https ? "https" : "http") + "://example.com/\">" + t("Open example.com", "example.com 열기") + "</a>";
     }
 
-    private String pacFields(boolean mobile) {
-        return copyFields("pac", t("PAC address", "자동 프록시 구성 주소"),
-                "http://@host:@port/proxy.pac", t("Copy URL", "주소 복사"), mobile);
+    private String value(String id, String label, String value, String style) {
+        return "<div class=\"value\"><small>" + label + "</small><b id=\"" + id + "\"" + style + " dir=\"ltr\">" + value
+                + "</b><button type=\"button\" aria-label=\"" + label + " " + t("copy", "복사") + "\" data-copy=\"" + id
+                + "\">" + t("Copy", "복사") + "</button><p class=\"note\"></p></div>";
     }
 
-    private static final String GUEST_STYLE =
-              "main{max-width:560px}.hero{padding:19px 20px}.hero h1{font-size:clamp(25px,7.8vw,34px);margin:6px 0 8px;"
-            + "letter-spacing:-.02em;font-variant-numeric:tabular-nums}.card{padding:17px 19px}"
-            + ".split{flex-wrap:wrap;gap:4px 12px}.server{display:block;margin-top:14px;color:var(--muted);font-size:14px}"
-            + ".server+.copy{margin-top:4px}.copy input{font-size:16px;padding:9px 10px}.copy button{padding:10px 14px}"
-            + ".copymsg:empty{display:none}.port{display:flex;align-items:center;gap:14px;font-variant-numeric:tabular-nums;"
-            + "font-size:17px;margin:9px 0 12px}.port small{font-size:14px}.card summary{font-size:15px;padding-top:10px;"
-            + "border-top:1px solid var(--line)}summary,button{min-height:44px}.card details[open]{padding-bottom:8px}"
-            + "@media(min-width:350px){.server+.copy{flex-wrap:nowrap}.server+.copy input{flex:1 1 0}.server+.copy button{width:auto;flex-basis:auto}}";
-
-    private static String guestState(String state, String title, String help) {
-        return "<div data-show=\"" + state + "\"><span class=\"lamp\">" + title + "</span>"
-                + "<h1 dir=\"ltr\">@client</h1><p>" + help + "</p></div>";
+    private String pacField() {
+        return value("pac", t("PAC address", "PAC 주소"), "http://<wbr>@host:<wbr>@port/<wbr>proxy.pac", " class=\"url\"");
     }
 
-    private String guestContent(boolean https) {
-        return pageStart(t("Guest web access", "게스트 웹 연결"), GUEST_STYLE)
-            + "<section class=\"hero\" id=\"hero\" data-state=\"@state\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
-            + guestState("pending", t("This phone’s IP · Awaiting approval", "이 휴대폰의 IP · 승인 대기"),
-                t("On the sharing phone, approve web access only for the matching IP. This page updates automatically.",
-                    "공유하는 휴대폰에서 이 IP를 대조한 뒤 웹 연결을 승인하세요. 화면이 자동으로 바뀝니다."))
-            + guestState("approved", t("This phone’s IP · Web access approved", "이 휴대폰의 IP · 웹 승인 완료"),
-                t("Check the proxy below. Open a website and check for new replies here.",
-                    "아래 프록시 설정을 확인하세요. 웹사이트를 연 뒤 여기에서 응답 수가 늘었는지 확인하세요."))
-            + guestState("blocked", t("This phone’s IP · Blocked", "이 휴대폰의 IP · 차단됨"),
-                t("On the sharing phone, tap Unblock for this IP. Reload this page and check the new request.",
-                    "공유하는 휴대폰에서 이 IP의 차단을 해제하세요. 이 페이지를 새로고침하고 새 요청을 확인하세요."))
-            + guestState("expired", t("This phone’s IP · Request expired", "이 휴대폰의 IP · 요청 만료"),
-                t("Reload this page to request web access again.", "이 페이지를 새로고침해 웹 승인을 다시 요청하세요."))
-            + guestState("exhausted", t("This phone’s IP · Data limit reached", "이 휴대폰의 IP · 데이터 한도 도달"),
-                t("Increase the data limit on the sharing phone to resume.", "공유하는 휴대폰에서 한도를 늘리면 다시 이용할 수 있어요."))
-            + guestState("offline", t("Last IP · No response from zRelay", "마지막 IP · zRelay 응답 없음"),
-                t("Rejoin the private Wi-Fi. If the address changed, open the new setup page.",
-                    "전용 Wi-Fi에 다시 연결하세요. 주소가 바뀌었다면 새 안내 페이지를 여세요."))
-            + "</section><section class=\"card\"><div class=\"split\"><h2>" + t("Wi-Fi proxy", "Wi-Fi 프록시")
-            + "</h2><small>@protocols</small></div><p>"
-            + t("Edit the Wi-Fi network you joined by QR. Choose <b>Proxy → Manual</b>, enter both values and save.",
-                "QR로 연결한 Wi-Fi의 세부 설정에서 <b>프록시 → 수동</b>을 선택하세요. 아래 두 값을 입력하고 저장하세요.")
-            + "</p><label class=\"server\" for=\"server\">" + t("Proxy host", "프록시 서버") + "</label>"
-            + copyFields("server", t("Proxy host", "프록시 서버"), "@host", t("Copy host", "서버 복사"), true)
-            + "<div class=\"port\"><small>" + t("Port", "포트") + "</small><strong>@port</strong></div>"
-            + "<details><summary>" + t("Use a PAC URL instead", "자동 프록시 구성(PAC)으로 설정하기") + "</summary><p>"
-            + t("If this network offers automatic proxy configuration, paste this URL and save.",
-                "자동 프록시 구성을 지원하면 이 주소를 붙여넣고 저장하세요.")
-            + "</p>" + pacFields(true) + "</details></section>"
-            + "<section class=\"card\" id=\"diagnostics\"><div class=\"split\"><h2>" + t("Web traffic", "웹 통신")
-            + "</h2>" + (https ? "<button id=\"webTest\" type=\"button\" data-url=\"https://example.com/\">"
-                + t("Open example.com ↗", "example.com 열기 ↗") + "</button>" : "")
-            + "</div><p id=\"counters\" data-error=\"" + t("Retrying traffic check…", "통계를 다시 불러오고 있어요.")
-            + "\">" + t("Checking requests…", "요청을 확인하고 있어요.") + "</p><p>"
-            + t("If Requests stays flat, check the proxy. Reply counts connections that received data, even if the page didn’t finish loading.",
-                "요청 수가 그대로라면 프록시를 확인하세요. 페이지가 다 열리지 않아도 데이터를 받으면 응답 수가 늘어요.")
-            + "</p></section><footer>"
-            + t("Only apps that use this proxy can browse. Opening a website through it can also request approval. Restore the previous proxy setting when finished.",
-                "프록시를 따르는 앱에서만 웹을 이용할 수 있어요. 첫 웹 요청으로도 승인을 요청할 수 있습니다. 사용 후 프록시 설정을 원래대로 되돌리세요.")
-            + "</footer></main><script>@script</script></body></html>";
+    /** Most sites need HTTPS. Say so before a person blames the browser. */
+    private String secure(String phone) {
+        return https ? "" : t("Turn on HTTPS in zRelay settings on " + phone + " and share again to open most sites.",
+                "대부분의 사이트를 열려면 " + phone + "의 zRelay 설정에서 HTTPS를 켜고 다시 공유하세요.");
     }
 
-    private String content(boolean https, ConnectDownloads downloads) {
-        return pageStart(t("Laptop setup", "노트북 연결"), downloads.available() ? DOWNLOAD_STYLE : "")
-            + "<section class=\"hero\" id=\"hero\" data-state=\"@state\"><div class=\"split\"><div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
-            + "<div data-show=\"pending\"><span class=\"lamp\">"
-            + t("Awaiting approval",
-                "승인 대기")
-            + "</span><h1>"
-            + t("Approve on your phone",
-                "휴대전화에서 승인하세요")
-            + "</h1><p>"
-            + t("In zRelay, approve web access for the matching laptop IP below.<br>This page updates automatically.",
-                "zRelay에서 아래 노트북 IP를 대조한 뒤 웹 연결을 승인하세요.<br>승인되면 이 화면이 자동으로 바뀝니다.")
-            + "</p></div><div data-show=\"approved\"><span class=\"lamp\">"
-            + t("Approved",
-                "승인 완료")
-            + "</span><h1>"
-            + t("Web access approved",
-                "웹 연결이 승인됐어요")
-            + "</h1><p>"
-            + t("Configure the proxy below and open a website. All apps requires separate approval in Connect.",
-                "아래 프록시를 설정한 뒤 웹사이트를 여세요. ‘모든 앱’은 Connect에서 별도 승인이 필요합니다.")
-            + "</p></div><div data-show=\"blocked\"><span class=\"lamp\">"
-            + t("Blocked",
-                "차단됨")
-            + "</span><h1>"
-            + t("Web access paused",
-                "공유가 중지됐어요")
-            + "</h1><p>"
-            + t("On the sharing phone, tap Unblock. Retry and approve only the matching device.",
-                "공유하는 휴대폰에서 차단 해제를 누르세요. 다시 연결하고 기기 정보가 일치하면 승인하세요.")
-            + "</p></div><div data-show=\"expired\"><span class=\"lamp\">"
-            + t("Request expired",
-                "요청 만료")
-            + "</span><h1>"
-            + t("Request approval again",
-                "승인을 다시 요청하세요")
-            + "</h1><p>"
-            + t("Reload this page to send a new request to your phone.",
-                "이 페이지를 새로고침하면 휴대전화에 승인 요청이 다시 표시됩니다.")
-            + "</p></div><div data-show=\"exhausted\"><span class=\"lamp\">"
-            + t("Data limit reached",
-                "한도 도달")
-            + "</span><h1>"
-            + t("Sharing is paused",
-                "중계 한도를 모두 썼어요")
-            + "</h1><p>"
-            + t("Increase the limit in zRelay on your phone to continue.",
-                "계속 사용하려면 휴대전화의 zRelay에서 중계 한도를 늘리세요.")
-            + "</p></div><div data-show=\"offline\"><span class=\"lamp\">"
-            + t("No response",
-                "응답 없음")
-            + "</span><h1>"
-            + t("Check the Wi-Fi connection",
-                "휴대전화 연결을 확인하세요")
-            + "</h1><p>"
-            + t("Make sure zRelay Wi-Fi is on. If the address changed, open the new one.",
-                "전용 Wi-Fi가 켜져 있는지 확인하세요. 주소가 바뀌었다면 새 주소를 여세요.")
-            + "</p></div></div><svg viewBox=\"0 0 100 100\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"6\" stroke-linecap=\"round\">"
-            + "<path d=\"M7 36Q50 0 93 36M21 51Q50 27 79 51M35 66Q50 54 65 66\"/><circle cx=\"50\" cy=\"81\" r=\"5\" fill=\"currentColor\" stroke=\"none\"/></svg></div>"
-            + "<div class=\"info\"><div><small>"
-            + t("Laptop IP",
-                "이 노트북 IP")
-            + "</small><strong class=\"ip\">@client</strong></div><div><small>"
-            + t("Phone IP",
-                "휴대전화 IP")
-            + "</small><strong>@host</strong></div><div><small>"
-            + t("Port",
-                "포트")
-            + "</small><strong>@port</strong></div><div><small>"
-            + t("Protocols",
-                "허용 방식")
-            + "</small><strong>@protocols</strong></div></div></section>"
-            + downloadCard(downloads)
-            + "<section class=\"card\" id=\"diagnostics\"><div class=\"split\"><h2>"
-            + t("This laptop’s web traffic", "이 노트북의 웹 연결")
-            + "</h2>"
-            + (https ? "<button id=\"webTest\" type=\"button\" data-url=\"https://example.com/\">"
-                + t("Open example.com ↗", "example.com 열기 ↗") + "</button>" : "")
-            + "</div><p id=\"counters\" data-error=\""
-            + t("Couldn’t read the counters. Retrying…", "통계를 불러올 수 없어 다시 시도하고 있어요.")
-            + "\">" + t("Checking requests…", "요청을 확인하고 있어요.") + "</p>"
-            + "<details><summary>" + t("How to read these numbers", "연결이 안 될 때 확인할 항목") + "</summary><p>"
-            + t("Open a new site. If Requests stays flat, check this browser’s proxy. DNS or address errors point to name resolution or a restricted destination. TCP failures mean the phone couldn’t connect. No reply means no data came back after connecting. Reply counts received data, even if the page didn’t load.",
-                "새 사이트를 열어도 요청 수가 그대로라면 브라우저의 프록시 설정을 확인하세요. DNS 오류는 주소 조회 실패, 주소 오류는 목적지 제한을 뜻합니다. TCP 실패는 연결을 맺지 못한 경우이고, 무응답은 연결 후 받은 데이터가 없는 경우예요. 응답이 있어도 페이지가 끝까지 열리지 않을 수 있어요.")
-            + "</p></details></section><details open class=\"card\"><summary>"
-            + t("PAC address and manual setup",
-                "자동 프록시 구성 주소와 수동 설정")
-            + "</summary><p>"
-            + t("Save your existing proxy settings. Use the PAC address below or enter the proxy manually.",
-                "기존 설정을 기록한 후 아래 PAC 주소를 네트워크 설정에 입력하거나 프록시를 직접 설정하세요.")
-            + "</p>" + pacFields(false) + "<ol><li><b>Mac</b>　"
-            + t("Go to System Settings → Network → Wi-Fi → Details → Proxies → Automatic proxy configuration and enter the URL.",
-                "시스템 설정 → 네트워크 → Wi-Fi → 세부사항 → 프록시 → 자동 프록시 구성에서 URL을 입력하세요.")
-            + "</li><li><b>Windows</b>　"
-            + t("Go to Settings → Network & internet → Proxy → Use setup script and enter the script address.",
-                "설정 → 네트워크 및 인터넷 → 프록시 → 설정 스크립트 사용에서 스크립트 주소를 입력하세요.")
-            + "</li><li><b>Linux (GNOME)</b>　"
-            + t("Go to Network → Network proxy → Automatic and enter the URL.",
-                "네트워크 → 네트워크 프록시 → 자동에서 URL을 입력하세요.")
-            + "</li></ol><p>"
-            + t("For manual <b>@protocols</b> setup, use <b>@host</b> as the server and <b>@port</b> as the port. Restore your original proxy settings when done.",
-                "수동 설정은 <b>@protocols</b> 프록시 서버에 <b>@host</b>, 포트에 <b>@port</b>를 입력하세요. 공유를 마치면 기존 설정으로 복원하세요.")
-            + "</p></details><footer>"
-            + t("This page shows phone approval status. Carrier sharing limits may apply.",
-                "이 화면은 휴대전화의 승인 상태를 표시합니다. 이동통신사 공유 한도가 적용될 수 있어요.")
-            + "</footer></main><script>@script</script></body></html>";
+    /** Everything around the parts of one page. The states here mean the same on both pages. */
+    private String page(boolean guest, String phone, String views, String parts, String moreViews, String more) {
+        String home = guest ? "/guest" : "/", ip = "<p class=\"id\"><small>IP</small><b dir=\"ltr\">@client</b></p>";
+        return "<!doctype html><html lang=\"" + t("en", "ko") + "\"><head><meta charset=\"utf-8\">"
+            + "<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>@title</title>"
+            + "<link rel=\"icon\" href=\"data:,\"><style>" + STYLE + "</style><noscript><style>[data-copy]{display:none}</style></noscript></head><body>"
+            + "<main id=\"app\" data-page=\"" + (guest ? "guest" : "laptop") + "\" data-state=\"@state\" data-view=\"@view\" data-proxy=\"@seen\" data-apps=\""
+            + (allApps ? "yes" : "no") + "\" data-off=\"" + t("Offline", "인터넷 연결 없음") + "\" data-local=\"" + t("Address", "허용 주소 없음")
+            + "\" data-copied=\"" + t("Copied", "복사됨") + "\" data-manual=\"" + t("Select the value and copy it.", "값을 선택해서 복사하세요.")
+            + "\"><p class=\"brand\">zRelay</p><p id=\"live\" class=\"sr\" role=\"status\"></p><section class=\"hero\">" + views
+            + view(guest ? "wait" : "pending", t("Allow on " + phone, phone + "에서 승인하세요"),
+                    t("Allow only if the IP matches.", "IP가 같을 때만 승인하세요."), ip)
+            + view("trouble", t("Websites do not answer", "웹사이트가 응답하지 않음"),
+                    t("If example.com fails too, check mobile data on " + phone + ".",
+                      "example.com도 안 열리면 " + phone + "의 모바일 데이터를 확인하세요."), site("go"))
+            + view("nonet", t("No internet on " + phone, phone + "에 인터넷 없음"),
+                    t("Turn on its mobile data.", phone + "의 모바일 데이터를 켜세요."), site("go"))
+            + view("blocked", t("Blocked", "차단됨"), t("Unblock this IP on " + phone + ".", phone + "에서 이 IP의 차단을 해제하세요."), ip)
+            + view("expired", t("Request expired", "요청 만료됨"), "",
+                    "<a class=\"go\" href=\"" + home + "\">" + t("Ask again", "다시 요청") + "</a>")
+            + view("exhausted", t("Data limit used up", "데이터 한도를 다 씀"),
+                    t("Raise the limit on " + phone + ".", phone + "에서 한도를 늘리세요."), "")
+            + view("offline", guest ? t("Sharing phone not found", "공유하는 휴대폰을 찾지 못함") : t("Phone not found", "휴대폰을 찾지 못함"),
+                    guest ? t("Check that sharing is on, this phone is on its Wi-Fi and both values match.",
+                            "공유가 켜져 있는지, 그 Wi-Fi에 연결했는지, 아래 두 값이 맞는지 확인하세요.")
+                        : t("Turn on sharing on your phone and join its Wi-Fi.", "휴대폰에서 공유를 켜고 그 Wi-Fi에 연결하세요."),
+                    "<button class=\"go\" type=\"button\" id=\"retry\">" + t("Retry", "다시 시도") + "</button>")
+            + "<noscript><a class=\"alt\" href=\"" + home + "\">" + t("Check again", "상태 다시 확인") + "</a>"
+            + (guest ? "" : "<a class=\"alt\" href=\"/guest\">" + t("Page for a phone", "휴대폰용 페이지") + "</a>") + "</noscript></section>"
+            + parts + "<details id=\"more\" data-show=\"" + moreViews + "\" open><summary>"
+            + t("Other ways to connect", "다른 연결 방법") + "</summary>" + more + "</details>"
+            + "<details id=\"record\" hidden><summary>" + t("Connection record", "연결 기록") + "</summary><p id=\"counters\"></p></details>"
+            + "</main><script>" + SCRIPT + "</script></body></html>";
+    }
+
+    /** For a phone that joined by QR and has no zRelay app. */
+    private String guest() {
+        String phone = t("the sharing phone", "공유하는 휴대폰");
+        String views = view("proxy", t("Set the proxy", "프록시를 설정하세요"), "", "")
+            + view("left", t("Now set the proxy", "이제 프록시를 설정하세요"), secure(phone), "")
+            + view("open", t("Allowed", "승인됨"), secure(phone), site("go"))
+            + view("works", t("Web connected", "웹 연결됨"), secure(phone), "");
+        String setup = "<section id=\"setup\" data-show=\"proxy left offline\">"
+            + value("server", t("Server (host name)", "서버 (호스트 이름)"), "@host", "") + value("port", t("Port", "포트"), "@port", "")
+            + "<div id=\"mine\" data-show=\"proxy left\"></div><p data-show=\"left\">" + site("alt") + "</p><p class=\"small\" data-show=\"proxy\">IP <b dir=\"ltr\">@client</b></p></section>";
+        String more = "<div data-os=\"android\"><h2>Android</h2><ol><li>"
+            + t("In Wi-Fi settings, tap the gear next to this Wi-Fi, then <b>Edit</b> or <b>Advanced options</b> if you see them.",
+                "Wi-Fi 설정에서 이 Wi-Fi 옆 톱니를 누르고, <b>수정</b>이나 <b>고급 옵션</b>이 보이면 누르세요.") + "</li><li>"
+            + t("Set <b>Proxy</b> to <b>Manual</b>, enter both values and tap <b>Save</b>.",
+                "<b>프록시</b>를 <b>수동</b>으로 바꾸고 두 값을 넣은 뒤 <b>저장</b>하세요.")
+            + "</li></ol></div><div data-os=\"iphone\"><h2>" + t("iPhone and iPad", "iPhone, iPad") + "</h2><ol><li>"
+            + t("In Wi-Fi settings, tap <span role=\"img\" aria-label=\"Info\">ⓘ</span> next to this Wi-Fi, then <b>Configure Proxy</b> at the bottom.",
+                "Wi-Fi 설정에서 이 Wi-Fi 옆 <span role=\"img\" aria-label=\"정보\">ⓘ</span>를 누르고 맨 아래 <b>프록시 구성</b>을 여세요.") + "</li><li>"
+            + t("Choose <b>Manual</b>, enter both values and tap <b>Save</b>.", "<b>수동</b>을 고르고 두 값을 넣은 뒤 <b>저장</b>하세요.")
+            + "</li></ol></div>" + pacField() + "<p>"
+            + t("For one address, choose <b>Proxy Auto-Config</b> on Android or <b>Automatic</b> on iPhone.",
+                "주소 하나로 설정하려면 Android는 <b>프록시 자동 구성</b>, iPhone은 <b>자동</b>을 고르세요.") + "</p>";
+        return page(true, phone, views, setup, "proxy left", more);
+    }
+
+    private String downloads(ConnectDownloads downloads) {
+        if (!downloads.available()) return "";
+        StringBuilder list = new StringBuilder("<h2>" + t("Download zRelay Connect", "zRelay Connect 다운로드") + "</h2>");
+        if (!allApps) list.append("<p>").append(t("First turn on <b>All apps on laptops</b> on your phone and share again.",
+                "먼저 휴대폰에서 <b>노트북의 모든 앱</b>을 켜고 다시 공유하세요.")).append("</p>");
+        list.append("<ul>");
+        String pc = t("Intel or AMD", "Intel, AMD");
+        // The first file of a system is the one its page offers.
+        for (String[] file : new String[][]{{"macos", "arm64", "Mac (" + t("Apple silicon", "Apple 실리콘") + ")"}, {"macos", "amd64", "Mac (Intel)"},
+                {"windows", "amd64", "Windows (" + pc + ")"}, {"windows", "arm64", "Windows (ARM)"},
+                {"linux", "amd64", "Linux (" + pc + ")"}, {"linux", "arm64", "Linux (ARM)"}}) {
+            ConnectDownloads.File zip = downloads.archive(file[0], file[1]);
+            if (zip != null) list.append("<li data-os=\"").append(file[0]).append("\"><a download href=\"").append(zip.path()).append("\">").append(file[2])
+                    .append("</a><a download href=\"").append(zip.path()).append(".sha256\" aria-label=\"").append(file[2]).append(" SHA-256\">SHA-256</a></li>");
+        }
+        return list.append("</ul><p>").append(t("Downloads are not encrypted, so compare the SHA-256 with <b>Verify Connect download</b> on your phone before you open the file.",
+                "다운로드는 암호화되지 않으니 파일을 열기 전에 SHA-256을 휴대폰의 <b>Connect 다운로드 검증</b>과 대조하세요.")).append("</p><p>")
+                .append(t("If this laptop blocks the app, leave its protection on and connect only the browser.",
+                    "노트북이 앱을 차단하면 보안 설정을 그대로 두고 브라우저만 연결하세요.")).append("</p>").toString();
+    }
+
+    private String laptop(ConnectDownloads downloads) {
+        boolean app = allApps && downloads.available();
+        String phone = t("your phone", "휴대폰");
+        String protocols = http && https ? t("HTTP and HTTPS", "HTTP와 HTTPS") : http ? "HTTP" : "HTTPS";
+        String views = (app ? view("approved", t("Get zRelay Connect", "zRelay Connect를 받으세요"),
+                    t("Extract the whole ZIP and open zRelay.", "ZIP의 압축을 모두 풀고 zRelay를 여세요."),
+                    "<a class=\"go\" id=\"own\" download hidden data-mac=\""
+                        + t("Extract the ZIP and open zRelay, which appears in the menu bar.", "압축을 풀고 zRelay를 열면 메뉴 막대에 나타납니다.")
+                        + "\">" + t("Download for *", "* 다운로드") + "</a>")
+                : view("approved", t("Set the proxy", "프록시를 설정하세요"), secure(phone), ""))
+            + view("works", t("Only the browser is connected", "브라우저만 연결됨"), secure(phone), "")
+            + view("full", t("All apps allowed", "모든 앱 승인됨"), "", "");
+        String check = "<p data-show=\"approved works\">" + site("alt") + "</p><p>" + t("Restore the old setting when you finish.", "다 쓰면 원래 설정으로 되돌리세요.") + "</p>";
+        String steps = "<p data-os=\"macos\"><b>macOS</b> "
+            + t("In System Settings under Network, Wi-Fi, Details, Proxies, turn on <b>Automatic proxy configuration</b> and paste the address.",
+                "시스템 설정의 네트워크, Wi-Fi, 세부사항, 프록시에서 <b>자동 프록시 구성</b>을 켜고 주소를 붙여넣으세요.")
+            + "</p><p data-os=\"windows\"><b>Windows</b> "
+            + t("In Settings under Network &amp; internet, Proxy, turn on <b>Use setup script</b> and paste the address.",
+                "설정의 네트워크 및 인터넷, 프록시에서 <b>설정 스크립트 사용</b>을 켜고 주소를 붙여넣으세요.")
+            + "</p><p data-os=\"linux\"><b>Linux (GNOME)</b> "
+            + t("In Settings under Network, Network proxy, choose <b>Automatic</b> and paste the address.",
+                "설정의 네트워크, 네트워크 프록시에서 <b>자동</b>을 고르고 주소를 붙여넣으세요.")
+            + "</p><p>" + t("To set " + protocols + " by hand, use server <b dir=\"ltr\">@host</b> and port <b>@port</b>.",
+                protocols + "에 직접 입력할 값은 서버 <b dir=\"ltr\">@host</b>, 포트 <b>@port</b>입니다.") + "</p>";
+        if (app) return page(false, phone, views, "", "approved works trouble nonet full",
+            downloads(downloads) + "<h2>" + t("Browser only", "브라우저만 연결") + "</h2>" + pacField() + steps + check);
+        return page(false, phone, views, "<section id=\"setup\" data-show=\"approved works trouble nonet\">" + pacField() + "<div id=\"mine\"></div>" + check + "</section>",
+            "approved works trouble nonet", steps + downloads(downloads));
     }
 }

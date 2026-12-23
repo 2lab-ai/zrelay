@@ -48,7 +48,7 @@ func deviceName() (string, error) {
 	return "zRelay", nil
 }
 
-func runElevated(exe, port, hash string) error {
+func runElevated(exe, port, hash string, _ bool) error {
 	verb, _ := windows.UTF16PtrFromString("runas")
 	path, err := windows.UTF16PtrFromString(exe)
 	if err != nil {

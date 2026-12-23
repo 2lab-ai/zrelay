@@ -51,6 +51,7 @@ func (links linkTable) owns(ip net.IP) bool {
 type monitor struct {
 	ui          uiEvents
 	routers     func(context.Context) gatewayTable // Mac menu discovers only the Wi-Fi router.
+	tunnels     *interactiveTunnel                 // All apps outside the Mac menu, nil in other modes.
 	login       *loginConfig
 	manageLogin func(string) error // Only set for a manual browser session on a terminal.
 	current     atomic.Pointer[observation]

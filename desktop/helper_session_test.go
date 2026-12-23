@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -361,7 +365,7 @@ func TestRequestedDefaultRouteIsRequired(t *testing.T) {
 	h.want("ready")
 	h.owner.Store(0)
 	h.tick(3 * time.Second)
-	h.want(fullUnavailable.Error(), "stopped")
+	h.want(fullUnavailable.Error(), "failure routes", "stopped")
 	if err := h.exit(); !errors.Is(err, fullUnavailable) {
 		t.Fatal(err)
 	}
@@ -369,15 +373,17 @@ func TestRequestedDefaultRouteIsRequired(t *testing.T) {
 }
 
 func TestHelperWithoutKeepEndsOnFirstMiss(t *testing.T) {
-	h := newHelperLab(t, func(v *networkRequest) { v.UI, v.Keep = false, false })
-	h.want("ready")
-	h.answer.Store(int64(invalidProof))
-	h.tick(3 * time.Second)
-	h.want(fullUnavailable.Error(), "stopped")
-	if err := h.exit(); !errors.Is(err, fullUnavailable) {
-		t.Fatal(err)
+	for proof, code := range map[proofResult]string{invalidProof: "failure link", refusedProof: "failure approval"} {
+		h := newHelperLab(t, func(v *networkRequest) { v.UI, v.Keep = false, false })
+		h.want("ready")
+		h.answer.Store(int64(proof))
+		h.tick(3 * time.Second)
+		h.want(fullUnavailable.Error(), code, "stopped")
+		if err := h.exit(); !errors.Is(err, fullUnavailable) {
+			t.Fatal(err)
+		}
+		h.clean()
 	}
-	h.clean()
 }
 
 func (h *helperLab) stallFor(checks int, now *packetSession) {
@@ -613,5 +619,54 @@ func TestBusyPathIsNotRebuilt(t *testing.T) {
 	}
 	if checks <= stallChecks || h.opened.Load() != 2 {
 		t.Fatal("rebuilt on bytes that had just moved", checks)
+	}
+}
+
+// The session can end while a control line is on its way. The line goes out
+// first, or the connection would be reset with the last lines of the helper.
+func TestSessionEndsAfterItsLastRequest(t *testing.T) {
+	listener := localTCP(t)
+	b, err := json.Marshal(resumeRequest{Phone: "192.168.169.17:8877", Local: "192.168.169.75", Session: strings.Repeat("a", 32),
+		Pin: strings.Repeat("A", 64), Nonce: strings.Repeat("f", 32), Index: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 40 {
+		line := []string{"pause\n", "resume " + string(b) + "\n"}[i%2]
+		c, err := net.DialTCP("tcp4", nil, listener.Addr().(*net.TCPAddr))
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := listener.AcceptTCP()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, end := range []*net.TCPConn{c, root} {
+			end.SetDeadline(time.Now().Add(10 * time.Second))
+		}
+		go func() {
+			defer root.Close()
+			for in := bufio.NewScanner(root); in.Scan(); {
+			}
+			io.WriteString(root, "stopped\n")
+		}()
+		app := newAppConn(c)
+		var ready atomic.Int32
+		var ended sync.WaitGroup
+		for _, act := range []func(){func() { io.WriteString(app, line) }, func() { app.CloseWrite() }} {
+			ended.Add(1)
+			go func() {
+				defer ended.Done()
+				for ready.Add(1); ready.Load() < 2; {
+				}
+				act()
+			}()
+		}
+		last, err := io.ReadAll(app)
+		ended.Wait()
+		c.Close()
+		if err != nil || string(last) != "stopped\n" {
+			t.Fatalf("a line of %d bytes cost the last line of the helper: %q, %v", len(line), last, err)
+		}
 	}
 }

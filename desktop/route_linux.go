@@ -20,6 +20,8 @@ var linuxDNSRequired = osError{
 	"Linux 전체 연결에는 systemd-resolved, resolvectl과 로컬 DNS 스텁이 필요합니다.",
 }
 
+var routeDNSError error = linuxDNSRequired
+
 func linuxRouteCommand(path string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
@@ -51,7 +53,7 @@ func linuxUsesStub(conf string) bool {
 // on that device, so even process death drops the routes and per-link DNS.
 func setupRoutes(name string, p phone) (func() error, error) {
 	if name != "zrelay0" || !networks().contains(p) {
-		return nil, osError{"Check the phone's Wi-Fi connection.", "휴대전화 Wi-Fi 연결을 확인하세요."}
+		return nil, osError{"Check the phone's Wi-Fi connection.", "휴대폰 Wi-Fi 연결을 확인하세요."}
 	}
 	wifi, err := net.InterfaceByIndex(p.link.index)
 	if err != nil {
@@ -163,11 +165,11 @@ func linuxRoutes(ip, name, host, wifi string, run func(string, ...string) ([]byt
 	}
 	// Publish DNS only after checking that both resolvers use this TUN.
 	if _, err := run(linuxResolve, "dns", name, "1.1.1.1", "1.0.0.1"); err != nil {
-		return nil, errors.Join(err, restore())
+		return nil, errors.Join(linuxDNSRequired, err, restore())
 	}
 	undo = append(undo, []string{linuxResolve, "revert", name})
 	if _, err := run(linuxResolve, "domain", name, "~."); err != nil {
-		return nil, errors.Join(err, restore())
+		return nil, errors.Join(linuxDNSRequired, err, restore())
 	}
 	return restore, nil
 }

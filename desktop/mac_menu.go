@@ -9,8 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -35,9 +33,9 @@ func (g macMenu) now() time.Time {
 }
 
 var (
-	errMenuLink  = errors.New(msg("The phone connection changed. Check Wi-Fi.", "휴대전화 연결이 바뀌었습니다. Wi-Fi를 확인하세요."))
-	errMenuProof = errors.New(msg("Could not verify this phone's approval. Check the Mac code and IP on the phone.", "휴대전화 승인을 확인할 수 없습니다. 휴대전화에서 Mac 코드와 IP를 확인하세요."))
-	errMenuSave  = errors.New(msg("Could not save the approved phone. Check your Connect settings and retry.", "승인한 휴대전화를 저장할 수 없습니다. Connect 설정을 확인하고 다시 시도하세요."))
+	errMenuLink  = errors.New(msg("The phone connection changed. Check Wi-Fi.", "휴대폰 연결이 바뀌었습니다. Wi-Fi를 확인하세요."))
+	errMenuProof = errors.New(msg("Could not verify this phone's approval. Check the device code and IP on the phone.", "휴대폰 승인을 확인할 수 없습니다. 휴대폰에서 기기 코드와 IP를 확인하세요."))
+	errMenuSave  = errors.New(msg("Could not save the approved phone. Check your Connect settings and retry.", "승인한 휴대폰을 저장할 수 없습니다. Connect 설정을 확인하고 다시 시도하세요."))
 )
 
 // Waits between automatic attempts double from first to most. A tunnel that
@@ -118,141 +116,6 @@ type menuEvent struct {
 	link          *helperLink // of a tunnel that is up
 }
 
-type menuAttempt struct {
-	ctx    context.Context
-	phone  phone
-	status chan error // nil when the tunnel is ready, else why it is gone
-}
-
-// menuHelper is one administrator authorization, bound to one phone key. It
-// outlives the attempts that use it. The running attempt owns it, and the
-// watcher does between attempts.
-type menuHelper struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	pin    string
-	asked  phone                      // named in the last request to the helper
-	stop   func() error               // ends the process and confirms cleanup
-	link   atomic.Pointer[helperLink] // set once the administrator agreed
-	user   atomic.Pointer[menuAttempt]
-	ended  chan struct{} // the process ended without a request
-	reason error         // why, valid once ended is closed
-}
-
-// Helper callbacks must never wait for the UI, including during cancellation.
-func (h *menuHelper) report(err error) {
-	if a := h.user.Load(); a != nil {
-		select {
-		case a.status <- err:
-		default:
-		}
-	}
-}
-
-func (h *menuHelper) over() bool {
-	select {
-	case <-h.ended:
-		return true
-	default:
-		return h.ctx.Err() != nil
-	}
-}
-
-// use hands the helper to an attempt. If the administrator prompt is still
-// open, the helper first reports on the request that opened it.
-func (h *menuHelper) use(a *menuAttempt) error {
-	h.user.Store(a)
-	if h.link.Load() == nil {
-		return nil
-	}
-	return h.request(a)
-}
-
-func (h *menuHelper) request(a *menuAttempt) error {
-	link := h.link.Load()
-	h.user.Store(nil)
-	if err := link.pause(); err != nil {
-		return err
-	}
-	for len(a.status) > 0 {
-		<-a.status
-	}
-	h.asked = a.phone
-	h.user.Store(a)
-	// If this fails, the helper is gone and ended reports it.
-	_ = link.resume(a.phone)
-	return nil
-}
-
-// rest takes the tunnel down and keeps the authorization.
-func (h *menuHelper) rest() error {
-	h.user.Store(nil)
-	if link := h.link.Load(); link != nil {
-		return link.pause()
-	}
-	return nil
-}
-
-type helperSlot struct{ helper *menuHelper }
-
-func (s *helperSlot) close() error {
-	h := s.helper
-	if h == nil {
-		return nil
-	}
-	s.helper = nil
-	h.user.Store(nil)
-	h.cancel()
-	return h.stop()
-}
-
-func (s *helperSlot) ended() <-chan struct{} {
-	if s.helper == nil {
-		return nil
-	}
-	return s.helper.ended
-}
-
-func (s *helperSlot) authorized() bool {
-	return s.helper != nil && s.helper.link.Load() != nil
-}
-
-// open asks for an administrator. The helper belongs to the session, not to
-// the attempt, so losing the link does not take an open prompt away.
-func (g macMenu) open(session context.Context, m *monitor, a *menuAttempt, changed bool) (*menuHelper, error) {
-	ctx, cancel := context.WithCancel(session)
-	h := &menuHelper{ctx: ctx, cancel: cancel, pin: a.phone.pin, asked: a.phone, ended: make(chan struct{})}
-	h.user.Store(a)
-	var once sync.Once
-	stop, err := g.launch(ctx, a.phone, helperEvents{
-		changed: changed,
-		keep: func(link *helperLink) {
-			h.link.Store(link)
-			if h.user.Load() == nil {
-				_ = link.write("pause") // Authorized between two attempts.
-			}
-		},
-		ui: func(state, detail string) {
-			if a := h.user.Load(); a != nil && a.ctx.Err() == nil && m.matches(a.phone) {
-				m.ui.emit(state, detail)
-			}
-		},
-		state: func(ready bool) {
-			if ready {
-				h.report(nil)
-			}
-		},
-		lost:   h.report,
-		failed: func(err error) { once.Do(func() { h.reason = err; close(h.ended) }) },
-	})
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	h.stop = stop
-	return h, nil
-}
-
 // One goroutine owns cancellable network I/O and helper teardown. Only the
 // watcher can commit a pin, and it stops listening before cancelling a worker.
 // The helper in slot stays authorized when the worker returns.
@@ -294,11 +157,11 @@ func (g macMenu) connect(ctx, session context.Context, m *monitor, p phone, chan
 		}
 	}
 	if err := g.register(ctx, p); err != nil {
-		return again(errors.New(msg("Could not reach phone setup. Check Wi-Fi.", "휴대전화 연결 설정에 접근하지 못했습니다. Wi-Fi를 확인하세요.")))
+		return again(errors.New(msg("Could not reach phone setup. Check Wi-Fi.", "휴대폰 연결 설정에 접근하지 못했습니다. Wi-Fi를 확인하세요.")))
 	}
-	detail := fmt.Sprintf(msg("Mac %s · %s · Check both on the phone and allow.", "Mac %s · %s · 휴대전화에서 두 값을 확인하고 승인하세요."), g.fingerprint, p.link.address)
+	detail := fmt.Sprintf(msg("Mac %s · %s · Check both on the phone and allow.", "Mac %s · %s · 휴대폰에서 두 값을 확인하고 승인하세요."), g.fingerprint, p.link.address)
 	if changed {
-		detail = msg("Phone identity changed. ", "휴대전화 식별자가 바뀌었습니다. ") + detail
+		detail = msg("Phone identity changed. ", "휴대폰 식별자가 바뀌었습니다. ") + detail
 	}
 	start := time.Now()
 	shown := false
@@ -311,7 +174,7 @@ func (g macMenu) connect(ctx, session context.Context, m *monitor, p phone, chan
 			return again(err)
 		}
 		if elapsed(time.Now(), start, 2*time.Minute) {
-			return again(errors.New(msg("No approval yet. Open zRelay on your phone.", "아직 승인되지 않았습니다. 휴대전화에서 zRelay를 여세요.")))
+			return again(errors.New(msg("No approval yet. Open zRelay on your phone.", "아직 승인되지 않았습니다. 휴대폰에서 zRelay를 여세요.")))
 		}
 		if !shown && (changed || !allowed) {
 			if !send(menuEvent{state: "approval", detail: detail}) {
@@ -344,10 +207,14 @@ func (g macMenu) connect(ctx, session context.Context, m *monitor, p phone, chan
 	if ctx.Err() != nil || !send(menuEvent{state: "connecting", detail: p.host}) {
 		return nil
 	}
-	a := &menuAttempt{ctx, p, make(chan error, 8)}
+	a := &helperAttempt{ctx, p, make(chan error, 8)}
 	reuse := slot.helper != nil
 	if !reuse {
-		h, err := g.open(session, m, a, changed)
+		h, err := openHelper(session, g.launch, a, changed, func(a *helperAttempt, state, detail string) {
+			if m.matches(a.phone) {
+				m.ui.emit(state, detail)
+			}
+		})
 		if err != nil {
 			if _, ok := err.(registrationError); ok {
 				err = errMenuProof
@@ -481,7 +348,7 @@ func (m *monitor) watchMac(ctx context.Context, path, pin string, input <-chan s
 	waiting := ""
 	search := func() {
 		searchingSince, waiting = time.Now(), "searching"
-		emit("searching", msg("Join the Wi-Fi shown on your phone. Check Local Network access if the phone is missing.", "휴대전화에 표시된 Wi-Fi에 연결하세요. 찾지 못하면 로컬 네트워크 권한을 확인하세요."))
+		emit("searching", "")
 		m.rediscover()
 	}
 	fail := func(err error) error {
@@ -595,7 +462,7 @@ func (m *monitor) watchMac(ctx context.Context, path, pin string, input <-chan s
 			case strings.HasPrefix(line, "code "):
 				value := strings.TrimPrefix(line, "code ")
 				if len(value) != 6 || strings.Trim(value, "0123456789") != "" {
-					emit("error", msg("Enter the six digits shown on the phone.", "휴대전화에 표시된 숫자 6자리를 입력하세요."))
+					emit("error", msg("Enter the six digits shown on the phone.", "휴대폰에 표시된 숫자 6자리를 입력하세요."))
 					continue
 				}
 				code, usingCode = value, true
@@ -615,7 +482,7 @@ func (m *monitor) watchMac(ctx context.Context, path, pin string, input <-chan s
 			}
 			if !searchingSince.IsZero() && elapsed(now, searchingSince, 15*time.Second) {
 				searchingSince = time.Time{}
-				emit(waiting, msg("Phone not found. Turn on All apps, restart sharing and check Wi-Fi and Local Network permission.", "휴대전화를 찾지 못했습니다. 모든 앱을 켜고 공유를 다시 시작한 뒤 Wi-Fi와 로컬 네트워크 권한을 확인하세요."))
+				emit(waiting, msg("Phone not found. Turn on All apps, restart sharing and check Wi-Fi and Local Network permission.", "휴대폰을 찾지 못했습니다. 모든 앱을 켜고 공유를 다시 시작한 뒤 Wi-Fi와 로컬 네트워크 권한을 확인하세요."))
 			}
 		case q := <-replies:
 			now := time.Now()
@@ -648,7 +515,7 @@ func (m *monitor) watchMac(ctx context.Context, path, pin string, input <-chan s
 			searchingSince = time.Time{}
 			if expected != "" && q.pin != expected {
 				if !wrongPhone {
-					emit("error", msg("This phone does not match the QR. Join the correct Wi-Fi or scan again.", "QR 코드와 휴대전화가 일치하지 않습니다. Wi-Fi를 확인하거나 다시 스캔하세요."))
+					emit("error", msg("This phone does not match the QR. Join the correct Wi-Fi or scan again.", "QR 코드와 휴대폰이 일치하지 않습니다. Wi-Fi를 확인하거나 다시 스캔하세요."))
 					wrongPhone = true
 				}
 				continue

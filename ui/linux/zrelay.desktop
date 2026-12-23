@@ -2,7 +2,7 @@
 Type=Application
 Name=zRelay
 Comment=Connect to your phone's Wi-Fi relay
-Comment[ko]=휴대전화의 Wi-Fi로 인터넷에 연결합니다
+Comment[ko]=휴대폰의 Wi-Fi로 인터넷에 연결합니다
 Exec=zrelay
 Icon=zrelay
 Terminal=false
