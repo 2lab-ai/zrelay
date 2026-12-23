@@ -5,7 +5,7 @@
 
 typedef struct {
     GtkWidget *window, *header, *scroll, *body, *actions;
-    GtkWidget *state, *badge, *title, *elapsed, *sentence;
+    GtkWidget *state, *badge, *title, *clock, *sentence;
     GtkWidget *compare, *code_name, *code, *ip_name, *ip;
     GtkWidget *pair, *entry_name, *entry;
     GtkWidget *path, *names[HOPS], *marks[HOPS], *words[HOPS], *values[HOPS];
