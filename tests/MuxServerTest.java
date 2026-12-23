@@ -16,7 +16,7 @@ public final class MuxServerTest {
     private static final byte[] TARGET = {1, 1, 1, 1, 1, (byte)187};
     private static final AtomicInteger dials = new AtomicInteger();
 
-    private static final class Gate implements LocalProxy.Gate {
+    private static class Gate implements LocalProxy.Gate {
         volatile boolean approved;
         public boolean local(String ip) { return ip.startsWith("127.0.0."); }
         public boolean allowed(String ip) { throw new AssertionError("Refreshed idle grant"); }
@@ -250,6 +250,9 @@ public final class MuxServerTest {
                 reply(b, source, (byte)2); // OPEN without a successful send grants no reply access.
                 reply(a, source, (byte)3);
                 assert receive(c, 4, 1, 1)[0] == 3;
+                for (int i = 0; i < 2; i++) meter.answered(1); // Three make a usual time.
+                int took = meter.recent.reply(meter.now());
+                assert took > 0 && took < 3000 : took;
                 assert source.equals(upload(c, 2, b)); // Empty packets count as sends.
                 reply(b, source);
                 receive(c, 4, 2, 0);
@@ -285,8 +288,10 @@ public final class MuxServerTest {
                 reply(b, source, (byte)10);
                 assert receive(c, 4, 2, 1)[0] == 10;
                 assert source.equals(upload(c, 8, lab.origins[0], (byte)11));
+                for (int i = 0; i < 2; i++) meter.asked(i); // Three questions make a break.
                 c.setSoTimeout(8500);
                 receive(c, 6, 8, 0);
+                assert meter.recent.reply(meter.now()) == SessionMeter.Recent.NONE : "a DNS question without an answer";
                 c.setSoTimeout(3000);
                 reply(lab.origins[0], source, (byte)12);
                 reply(b, source, (byte)13);
@@ -337,6 +342,48 @@ public final class MuxServerTest {
             }
         }
         System.out.println("Shared UDP PASS: source isolation, exact replies, NAT64, expiry, cleanup, quota and revoke");
+    }
+
+    // No connection opens at all. That is no reply too, although no data ever left.
+    private static void nothingOpens(Inet4Address loop) throws Exception {
+        Gate gate = new Gate() {
+            @Override public boolean allowed(String ip) { return true; } // Browsers ask here.
+        };
+        gate.approved = true;
+        java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_000_000);
+        SessionMeter meter = new SessionMeter(gate, 0, clock::get);
+        try (LocalProxy proxy = new LocalProxy(loop, 0, meter, (h,p) -> { throw new LocalProxy.DialFailure(LocalProxy.Problem.DNS); },
+                     false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, new MuxServer.Connector() {
+                         public SocketChannel tcp(InetAddress address, int port) throws IOException {
+                             if (port == 80) throw new ConnectException("Connection refused");
+                             throw new NoRouteToHostException();
+                         }
+                         public MuxServer.UdpRoute udp(InetAddress address, int port) { throw new AssertionError("Unexpected UDP"); }
+                     })) {
+            try (Socket c = request(proxy.port(), get(proxy.port(), "/mux").replace("GET ", "ZMUX "))) {
+                header(c, 200);
+                // Four sites refuse, one site fails four times, then two more fail.
+                int id = 0;
+                for (int[] site : new int[][]{{1, 80}, {2, 80}, {3, 80}, {4, 80}, {5, 187}, {5, 187}, {5, 187}, {5, 187}, {6, 187}, {7, 187}}) {
+                    if (site[0] == 6) {
+                        clock.addAndGet(5_500);
+                        assert meter.recent.reply(meter.now()) == 0 : "one dead site";
+                    }
+                    send(c, 1, ++id, new byte[]{1, 1, 1, (byte) site[0], (byte) (site[1] >> 8), (byte) site[1]});
+                    receive(c, 6, id, 0);
+                }
+                clock.addAndGet(5_500);
+                assert meter.recent.reply(meter.now()) == SessionMeter.Recent.NONE : "a laptop";
+            }
+            clock.addAndGet(60_000);
+            assert meter.recent.reply(meter.now()) == 0;
+            for (int i = 0; i < 3; i++) try (Socket c = request(proxy.port(), "CONNECT " + i + ".example.com:443 HTTP/1.1\r\nHost: " + i + ".example.com:443\r\n\r\n")) {
+                while (c.getInputStream().read() != -1) { }
+            }
+            clock.addAndGet(5_500);
+            assert meter.recent.reply(meter.now()) == SessionMeter.Recent.NONE : "a browser";
+        }
+        System.out.println("Nothing opens PASS: laptops and browsers count connections that fail");
     }
 
     // A crowded network loses datagrams. The flow itself, its source port and the
@@ -414,7 +461,11 @@ public final class MuxServerTest {
     }
 
     public static void main(String[] args) throws Exception {
+        // macOS can give a socket for both IP versions the port of an IPv4 socket
+        // on this computer. The replies then go to the other one.
+        System.setProperty("java.net.preferIPv4Stack", "true");
         Inet4Address loop = (Inet4Address) InetAddress.getByName(IP);
+        nothingOpens(loop);
         sharedUDP(loop);
         crowdedUDP(loop);
         smallPieces(loop);

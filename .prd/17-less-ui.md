@@ -4,6 +4,10 @@ Status: in-progress
 
 ## User requests verbatim
 
+> 그리고 안드로이드앱 화면에 너무 아무것도 안보임 현재 공유가 어ㄸ허게 되고 있는지 누가 데이터를 쓰고 있는지는 최대한 모던하고 미니멀하게 보여줘야함 지금은 네트워크가 잘 작동하는지 데이터를 쓰는지도 확인 불가능함
+
+> 절전예외앱에 zrelay가 안나옴 … 이거 처음 설치할때만 나오고 추가 한다음에 이게 자동으로 꺼지고 다시는 안나오는듯함
+
 > 다음 deslop-ui로 스킬만들고 이 내용대로 개선해줘
 
 > 맥앱에 자세한 네트워크 상태 확인하는 내용 추가해줘 디폴트 아이콘으로도 클릭하지 않고 한번에 알수 있고 그리고 메뉴에서 누르면 아주 시발 자세하게 네트워크가 어ㄸ허게 작동되고 얼마나 정상적인지 확인할수 있도록 해줘
@@ -19,7 +23,7 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 3. **Each fact once.** A problem replaces the normal state line. It does not stand above it.
 4. **No joined words.** No ` · `, ` | ` or ` / ` between facts, no eyebrow line above a title, no all caps. Two facts are two elements.
 5. **The path (laptop, phone, internet) is shown while connected, and while reconnecting if the place is known.** Not in any other state: a problem has its place in the title. A place that is fine has its symbol and no word. A broken place has a word only if the title does not say it. Screen readers always get the word. An exception has one mark: on the path if the view has one, otherwise before the title. A place that zRelay reconnects by itself is orange, a silent one is red.
-6. **Deleted everywhere:** steppers, time since connect or loss, “n seconds ago”, number of connections, number of devices, dashes for missing values, zero rates, decorative icons, captions of charts.
+6. **Deleted everywhere**, except where a surface below asks for it: steppers, time since connect or loss, “n seconds ago”, number of connections, number of devices, dashes for missing values, zero rates, decorative icons, captions of charts.
 7. **Explanations sit behind an info control** next to the thing that they explain: a tooltip on Mac, Windows and Linux, a tap on the phone, a closed disclosure on a page.
 8. **One filled button per view.** Cancel, Disconnect and Stop sharing are never filled. Two equal choices are both unfilled.
 9. **Values to compare** are the device code and the IP, with the same two labels on both screens: **Device code** / **기기 코드** and **IP**. One sentence: allow only if both match.
@@ -28,8 +32,15 @@ The rules of the deslop-ui skill apply to every surface of [15](15-app-screens.m
 ## S1 · Phone
 
 - **Off:** title and **Start sharing**. No slogan, no icon, no explanation.
-- **Sharing:** title, the devices, the two ways to add one, **Stop sharing**. Data use appears only with a limit, next to **Add 1 GB**.
-- **A device row:** its name, and a word only for the exception: web only, blocked. Rates, use, IP and code are in its sheet.
+- **Sharing** answers three questions without a tap: does it work, how fast is it, and who uses it.
+  - Download and upload now, as the two large numbers, with the last minute of both on one scale. Only while a device is connected.
+  - **Internet**: **Good** / **정상**, **Slow** / **느림**, **No reply** / **응답 없음** with the usual time of a first answer, or **Connected** / **연결됨** if nothing moves. If nothing moves and Android itself could not reach the internet, **Not confirmed** / **확인 안 됨**. One site that is slow or gone does not count: it takes three answers for a time, and questions to three places without anything that arrives for 5 seconds for **No reply**. Every DNS question is a place of its own, because one server gets them all. A connection that does not open is such a question. One that opens answers only that question: its data can still wait. A connection of a laptop that is refused is answered too.
+  - What this session used, or the limit with **Add 1 GB**. It includes what was used before the Wi-Fi reopened, which a device row does not.
+  - Then the devices, the two ways to add one and **Stop sharing**.
+- **A device row:** its name and a word for the exception: web only, blocked. With several devices also what each used, and its rates while it moves something. With one device the lines above say that already. IP and code are in its sheet.
+- **The dimmed screen** has the same two rates.
+- These values come from traffic that the phone carries anyway. The phone contacts nobody for them. An answer counts from the first data of a connection to the first reply, because phones send a TCP handshake and a ping ahead of waiting data.
+- **Battery saving:** one switch, **Exempt from battery saving** / **절전 예외**, that shows what Android says. If it is off while sharing should go on with the screen locked, Android asks once until sharing ends, also if the Wi-Fi reopens, and the home screen keeps the button. Taking the exemption back is possible only in Android’s settings, so the switch opens them.
 - **A request fills the view.** The rest of the home screen returns after the answer.
 - **A problem:** what is wrong, one sentence, one button.
 - **Settings:** a row is a name and its control. The explanation is behind info. No technical names: the switch for kernel transfer is **Faster file transfers** / **빠른 파일 전송**. The built-in speed comparison goes away.

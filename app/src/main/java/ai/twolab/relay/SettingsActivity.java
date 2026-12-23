@@ -3,11 +3,8 @@ package ai.twolab.relay;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
-import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -33,9 +30,9 @@ import java.util.function.Supplier;
 public final class SettingsActivity extends RelayScreen {
     static final String PORT = "ai.twolab.relay.PORT";
     private EditText port, idle, stop, budget, name, pass, maxSessions;
-    private Switch dim, keepAwake, allApps, discovery, page, http, https, extended, randomWifi, splice;
+    private Switch dim, keepAwake, exempt, allApps, discovery, page, http, https, extended, randomWifi, splice;
     private RadioGroup language;
-    private LinearLayout advanced, savedWifi, macs, battery, expert;
+    private LinearLayout advanced, savedWifi, macs, expert;
     private Button saveButton, discardButton;
     private String savedName = "", savedForm = "";
     private RelaySettings loaded;
@@ -56,10 +53,17 @@ public final class SettingsActivity extends RelayScreen {
                 "Without a data limit or stop timer, Android can also reopen the saved Wi-Fi after a drop. Devices then need a new approval.",
                 "데이터 한도와 자동 종료가 없으면 끊긴 뒤 Android가 저장된 Wi-Fi를 다시 열 수 있어요. 그때는 기기를 다시 승인해야 해요."));
         keepAwake.setId(14);
-        battery = row(content, true, 0);
-        item(battery, tr("Allow background use", "백그라운드 사용 허용"), "", v -> batteryExemption());
-        if ("samsung".equalsIgnoreCase(Build.MANUFACTURER))
-            item(content, tr("Add zRelay to Never sleeping apps", "절전 예외 앱에 zRelay 추가"), "", v -> galaxySettings());
+        exempt = toggle(content, tr("Exempt from battery saving", "절전 예외"), () -> tr(
+                "Android then lets zRelay run while the screen is off. Galaxy phones do not list such an app under Never sleeping apps.",
+                "켜면 화면이 꺼져도 Android가 zRelay를 재우지 않아요. 갤럭시의 절전 예외 앱 목록에는 이런 앱이 나오지 않아요."));
+        exempt.setId(22);
+        // Android decides, so the switch shows its answer and neither the tap nor an earlier state.
+        exempt.setSaveEnabled(false);
+        exempt.setOnCheckedChangeListener((v, on) -> {
+            if (on == exempt(this)) return;
+            exempt.setChecked(!on);
+            changeExemption();
+        });
         item(content, tr("Connection history", "연결 기록"), "", v -> startActivity(new Intent(this, HistoryActivity.class)));
 
         section(tr("Who may connect", "연결할 수 있는 기기"), 28);
@@ -512,25 +516,6 @@ public final class SettingsActivity extends RelayScreen {
 
     // Android's own screens.
 
-    private boolean exempt() {
-        PowerManager power = getSystemService(PowerManager.class);
-        return power != null && power.isIgnoringBatteryOptimizations(getPackageName());
-    }
-
-    private void batteryExemption() {
-        Intent list = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
-        Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:" + getPackageName()));
-        if (!open(ask, list, appDetails()))
-            show(tr("Open Settings → Apps → zRelay → Battery.", "설정 → 애플리케이션 → zRelay → 배터리를 여세요."));
-    }
-
-    private void galaxySettings() {
-        if (!open(new Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY")
-                .setPackage("com.samsung.android.lool").putExtra("activity_type", 2)))
-            show(tr("Open Settings → Battery → Background usage limits → Never sleeping apps.",
-                    "설정 → 배터리 → 백그라운드 앱 사용 제한 → 절전 예외 앱을 여세요."));
-    }
-
     /** Other screens change some of the same settings while this one waits below them. A draft stays. */
     private void refresh() {
         RelaySettings now = RelaySettings.load(this);
@@ -546,6 +531,6 @@ public final class SettingsActivity extends RelayScreen {
         super.onResume();
         refresh();
         drawMacs();
-        battery.setVisibility(exempt() ? View.GONE : View.VISIBLE);
+        exempt.setChecked(exempt(this));
     }
 }

@@ -6,6 +6,9 @@
     <color name="ink">#101010</color>
     <color name="muted">#575757</color>
     <color name="soft">#EFEFEF</color>
+    <color name="down">#257DE0</color>
+    <color name="up">#00B894</color>
+    <color name="alert">#B93815</color>
     <style name="AppTheme" parent="AppBase">
         <item name="android:windowBackground">@color/paper</item>
         <item name="android:fontFamily">sans-serif</item>

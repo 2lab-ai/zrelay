@@ -31,7 +31,7 @@ enum Trouble {
     BLOCKED_START(Fix.RETRY, "Android did not let sharing start", "Android가 공유를 시작하지 못하게 했어요",
             "Keep this screen open.", "이 화면을 연 채로 두세요."),
     BACKGROUND(Fix.SETTINGS, "Android blocks sharing in the background", "Android가 백그라운드 공유를 막았어요",
-            "Allow background use, or turn off Keep sharing when locked.", "백그라운드 사용을 허용하거나 잠금 상태에서 공유 유지를 끄세요."),
+            "Turn on Exempt from battery saving, or turn off Keep sharing when locked.", "절전 예외를 켜거나 잠금 상태에서 공유 유지를 끄세요."),
     EDITED(Fix.START, "Wi-Fi or settings changed", "Wi-Fi나 설정이 바뀌었어요", "", ""),
     TIMER(Fix.START, "The sharing timer ended", "정해 둔 공유 시간이 끝났어요", "", ""),
     // The session is on, but something on the path is not.
@@ -44,7 +44,7 @@ enum Trouble {
         RETRY("Retry", "다시 시도"), START("Start sharing", "공유 시작"), WIFI_SETTINGS("Open Wi-Fi settings", "Wi-Fi 설정 열기"),
         PERMISSIONS("Open app permissions", "앱 권한 열기"), SETTINGS("Open Settings", "설정 열기"),
         INTERNET("Open internet settings", "인터넷 설정 열기"), ADD_DATA("Add 1 GB", "1 GB 추가"),
-        RESTART("Restart sharing", "공유 다시 시작"), NONE("", "");
+        RESTART("Restart sharing", "공유 다시 시작"), EXEMPT("Turn off battery saving for zRelay", "절전 예외 허용"), NONE("", "");
         private final String en, ko;
         Fix(String en, String ko) { this.en = en; this.ko = ko; }
         String label(boolean korean) { return korean ? ko : en; }

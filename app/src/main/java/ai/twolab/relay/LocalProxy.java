@@ -54,6 +54,12 @@ public final class LocalProxy implements Closeable {
             return (!requireFull || full(ip)) && allowed(ip);
         }
         void bytes(String ip, long up, long down);
+        /** A device opens a connection to a place, or sends the first data of one that promises an answer. */
+        default void asked(Object place) {}
+        /** The place answered that question by opening or refusing the connection. */
+        default void heard(Object place) {}
+        /** The first answer of a connection took this long. */
+        default void answered(long nanos) {}
         default boolean exhausted() { return false; }
         default int reserve(int n) { return n; }
         default boolean reservePacket(int n) { return reserve(n) == n; }
@@ -543,6 +549,8 @@ public final class LocalProxy implements Closeable {
         volatile long deadline;
         boolean committed, replied;
         volatile boolean sent;
+        private volatile long asked; // when the first data left
+        private volatile String place; // where it goes
         Progress progress;
         // The worker owns the duplicate descriptors until it leaves move(). Close
         // wakes blocked syscalls with shutdown, without recycling an in-use FD.
@@ -659,7 +667,9 @@ public final class LocalProxy implements Closeable {
                         relayUdp(req, in, udpDialer);
                         return;
                     }
+                    gate.asked(place = req.host);
                     remote = dialer.connect(req.host, req.port);
+                    gate.heard(place);
                     progress.connect();
                 } catch (IOException | RuntimeException ex) {
                     progress.fail(ex instanceof DialFailure ? ((DialFailure)ex).problem
@@ -698,7 +708,7 @@ public final class LocalProxy implements Closeable {
                         return;
                     }
                     out.write(req.header);
-                    sent = true;
+                    first(place);
                     gate.bytes(ip, req.header.length, 0);
                     if (gate.exhausted()) return;
                     pump(in, out, true, req.length);
@@ -775,6 +785,20 @@ public final class LocalProxy implements Closeable {
             }
         }
 
+        private void first(Object place) {
+            if (sent) return;
+            asked = System.nanoTime();
+            sent = true;
+            if (place != null) gate.asked(place); // Other datagrams promise no answer.
+        }
+
+        private void reply() {
+            if (replied) return;
+            replied = true;
+            progress.reply();
+            if (sent) gate.answered(System.nanoTime() - asked);
+        }
+
         private boolean admitPacket(int size) {
             return !stopping && gate.full(ip) && !gate.exhausted() && gate.reservePacket(size);
         }
@@ -802,7 +826,7 @@ public final class LocalProxy implements Closeable {
                                 gate.refundPacket(n);
                                 return;
                             }
-                            sent = true;
+                            first(null);
                             gate.bytes(ip, n, 0);
                             touch();
                             if (gate.exhausted()) return;
@@ -826,7 +850,7 @@ public final class LocalProxy implements Closeable {
                     frame[0] = (byte)(n >>> 8);
                     frame[1] = (byte)n;
                     back.write(frame, 0, n + 2);
-                    if (!replied) { replied = true; progress.reply(); }
+                    reply();
                     gate.bytes(ip, 0, n);
                     touch();
                     if (gate.exhausted()) return;
@@ -919,12 +943,9 @@ public final class LocalProxy implements Closeable {
                     // arrives, before write() returns on this thread. Publish the
                     // attempt first, but account for bytes only after success.
                     if (!up) committed = true;
-                    else if (!sent) sent = true;
+                    else first(place);
                     out.write(buffer, offset, n);
-                    if (!up && !replied) {
-                        replied = true;
-                        progress.reply();
-                    }
+                    if (!up) reply();
                     touch();
                     gate.bytes(ip, up ? n : 0, up ? 0 : n);
                     if (gate.exhausted()) return;

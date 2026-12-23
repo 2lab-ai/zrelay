@@ -92,11 +92,11 @@ public final class HomeStateTest {
         HomeState.Phase[] phases=HomeState.Phase.values();
         for(boolean ko:new boolean[]{true,false}){
             for(HomeState.Phase phase:phases){
-                HomeState.Home fine=HomeState.home(phase,null,false,ko);
+                HomeState.Home fine=HomeState.home(phase,null,false,false,ko);
                 assert !fine.title.isEmpty()&&fine.sentence.isEmpty() : phase+" is fine and needs no sentence";
                 assert (fine.fix==Trouble.Fix.START)==(phase==HomeState.Phase.OFF||phase==HomeState.Phase.WIFI_SETTINGS) : phase;
                 for(Trouble t:Trouble.values()){
-                    HomeState.Home h=HomeState.home(phase,t,false,ko);
+                    HomeState.Home h=HomeState.home(phase,t,false,true,ko);
                     if(phase==HomeState.Phase.STARTING){assert h.title.equals(fine.title)&&h.sentence.isEmpty()&&h.fix==Trouble.Fix.NONE;continue;}
                     assert h.title.equals(t.title(ko)) : "the problem takes the place of the usual title";
                     assert h.fix==t.fix;
@@ -104,10 +104,20 @@ public final class HomeStateTest {
                     assert !h.sentence.contains(h.title)&&(h.fix.label(ko).isEmpty()||!h.sentence.contains(h.fix.label(ko))) : "each fact once: "+t;
                 }
             }
-            assert HomeState.home(HomeState.Phase.OFF,null,false,ko).title.equals(ko?"공유 꺼짐":"Sharing is off");
-            assert HomeState.home(HomeState.Phase.SHARING,null,false,ko).title.equals(ko?"공유 중":"Sharing");
-            assert !HomeState.home(HomeState.Phase.SHARING,null,true,ko).sentence.isEmpty() : "devices need a new approval after the Wi-Fi came back";
-            assert !HomeState.home(HomeState.Phase.STARTING,null,true,ko).title.equals(HomeState.home(HomeState.Phase.STARTING,null,false,ko).title);
+            assert HomeState.home(HomeState.Phase.OFF,null,false,true,ko).title.equals(ko?"공유 꺼짐":"Sharing is off");
+            assert HomeState.home(HomeState.Phase.SHARING,null,false,false,ko).title.equals(ko?"공유 중":"Sharing");
+            assert !HomeState.home(HomeState.Phase.SHARING,null,true,false,ko).sentence.isEmpty() : "devices need a new approval after the Wi-Fi came back";
+            assert !HomeState.home(HomeState.Phase.STARTING,null,true,false,ko).title.equals(HomeState.home(HomeState.Phase.STARTING,null,false,false,ko).title);
+            // Battery limits are named while sharing, and one tap removes them. Sharing itself goes on.
+            HomeState.Home limited=HomeState.home(HomeState.Phase.SHARING,null,false,true,ko);
+            assert limited.fix==Trouble.Fix.EXEMPT && !limited.sentence.isEmpty() && limited.title.equals(ko?"공유 중":"Sharing");
+            assert HomeState.home(HomeState.Phase.OFF,null,false,true,ko).fix==Trouble.Fix.START;
+            HomeState.Internet none=HomeState.internet(SessionMeter.Recent.NONE,true,ko), slow=HomeState.internet(620,true,ko),
+                    good=HomeState.internet(48,true,ko), idle=HomeState.internet(0,true,ko), dead=HomeState.internet(0,false,ko);
+            assert none.problem && none.word.equals(ko?"응답 없음":"No reply") && none.value.isEmpty();
+            assert slow.problem && slow.word.equals(ko?"느림":"Slow") && slow.value.equals("620 ms") && HomeState.internet(3140,true,ko).value.equals("3.1 s");
+            assert !good.problem && good.word.equals(ko?"정상":"Good") && good.value.equals("48 ms");
+            assert !idle.problem && idle.word.equals(ko?"연결됨":"Connected") && idle.value.isEmpty() && !dead.problem && !dead.word.equals(idle.word) && !dead.word.equals(good.word);
         }
     }
 
