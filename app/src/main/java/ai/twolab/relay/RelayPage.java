@@ -109,7 +109,7 @@ final class RelayPage {
     }
 
     private static final String SCRIPT = "'use strict';\n"
-            + "const [app, live, record, counters, more, own, retry] = ['app', 'live', 'record', 'counters', 'more', 'own', 'retry'].map(id => document.getElementById(id));\n"
+            + "const [app, live, record, counters, more, own, retry, setup] = ['app', 'live', 'record', 'counters', 'more', 'own', 'retry', 'setup'].map(id => document.getElementById(id));\n"
             + "const guest = app.dataset.page === 'guest';\n"
             // The user agent stays on this device. It picks the steps, the download and the page for a phone.
             + "const ua = navigator.userAgent, mac = /Macintosh/.test(ua);\n"
@@ -161,6 +161,8 @@ final class RelayPage {
             + "  record.hidden = state !== 'approved' || !failed;\n"
             + "  if (app.dataset.view === next) return;\n"
             + "  app.dataset.view = next;\n"
+            // The steps for a browser come first until a site answers. Then they are one of the other ways.
+            + "  if (setup && !guest) next === 'approved' ? more.before(setup) : more.firstElementChild.after(setup);\n"
             + "  for (const part of app.querySelectorAll('[data-show]')) part.hidden = !part.dataset.show.split(' ').includes(next);\n"
             + "  const words = [...app.querySelectorAll('div:not([hidden]) > h1, div:not([hidden]) > .say')].map(part => part.textContent);\n"
             + "  document.title = words[0];\n"
@@ -408,7 +410,7 @@ final class RelayPage {
                 protocols + "에 직접 입력할 값은 서버 <b dir=\"ltr\">@host</b>, 포트 <b>@port</b>입니다.") + "</p>";
         if (app) return page(false, phone, views, "", "approved works trouble nonet",
             downloads(downloads) + "<h2>" + t("Browser only", "브라우저만 연결") + "</h2>" + pacField() + steps + check);
-        return page(false, phone, views, "<section id=\"setup\" data-show=\"approved\">" + pacField() + "<div id=\"mine\"></div>" + check + "</section>",
+        return page(false, phone, views, "<section id=\"setup\" data-show=\"approved works trouble nonet\">" + pacField() + "<div id=\"mine\"></div>" + check + "</section>",
             "approved works trouble nonet", steps + downloads(downloads));
     }
 }
