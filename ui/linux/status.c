@@ -108,7 +108,7 @@ static gboolean truth(const char **p, gboolean *out) {
 
 gboolean link_stats_parse(const char *p, LinkStats *out) {
     LinkStats v = {0};
-    guint64 version = 0, dns = 0, busy = 0, lanes = 0, udp = 0;
+    guint64 version = 0, dns = 0, busy = 0, lanes = 0, up = 0, udp = 0;
     gboolean primary = FALSE, shared = FALSE;
     char via[16] = "", device[16];
     const struct { const char *key; guint64 *number; char *name; gboolean *truth; } fields[] = {
@@ -116,7 +116,7 @@ gboolean link_stats_parse(const char *p, LinkStats *out) {
         {"active", &v.active, NULL, NULL}, {"pending", &v.pending, NULL, NULL}, {"dns", &dns, NULL, NULL},
         {"limit", &v.limit, NULL, NULL}, {"busy", &busy, NULL, NULL}, {"lanes", &lanes, NULL, NULL},
         {"iface", NULL, device, NULL}, {"link", NULL, device, NULL}, {"primary", NULL, NULL, &primary},
-        {"up", &v.up, NULL, NULL}, {"down", &v.down, NULL, NULL}, {"tcp", &v.tcp, NULL, NULL},
+        {"up", &up, NULL, NULL}, {"down", &v.down, NULL, NULL}, {"tcp", &v.tcp, NULL, NULL},
         {"udp", &udp, NULL, NULL}, {"udpShared", NULL, NULL, &shared}
     };
     guint seen = 0;
@@ -317,9 +317,6 @@ static void offer(View *v, Action action, const char *label) {
     v->action_label = label;
 }
 
-// Only shortens a wait. The engine connects without it too.
-static void retry_now(View *v) { offer(v, RETRY_NOW, TR("Retry now", "지금 다시 시도")); }
-
 static void fail_at(View *v, int hop, const char *word) {
     v->hops[hop] = BROKEN;
     v->word = word;
@@ -333,21 +330,18 @@ static void act(View *v, Action action) {
 static gboolean late(const Status *s, gint64 now) { return now - (s->failing ? s->failing : s->since) >= RETRY_PATIENCE; }
 
 // Everything that the engine does by itself after a loss or a failed attempt.
-// The reason stays as long as it is the last one.
+// The reason stays as long as it is the last one. Retry only shortens a wait.
 static void retry_view(const Status *s, gint64 now, View *v) {
     const Reason *why = s->reason && s->reason->word.en ? s->reason : NULL;
     // The engine's own words are all that is known about anything else.
     say(v, WAITING, s->lost ? TR("Reconnecting", "다시 연결 중") : TR("Connecting", "연결 중"), why ? NULL : s->message);
-    v->path = s->lost || s->phase == LOST;
-    if (s->phase == CONNECTING) {
-        v->hops[LAPTOP] = WAITING;
-        v->hops[PHONE] = GOOD;
-        return;
+    if (s->phase == CONNECTING) return;
+    if (why) {
+        v->path = TRUE;
+        fail_at(v, why->hop, pick(why->word));
     }
-    if (why) fail_at(v, why->hop, pick(why->word));
-    else v->hops[PHONE] = WAITING;
     if (!late(s, now)) return;
-    retry_now(v);
+    act(v, RETRY_NOW);
     if (why ? why->hop == PHONE : !s->message)
         g_strlcpy(v->sentence, why && why->late.en ? pick(why->late) :
                   TR("Check that the phone is near and still sharing.", "휴대폰이 가까이 있고 공유 중인지 확인하세요."), sizeof v->sentence);
@@ -389,15 +383,11 @@ static void tunnel_view(const Status *s, gint64 now, View *v) {
     }
 }
 
-// The permission lasts as long as the engine keeps this phone.
+// Whoever may be asked for the password has to know what it allows.
 static void connecting_view(const Status *s, gint64 now, View *v) {
     if (s->prompt == ASKS_NOT) retry_view(s, now, v);
-    else if (s->prompt == ASKS) say(v, WAITING, TR("Allow zRelay-Connect", "zRelay-Connect를 허용하세요"),
-        TR("The administrator password also covers reconnecting until you disconnect.",
-           "관리자 암호는 연결을 해제할 때까지 다시 연결할 때도 적용됩니다."));
-    else say(v, WAITING, TR("Connecting", "연결 중"),
-        TR("If this laptop asks for the administrator password, it also covers reconnecting until you disconnect.",
-           "이 노트북이 관리자 암호를 물으면, 그 암호는 연결을 해제할 때까지 다시 연결할 때도 적용됩니다."));
+    else say(v, WAITING, s->prompt == ASKS ? TR("Allow zRelay-Connect", "zRelay-Connect를 허용하세요") : TR("Connecting", "연결 중"),
+             TR("The permission lasts until you disconnect.", "허용한 권한은 연결을 해제할 때까지 유지됩니다."));
 }
 
 static void trouble_view(const Status *s, gint64 now, View *v) {
@@ -415,7 +405,7 @@ static void trouble_view(const Status *s, gint64 now, View *v) {
     }
     if (!why || !why->retried) act(v, why ? why->action : RETRY_NOW);
     // Who has just changed the laptop need not wait.
-    else if (why->hop == LAPTOP || late(s, now)) retry_now(v);
+    else if (why->hop == LAPTOP || late(s, now)) act(v, RETRY_NOW);
 }
 
 void status_view(const Status *s, gint64 now, View *v) {
@@ -440,7 +430,7 @@ void status_view(const Status *s, gint64 now, View *v) {
             say(v, ATTENTION, TR("Phone not found", "휴대폰을 찾지 못함"),
                 TR("Turn on sharing on the phone and join its Wi-Fi on this laptop.", "휴대폰에서 공유를 켜고 이 노트북을 그 Wi-Fi에 연결하세요."));
             v->other_phone = TRUE;
-            retry_now(v);
+            act(v, RETRY_NOW);
         }
         break;
     case PAIR:

@@ -36,7 +36,7 @@ static const Scene scenes[] = {
      "Not connected. Join this laptop to the phone’s Wi-Fi first.", "연결 안 됨. 먼저 이 노트북을 휴대폰 Wi-Fi에 연결하세요."},
     {"searching", "searching \n+3", "", "Cancel",
      "Looking for your phone.", "휴대폰 찾는 중."},
-    {"not-found", "searching \n+15", "", "Retry now, Cancel, Pair another phone",
+    {"not-found", "searching \n+15", "", "Retry, Cancel, Pair another phone",
      "Phone not found. Turn on sharing on the phone and join its Wi-Fi on this laptop.", "휴대폰을 찾지 못함. 휴대폰에서 공유를 켜고 이 노트북을 그 Wi-Fi에 연결하세요."},
     {"pairing", "pairing ", "", "Pair, Cancel",
      "Pair your phone.", "휴대폰 등록."},
@@ -53,9 +53,9 @@ static const Scene scenes[] = {
     {"approval-unreadable", "searching \napproval code", "", "Retry, Cancel",
      "Device code not available. Do not allow this laptop on the phone.", "기기 코드를 표시할 수 없음. 휴대폰에서 이 노트북을 승인하지 마세요."},
     {"password", ASKED "+4\n" CONNECTS "+1", "", "Cancel",
-     "Allow zRelay-Connect. The administrator password also covers reconnecting until you disconnect.", "zRelay-Connect를 허용하세요. 관리자 암호는 연결을 해제할 때까지 다시 연결할 때도 적용됩니다."},
+     "Allow zRelay-Connect. The permission lasts until you disconnect.", "zRelay-Connect를 허용하세요. 허용한 권한은 연결을 해제할 때까지 유지됩니다."},
     {"connecting", "searching \n" CONNECTS, "", "Cancel",
-     "Connecting. If this laptop asks for the administrator password, it also covers reconnecting until you disconnect.", "연결 중. 이 노트북이 관리자 암호를 물으면, 그 암호는 연결을 해제할 때까지 다시 연결할 때도 적용됩니다."},
+     "Connecting. The permission lasts until you disconnect.", "연결 중. 허용한 권한은 연결을 해제할 때까지 유지됩니다."},
 
     {"connected-first", ASKED CONNECTS TUNNELS "+1", "+.-", "Disconnect, Details",
      "Connected.", "연결됨."},
@@ -78,40 +78,40 @@ static const Scene scenes[] = {
 
     {"lost-phone", LOST_PHONE "+6", "-x-", "Cancel",
      "Reconnecting. Phone: No reply.", "다시 연결 중. 휴대폰: 응답 없음."},
-    {"lost-phone-long", LOST_PHONE "+75", "-x-", "Retry now, Cancel",
+    {"lost-phone-long", LOST_PHONE "+75", "-x-", "Retry, Cancel",
      "Reconnecting. Phone: No reply. Check that the phone is near and still sharing.", "다시 연결 중. 휴대폰: 응답 없음. 휴대폰이 가까이 있고 공유 중인지 확인하세요."},
     {"lost-session", UP "disconnected !lost-session\n+1", "-x-", "Cancel",
      "Reconnecting. Phone: Sharing restarted.", "다시 연결 중. 휴대폰: 공유 다시 시작됨."},
     {"lost-unconfirmed", UP "disconnected !lost-unconfirmed\n+6", "-x-", "Cancel",
      "Reconnecting. Phone: Not confirmed.", "다시 연결 중. 휴대폰: 확인 안 됨."},
-    {"lost-unconfirmed-long", UP "disconnected !lost-unconfirmed\n+75", "-x-", "Retry now, Cancel",
+    {"lost-unconfirmed-long", UP "disconnected !lost-unconfirmed\n+75", "-x-", "Retry, Cancel",
      "Reconnecting. Phone: Not confirmed. Stop sharing on the phone and start again.", "다시 연결 중. 휴대폰: 확인 안 됨. 휴대폰에서 공유를 껐다 켜세요."},
     {"lost-approval", UP "disconnected !lost-approval\n+1", "-x-", "Cancel",
      "Reconnecting. Phone: Not allowed.", "다시 연결 중. 휴대폰: 승인 안 됨."},
-    {"lost-setup", UP "disconnected !setup-failed\n+25", "x--", "Retry now, Cancel",
+    {"lost-setup", UP "disconnected !setup-failed\n+25", "x--", "Retry, Cancel",
      "Reconnecting. This laptop: Not set up.", "다시 연결 중. 이 노트북: 설정 안 됨."},
     {"lost-helper", UP "disconnected !helper-stopped\n+6", "x--", "Cancel",
      "Reconnecting. This laptop: Stopped.", "다시 연결 중. 이 노트북: 중단됨."},
     {"lost-helper-silent", UP "disconnected !helper-silent\n+6", "x--", "Cancel",
      "Reconnecting. This laptop: No reply.", "다시 연결 중. 이 노트북: 응답 없음."},
-    {"lost-other", UP "disconnected Something else is wrong.\n+6", "-.-", "Cancel",
+    {"lost-other", UP "disconnected Something else is wrong.\n+6", "", "Cancel",
      "Reconnecting. Something else is wrong.", "다시 연결 중. Something else is wrong."},
-    {"lost-retry", LOST_PHONE "+75\nretry\nsearching \n+2", "-.-", "Cancel",
+    {"lost-retry", LOST_PHONE "+75\nretry\nsearching \n+2", "", "Cancel",
      "Reconnecting.", "다시 연결 중."},
-    {"lost-retry-long", LOST_PHONE "+75\nretry\nsearching \n+25", "-.-", "Retry now, Cancel",
+    {"lost-retry-long", LOST_PHONE "+75\nretry\nsearching \n+25", "", "Retry, Cancel",
      "Reconnecting. Check that the phone is near and still sharing.", "다시 연결 중. 휴대폰이 가까이 있고 공유 중인지 확인하세요."},
-    {"lost-allowed-again", UP "disconnected !lost-session\n+1\n" ASKED "+4\n" CONNECTS "+1", ".+-", "Cancel",
+    {"lost-allowed-again", UP "disconnected !lost-session\n+1\n" ASKED "+4\n" CONNECTS "+1", "", "Cancel",
      "Reconnecting.", "다시 연결 중."},
     {"first-lost", "searching \ndisconnected !lost-phone\n+4", "-x-", "Cancel",
      "Connecting. Phone: No reply.", "연결 중. 휴대폰: 응답 없음."},
-    {"first-lost-long", "searching \ndisconnected !lost-phone\n+25", "-x-", "Retry now, Cancel",
+    {"first-lost-long", "searching \ndisconnected !lost-phone\n+25", "-x-", "Retry, Cancel",
      "Connecting. Phone: No reply. Check that the phone is near and still sharing.", "연결 중. 휴대폰: 응답 없음. 휴대폰이 가까이 있고 공유 중인지 확인하세요."},
-    {"browser-lost", "searching \n" CONNECTS "browser 192.168.49.1\n+95\ndisconnected \n+6", "-.-", "Cancel",
+    {"browser-lost", "searching \n" CONNECTS "browser 192.168.49.1\n+95\ndisconnected \n+6", "", "Cancel",
      "Reconnecting.", "다시 연결 중."},
 
     {"data-limit", ASKED "error !data-limit", "", "Cancel",
      "Phone data limit reached. Raise the data limit in zRelay on the phone.", "휴대폰 데이터 한도 도달. 휴대폰의 zRelay에서 데이터 한도를 늘리세요."},
-    {"data-limit-long", ASKED "error !data-limit\n+25", "", "Retry now, Cancel",
+    {"data-limit-long", ASKED "error !data-limit\n+25", "", "Retry, Cancel",
      "Phone data limit reached. Raise the data limit in zRelay on the phone.", "휴대폰 데이터 한도 도달. 휴대폰의 zRelay에서 데이터 한도를 늘리세요."},
     {"cannot-allow", ASKED "error !cannot-allow", "", "Cancel",
      "Phone cannot allow laptops now. Turn on All apps on the phone and start sharing again.", "휴대폰에서 승인할 수 없음. 휴대폰에서 모든 앱을 켜고 공유를 다시 시작하세요."},
@@ -119,11 +119,11 @@ static const Scene scenes[] = {
      "Approval not confirmed. Block this laptop on the phone, unblock it and allow the new request.", "승인을 확인하지 못함. 휴대폰에서 이 노트북을 차단했다가 차단 해제한 뒤 새 요청을 승인하세요."},
     {"phone-update", "searching \nerror !phone-update", "", "Cancel",
      "Phone app needs an update. Update zRelay on the phone and start sharing again.", "휴대폰 앱 업데이트 필요. 휴대폰의 zRelay를 업데이트하고 공유를 다시 시작하세요."},
-    {"routes", ASKED CONNECTS "error !routes", "", "Retry now, Cancel, Details",
+    {"routes", ASKED CONNECTS "error !routes", "", "Retry, Cancel, Details",
      "Network routes not set. Turn off other VPNs on this laptop.", "네트워크 경로를 설정하지 못함. 이 노트북에서 다른 VPN을 끄세요."},
-    {"dns", ASKED CONNECTS "error !dns", "", "Retry now, Cancel, Details",
+    {"dns", ASKED CONNECTS "error !dns", "", "Retry, Cancel, Details",
      "DNS not set. Turn on systemd-resolved and turn off other VPNs.", "DNS를 설정하지 못함. systemd-resolved를 켜고 다른 VPN을 끄세요."},
-    {"adapter", ASKED CONNECTS "error !adapter", "", "Retry now, Cancel, Details",
+    {"adapter", ASKED CONNECTS "error !adapter", "", "Retry, Cancel, Details",
      "Network adapter did not start. Quit other VPNs and other copies of zRelay.", "네트워크 어댑터가 시작되지 않음. 다른 VPN과 따로 실행 중인 zRelay를 종료하세요."},
     {"routes-retry", ASKED CONNECTS "error !routes\n+25\nretry\nsearching \n" CONNECTS, "", "Cancel",
      "Connecting.", "연결 중."},
@@ -336,7 +336,7 @@ static void test_stats(void) {
     g_autofree char *good = stats(NULL, NULL);
     g_assert(link_stats_parse(good, &row));
     g_assert(row.phone_us == 13000 && row.active == 6 && row.pending == 2 && row.limit == 32768);
-    g_assert(row.up == 3300000 && row.down == 36000000 && row.tcp == 4);
+    g_assert(row.down == 36000000 && row.tcp == 4);
     for (gsize i = 0; i < strlen(good); i++) {
         g_autofree char *part = g_strndup(good, i);
         g_assert(!link_stats_parse(part, &row));
@@ -430,16 +430,13 @@ static void test_password(void) {
         {ASKS, UP "error !lost-session\nretry\nsearching \n" CONNECTS},
         {ASKS, UP "error !lost-approval\nretry\nsearching \n" CONNECTS},
     };
-    const char *covers = TR("password also covers reconnecting until you disconnect.", "암호는 연결을 해제할 때까지 다시 연결할 때도 적용됩니다.");
-    const char *might = TR("password, it also covers reconnecting until you disconnect.", covers);
     for (gsize i = 0; i < G_N_ELEMENTS(trials); i++) {
         Status s = {0};
         View v;
         g_assert(stage(&s, trials[i].steps, &v));
         if (s.prompt != trials[i].want) g_error("password trial %d: %d, expected %d", (int)i, s.prompt, trials[i].want);
         g_assert_cmpint(!strcmp(v.title, TR("Allow zRelay-Connect", "zRelay-Connect를 허용하세요")), ==, s.prompt == ASKS);
-        if (s.prompt == ASKS_NOT) g_assert_cmpstr(v.sentence, ==, "");
-        else g_assert(g_str_has_suffix(v.sentence, s.prompt == ASKS ? covers : might));
+        g_assert_cmpstr(v.sentence, ==, s.prompt == ASKS_NOT ? "" : TR("The permission lasts until you disconnect.", "허용한 권한은 연결을 해제할 때까지 유지됩니다."));
         status_clear(&s);
     }
 }
@@ -628,6 +625,7 @@ static void test_scene(const Scene *scene, int *width, int *steady) {
     if (!korean) g_assert_cmpstr(buttons, ==, scene->buttons);
     g_assert_cmpstr(atk_object_get_name(gtk_widget_get_accessible(panel.state)), ==, TR(scene->en, scene->ko));
     g_assert_cmpint(gtk_widget_get_visible(panel.action), ==, v->action != NO_ACTION);
+    g_assert_cmpint(gtk_widget_get_mapped(panel.stop), ==, v->stop_label != NULL);
     g_assert_cmpint(gtk_widget_get_visible(panel.other), ==, v->other_phone);
     g_assert_cmpint(gtk_widget_get_visible(panel.details), ==, v->details != NO_DETAILS);
     g_assert_cmpint(gtk_widget_get_visible(panel.pair), ==, s.phase == PAIR);
@@ -649,7 +647,7 @@ static void test_scene(const Scene *scene, int *width, int *steady) {
     g_assert(places == HOPS && strstr(spoken, TR("This laptop: ", "이 노트북: ")) && strstr(spoken, TR("Phone: ", "휴대폰: ")) && strstr(spoken, TR("Internet: ", "인터넷: ")));
     g_assert(broken == (v->word != NULL) && broken <= v->path);
     if (broken) g_assert(strstr(spoken, v->word));
-    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(panel.word)), ==, v->word ? v->word : "");
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(panel.word)), ==, broken && v->mark != BROKEN ? v->word : "");
     g_assert_cmpint(gtk_widget_get_visible(panel.badge), ==, !v->path && (v->mark == ATTENTION || v->mark == BROKEN));
     if (*v->reading) g_assert(g_str_has_prefix(atk_object_get_name(gtk_widget_get_accessible(panel.reading)), TR("Response time of the phone ", "휴대폰 응답 시간 ")));
 
@@ -677,11 +675,16 @@ static void test_scene(const Scene *scene, int *width, int *steady) {
                     gtk_widget_get_allocated_width(GTK_WIDGET(label)), gtk_widget_get_allocated_height(GTK_WIDGET(label)));
     }
     named(panel.window, NULL);
+    // The buttons stand in one line.
+    int top = 0, other = 0;
+    gtk_widget_translate_coordinates(panel.action, panel.window, 0, 0, NULL, &top);
+    gtk_widget_translate_coordinates(panel.other, panel.window, 0, 0, NULL, &other);
+    if (v->other_phone) g_assert(top == other && gtk_widget_get_allocated_height(panel.action) == gtk_widget_get_allocated_height(panel.other));
     // Nothing moves while a connection gets faster or slower, or comes back.
     gtk_expander_set_expanded(GTK_EXPANDER(panel.details), FALSE);
     settle();
     gtk_window_get_size(GTK_WINDOW(panel.window), &w, &h);
-    if (s.phase == TUNNEL || (s.phase == LOST && s.lost && !*v->sentence)) {
+    if (s.phase == TUNNEL || (s.phase == LOST && v->path && !*v->sentence)) {
         if (!*steady) *steady = h;
         if (h != *steady) g_error("%s at %d%% is %d high, expected %d", scene->name, percent, h, *steady);
     }

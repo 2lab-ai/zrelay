@@ -6,7 +6,7 @@ Panel panel;
 
 // Relative sizes only, so that the text size of the desktop scales everything.
 // Colors come from the theme when something is drawn. The places of the
-// response time, the sentence and the buttons stay while they are empty.
+// response time and the sentence stay while they are empty.
 static const char style[] =
     "#zrelay-body { min-width: 32em; }"
     "#zrelay-reply { min-height: 3em; }"
@@ -19,7 +19,6 @@ static const char style[] =
     "#zrelay-quiet { color: alpha(currentColor, .8); }"
     "#zrelay-code { font-family: monospace; font-size: 1.45em; font-weight: bold; }"
     "#zrelay-entry { font-family: monospace; font-size: 1.3em; padding: .3em .6em; }"
-    "#zrelay-actions { min-height: 2.6em; }"
     "#zrelay-actions title { min-height: 24px; }";
 
 // ---- drawing
@@ -323,6 +322,7 @@ static GtkWidget *build_actions(void) {
     gtk_container_add(GTK_CONTAINER(panel.details), panel.facts);
     g_signal_connect(panel.details, "notify::expanded", G_CALLBACK(open_details), NULL);
     panel.other = gtk_button_new_with_label(TR("Pair another phone", "다른 휴대폰 등록"));
+    gtk_widget_set_valign(panel.other, GTK_ALIGN_START);
 
     // With their labels from the start. A label that comes later is measured
     // before it has the size of the desktop's text.
@@ -390,21 +390,23 @@ static void show_details(const Status *s, Details details) {
     fact(1, laptop ? TR("Device code", "기기 코드") : "", laptop ? s->code : "");
 }
 
-// Only a broken place has a word on screen. Screen readers get one for each.
+// A place has a word on screen if it is broken and the title does not say it.
+// Screen readers get one for each.
 static void show_path(const View *v, GString *news) {
     const char *const names[HOPS] = {TR("This laptop", "이 노트북"), TR("Phone", "휴대폰"), TR("Internet", "인터넷")};
     const char *const marks[] = {[UNKNOWN] = TR("not checked", "확인 전"), [WAITING] = TR("checking", "확인 중"), [GOOD] = TR("works", "정상"),
                                  [ATTENTION] = TR("needs attention", "확인 필요"), [BROKEN] = v->word};
     g_autoptr(GString) spoken = g_string_new(NULL);
+    const char *word = v->word && v->mark != BROKEN ? v->word : "";
     for (int i = 0; i < HOPS; i++) {
         g_string_append_printf(spoken, "%s: %s. ", names[i], marks[v->hops[i]]);
-        if (v->hops[i] != BROKEN) continue;
+        if (v->hops[i] != BROKEN || !*word) continue;
         gtk_widget_set_halign(panel.word, i == LAPTOP ? GTK_ALIGN_START : GTK_ALIGN_CENTER);
-        if (v->mark != BROKEN) g_string_append_printf(news, " %s: %s.", names[i], v->word);  // The title does not say it.
+        g_string_append_printf(news, " %s: %s.", names[i], word);
     }
     name_widget(panel.path, spoken->str);
     gtk_widget_set_visible(panel.path, v->path);
-    put(panel.word, v->word ? v->word : "");
+    put(panel.word, word);
 }
 
 void panel_show(const Status *s, const View *v) {
@@ -433,6 +435,11 @@ void panel_show(const Status *s, const View *v) {
     gtk_widget_set_visible(panel.other, v->other_phone);
     button(panel.stop, v->stop_label);
     button(panel.action, v->action_label);
+    // Without buttons their place stays, for the moment before the window
+    // closes or offers the next connection.
+    gboolean none = !v->stop_label && !v->action_label;
+    if (none) gtk_widget_show(panel.stop);
+    gtk_widget_set_child_visible(panel.stop, !none);
     gtk_widget_queue_draw(panel.window);
 
     gboolean changed = g_strcmp0(atk_object_get_name(state), news->str) != 0;

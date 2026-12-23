@@ -34,8 +34,8 @@ def pairs(pattern, text):
 def guide(words):
     """The states and buttons in the Linux sections of the guide that the window does not have."""
     text = (HERE.parents[1] / "docs" / "CONNECT.md").read_text(encoding="utf-8")
-    for anchor, buttons in (("linux-window", ("Retry now", "Pair another phone", "Disconnect")),
-                            ("linux-window-ko", ("지금 다시 시도", "다른 휴대폰 등록", "연결 해제"))):
+    for anchor, buttons in (("linux-window", ("Retry", "Pair another phone", "Disconnect")),
+                            ("linux-window-ko", ("다시 시도", "다른 휴대폰 등록", "연결 해제"))):
         section = text.partition(f'<a id="{anchor}"></a>')[2].partition("<a id=")[0]
         rows = section.partition("|---|---|\n")[2].partition("\n\n")[0].split("\n")
         states = [state for row in rows for state in re.findall(r"\*\*(.+?)\*\*", row.split("|")[1])] if len(rows) > 5 else []
