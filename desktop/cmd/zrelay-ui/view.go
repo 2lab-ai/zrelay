@@ -116,7 +116,7 @@ func (l locale) button(a action) button {
 	case actOther:
 		return button{a, t("Pair &another phone", "다른 휴대폰 등록(&A)"), false}
 	case actQuit:
-		return button{a, t("&Close window", "창 닫기(&C)"), true}
+		return button{a, t("&Quit zRelay", "zRelay 종료(&Q)"), true}
 	default:
 		return button{actStop, t("&Disconnect", "연결 해제(&D)"), false}
 	}

@@ -524,7 +524,7 @@ func TestSlowEnd(t *testing.T) {
 				t.Errorf("quit %v: %+v", quit, v)
 			}
 			// Retry needs an engine that has ended.
-			if len(v.buttons) != 1 || !v.offers(actQuit) || shown(v.buttons[0].label) != l.text("Close window", "창 닫기(C)") || !v.buttons[0].primary || strings.Contains(v.note, l.text("Retry", "다시 시도")) {
+			if len(v.buttons) != 1 || !v.offers(actQuit) || shown(v.buttons[0].label) != l.text("Quit zRelay", "zRelay 종료(Q)") || !v.buttons[0].primary || strings.Contains(v.note, l.text("Retry", "다시 시도")) {
 				t.Errorf("quit %v: %q with %+v", quit, v.note, v.buttons)
 			}
 			// The end of the engine still counts.

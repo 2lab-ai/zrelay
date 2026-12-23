@@ -154,7 +154,7 @@ func TestSlowEngine(t *testing.T) {
 			if !open() {
 				t.Fatal("the window went away without a word")
 			}
-			if title := getText(ui.labels[labelTitle]); title != "Network settings not confirmed" || !visible(ui.buttons[0]) || getText(ui.buttons[0]) != "&Close window" {
+			if title := getText(ui.labels[labelTitle]); title != "Network settings not confirmed" || !visible(ui.buttons[0]) || getText(ui.buttons[0]) != "&Quit zRelay" {
 				t.Fatalf("%q with %q", title, getText(ui.buttons[0]))
 			}
 			if act.close(); open() {
@@ -185,6 +185,9 @@ func TestEndOfSession(t *testing.T) {
 		hide()
 		if send(query, 0, 0) != 1 || running() || ui.stdin != nil {
 			t.Fatal("Windows may go on before the engine has ended")
+		}
+		if !visible(ui.hwnd) {
+			t.Fatal("Windows gives an app without a window less time")
 		}
 		send(end, 0, 0)
 		if !open() || !visible(ui.hwnd) || title() != "Not connected" || !visible(ui.buttons[0]) {
@@ -249,6 +252,25 @@ func TestEndOfSession(t *testing.T) {
 		if send(end, 1, 0); open() {
 			t.Fatal("the app is still there")
 		}
+	})
+	t.Run("too slow, then stopped", func(t *testing.T) {
+		usual := endPatience
+		endPatience = time.Millisecond
+		defer func() { endPatience = usual }()
+		openWindow(t, "en")
+		running := connected(t, "slow")
+		if send(query, 0, 0) != 1 || !running() {
+			t.Fatal("the engine still has to be at work")
+		}
+		send(end, 0, 0)
+		if title() != "Disconnecting…" || visible(ui.buttons[0]) {
+			t.Fatalf("a second engine must not start beside this one, got %q", title())
+		}
+		until(t, func() bool { return ui.stdin == nil })
+		if running() || title() != "Not connected" || !visible(ui.buttons[0]) {
+			t.Fatalf("no way to connect again, got %q", title())
+		}
+		connected(t, "slow")
 	})
 	t.Run("nothing to end", func(t *testing.T) {
 		openWindow(t, "en")

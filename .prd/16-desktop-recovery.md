@@ -20,7 +20,7 @@ The rules of [14](14-mac-recovery-and-status.md) hold for every All apps tunnel 
 - Connect stops and waits for the user after a refused administrator prompt, a phone that blocked this computer, a cleanup that could not be confirmed, or a helper that ended by itself. A helper that did not confirm its cleanup is ended too. If a browser session is on screen when the helper ends, the reason is shown when All apps is due. Another phone key is never contacted before the user pairs it.
 - An ended approval does not stop Connect, for example after sharing restarted on the phone, because the user allows the laptop on the phone and has nothing left to do on the laptop. Only the answer “blocked” stops it.
 - `r` tries again at once. It keeps an authorized helper and an open prompt. `pair`, `q` and a signal end the helper and confirm cleanup.
-- A window owns the standard input of Connect, and closing it ends the session like `q`. A paired terminal client goes on without input, because it may run in the background. A signal ends it.
+- A window owns the standard input of Connect, and closing that input ends the session like `q`. A paired terminal client goes on without input, because it may run in the background. A signal ends it.
 - Browser mode, system proxy mode, the login helpers and the Mac menu do not change.
 
 Two cases use a helper for one tunnel only. It ends with its first failed check, and Connect ends it when the link, the replies of the phone or the sharing session are gone. Connect shows the reason once as `error` and waits for `r`. It never opens another administrator prompt by itself:

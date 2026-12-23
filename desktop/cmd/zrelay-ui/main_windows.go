@@ -455,6 +455,9 @@ func (w *window) leave() {
 		w.leaving = time.Now().Add(endPatience)
 	}
 	w.stop()
+	if !visible(w.hwnd) {
+		user("ShowWindow", w.hwnd, 8) // without activation. Windows waits longer for an app that shows a window.
+	}
 	reason := w.l.text("Restoring your network settings.", "네트워크 설정을 되돌리고 있습니다.")
 	user("ShutdownBlockReasonCreate", w.hwnd, uintptr(unsafe.Pointer(wide(reason))))
 	user("RedrawWindow", w.hwnd, 0, 0, 0x181) // now, with all controls

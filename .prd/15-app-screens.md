@@ -40,7 +40,7 @@ Status: in-progress
 | S1 | Android app | Is sharing on? How does a device join? Who asks to connect? Why is it slow or off? |
 | S2 | Pages served by the phone | What do I do on this device now? Am I allowed yet? Does the web work? |
 | S3 | Mac app | See 14. Wording follows rule 6. |
-| S4 | Windows app | Same states and words as the Mac app, in one small window and the tray. |
+| S4 | Windows app | Same states and words as the Mac app, in one small window and the tray. Closing or minimizing the window keeps the connection. **Quit zRelay** ends it. |
 | S5 | Linux app | Same states and words as the Mac app, in one small window. |
 
 ## Names

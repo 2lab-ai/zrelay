@@ -99,7 +99,7 @@ Closing or minimizing the window keeps the connection. The icon in the notificat
 | **Approval not confirmed** | An earlier approval can remain on this IP. Choose **Block → Unblock** for this laptop on the phone and allow the new request. |
 | **Blocked on the phone** | Tap **Unblock** for this laptop in zRelay on the phone, then **Retry**. |
 | **Windows permission needed** or **Laptop setup did not finish** | Choose **Retry** and allow `zRelay-Connect` when Windows asks. |
-| **Network settings not confirmed** | Choose **Retry**. While zRelay is still checking, the button is **Close window**, and the check goes on without the window. If the laptop is offline without zRelay, restart Windows. |
+| **Network settings not confirmed** | Choose **Retry**. While zRelay is still checking, the button is **Quit zRelay**, and the check goes on without the window. If the laptop is offline without zRelay, restart Windows. |
 
 The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the ZIP.
 
@@ -439,7 +439,7 @@ Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하
 | **승인을 확인하지 못함** | 이 IP에 이전 승인이 남아 있을 수 있습니다. 휴대폰에서 이 노트북을 **차단**했다가 **차단 해제**한 뒤 새 요청을 승인하세요. |
 | **휴대폰에서 차단됨** | 휴대폰의 zRelay에서 이 노트북의 **차단 해제**를 누른 뒤 **다시 시도**하세요. |
 | **Windows 권한 필요** 또는 **노트북 설정이 끝나지 않음** | **다시 시도**를 누르고 Windows가 물으면 `zRelay-Connect`를 허용하세요. |
-| **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. 아직 확인하는 중이면 버튼이 **창 닫기**이고, 창을 닫아도 확인은 계속됩니다. zRelay 없이도 인터넷이 안 되면 Windows를 다시 시작하세요. |
+| **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. 아직 확인하는 중이면 버튼이 **zRelay 종료**이고, 종료해도 확인은 계속됩니다. zRelay 없이도 인터넷이 안 되면 Windows를 다시 시작하세요. |
 
 CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 스크립트는 ZIP에 있습니다.
 

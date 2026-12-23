@@ -329,7 +329,7 @@ browser | + Connected · Browser only | + Separate browser window | + Browser on
 browser-lost | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
 disconnecting | . Disconnecting… | . Restoring settings | - Not connected | - Not checked |
 quitting | . Quitting… | . Restoring settings | - Not connected | - Not checked |
-disconnecting-long | x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Close window
+disconnecting-long | x Network settings not confirmed | x Check needed | - Not connected | - Not checked | Quit zRelay
 missing | x zRelay-Connect did not start | x Not started | - Not connected | - Not checked | Retry
 failed | x Connect stopped unexpectedly | x Stopped | - Not connected | - Not checked | Retry
 `

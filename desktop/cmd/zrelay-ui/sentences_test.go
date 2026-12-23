@@ -144,7 +144,7 @@ func TestGuideUsesTheSameWords(t *testing.T) {
 				}
 			}
 		}
-		for _, button := range []string{l.text("Retry now", "지금 다시 시도"), l.text("Pair another phone", "다른 휴대폰 등록"), l.text("Disconnect", "연결 해제"), l.text("Close window", "창 닫기")} {
+		for _, button := range []string{l.text("Retry now", "지금 다시 시도"), l.text("Pair another phone", "다른 휴대폰 등록"), l.text("Disconnect", "연결 해제"), l.text("Quit zRelay", "zRelay 종료")} {
 			if !words[button] || !strings.Contains(part, "**"+button+"**") {
 				t.Errorf("%s: %q is not a button in both places", l, button)
 			}
