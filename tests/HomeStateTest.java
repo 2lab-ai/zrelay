@@ -234,6 +234,12 @@ public final class HomeStateTest {
         assert !d.due(90_000+after-1)&&d.due(90_000+after) : "then the usual time runs again";
         d.back(95_000);
         assert !d.settling(95_000) : "back from another screen";
+        d.asked(true,96_000);
+        assert !d.settling(96_000) : "a request answers through its own guard";
+        d.asked(false,97_000);
+        assert d.settling(97_000)&&d.settling(97_000+settle-1)&&!d.settling(97_000+settle) : "the screen moved under the finger";
+        d.asked(false,99_000);
+        assert !d.settling(99_000) : "nothing moved";
         // Request numbers start again in every session.
         p.status(PHONE,true);
         assert d.news(1,p.snapshot(),none,100_000)&&!d.news(1,p.snapshot(),none,101_000);

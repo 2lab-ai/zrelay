@@ -146,7 +146,7 @@ final class HomeState {
         static final long AFTER = 20_000, AGAIN = 60_000;
         private final Map<String, Long> seen = new HashMap<>();
         private long session, lit, woke = -TapGuard.SETTLE;
-        private boolean dark;
+        private boolean dark, asked;
 
         void touch(long now) { lit = now; }
         boolean due(long now) { return now - lit >= AFTER; }
@@ -160,7 +160,13 @@ final class HomeState {
             lit = now;
         }
 
-        /** The tap that ends the dark screen, or a second one right behind it, was not meant for a button. */
+        /** The buttons of the last request go away and the rest of the screen moves into their place. */
+        void asked(boolean now, long at) {
+            if (asked && !now) woke = at;
+            asked = now;
+        }
+
+        /** The tap that ends the dark screen or a request, or a second one right behind it, was not meant for a button. */
         boolean settling(long now) { return dark || now - woke < TapGuard.SETTLE; }
 
         /** True once for each reason. One that comes back within a minute is still the same. */

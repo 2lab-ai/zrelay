@@ -360,7 +360,7 @@ public final class MainActivity extends RelayScreen {
 
     @Override public void onUserInteraction() { dimmer.touch(SystemClock.elapsedRealtime()); }
 
-    // A person tapped the dark screen, not the button that now shows in the same place.
+    // A person tapped the dark screen or answered a request, not the button that now shows in the same place.
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) deaf = dimmer.settling(SystemClock.elapsedRealtime());
         return deaf || super.dispatchTouchEvent(e);
@@ -379,6 +379,7 @@ public final class MainActivity extends RelayScreen {
         List<Trouble> troubles = ready ? HomeState.troubles(left == 0, r.checking(), r.offline(), r.discoveryFailed)
                 : Collections.emptyList();
         boolean asked = requests.render(ready ? r : null, clients, troubles);
+        dimmer.asked(asked, SystemClock.elapsedRealtime());
         boolean sharing = phase == HomeState.Phase.SHARING;
         live.setVisibility(sharing ? View.VISIBLE : View.GONE);
         hero.setVisibility(sharing ? View.GONE : View.VISIBLE);
