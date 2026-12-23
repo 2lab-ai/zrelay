@@ -410,7 +410,7 @@ func (s *session) tunnelView(v *view, l locale, now time.Time) {
 	case reply >= slowReply:
 		v.tone = attention
 		v.title = t("Connected · Slow", "연결됨 · 느림")
-		v.note = t("Move closer to the phone and check its power saving.", "휴대폰과 거리를 좁히고 절전 설정을 확인하세요.")
+		v.note = t("In zRelay on the phone, turn on “Keep the screen on, dimmed”, or move closer.", "휴대폰의 zRelay에서 ‘화면을 켠 채 어둡게’를 켜거나 더 가까이 두세요.")
 		phone.tone, phone.word = attention, t("Slow", "느림")
 		if reply >= time.Second {
 			phone.word = t("Very slow", "매우 느림")

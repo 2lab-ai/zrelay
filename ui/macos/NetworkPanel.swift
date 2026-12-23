@@ -453,8 +453,8 @@ struct StatusReadout {
             return text("Near the connection limit. Pause apps that use a lot of traffic.",
                         "연결 수가 한도에 가깝습니다. 통신량이 많은 앱을 잠시 멈추세요.")
         case .phoneSlow:
-            return text("Check the distance and the phone’s power saving, or retry.",
-                        "거리와 휴대폰 절전 설정을 확인하거나 다시 시도하세요.") + free
+            return text("In zRelay on the phone, turn on “Keep the screen on, dimmed”, or move closer.",
+                        "휴대폰의 zRelay에서 ‘화면을 켠 채 어둡게’를 켜거나 더 가까이 두세요.")
         case .deviceSlow:
             if peer.relay != nil {
                 return text("Tailscale uses a relay server, which adds delay. You can retry.",
