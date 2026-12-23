@@ -48,9 +48,7 @@ public final class SettingsActivity extends RelayScreen {
         heading(tr("Settings", "설정"));
 
         LinearLayout speed = card(tr("Speed and battery", "속도와 배터리"), 2);
-        dim = toggle(speed, tr("Keep the screen on, dimmed", "화면을 켠 채 어둡게"),
-                tr("After 20 seconds without a touch the screen turns almost black but stays awake. It uses more battery than a screen that is off.",
-                        "20초 동안 누르지 않으면 화면이 거의 검게 바뀌고 꺼지지 않아요. 화면을 끌 때보다 배터리를 더 써요."), 8);
+        dim = stayOn(speed, 8);
         dim.setId(21);
         keepAwake = toggle(speed, tr("Keep sharing when locked", "잠금 상태에서 공유 유지"),
                 tr("Traffic goes on with the screen off. Android can also reopen saved Wi-Fi after a drop when no data limit or stop timer is set. Devices then need a new approval.",
@@ -130,7 +128,12 @@ public final class SettingsActivity extends RelayScreen {
                 : tr("Unsaved. The dimmed screen and the language apply at once, the rest next time you share.", "저장하지 않았어요. 어두운 화면과 언어는 바로, 나머지는 다음 공유부터 적용돼요."), 14, ink, false, 0);
         if (low()) unsaved.setVisibility(View.GONE);
         LinearLayout pair = row(answers, false, low() ? 0 : 10);
-        discardButton = button(pair, tr("Discard", "되돌리기"), soft, ink, v -> { populate(loaded); restoreNames(); changed(); });
+        discardButton = button(pair, tr("Discard", "되돌리기"), soft, ink, v -> {
+            populate(loaded);
+            restoreNames();
+            savedForm = form();
+            changed();
+        });
         saveButton = button(pair, tr("Save", "저장"), ink, surface, v -> save());
         LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) saveButton.getLayoutParams();
         p.width = 0;
@@ -539,8 +542,20 @@ public final class SettingsActivity extends RelayScreen {
                     "설정 → 배터리 → 백그라운드 앱 사용 제한 → 절전 예외 앱을 여세요."));
     }
 
+    /** Other screens change some of the same settings while this one waits below them. A draft stays. */
+    private void refresh() {
+        RelaySettings now = RelaySettings.load(this);
+        if (!dirty()) {
+            populate(now);
+            savedForm = form();
+        } else if (now.dim != loaded.dim) dim.setChecked(now.dim);
+        loaded = now;
+        changed();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        refresh();
         drawMacs();
         detail(battery, exempt() ? tr("Allowed", "허용됨") : tr("Not allowed. Android may stop sharing after lock.", "허용 안 됨. 잠근 뒤 Android가 공유를 멈출 수 있어요."));
     }

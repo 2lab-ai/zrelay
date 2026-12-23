@@ -186,33 +186,54 @@ public final class HomeStateTest {
         NetworkPolicy p=policy();
         long after=HomeState.Dimmer.AFTER;
         List<Trouble> none=Collections.emptyList(), offline=Collections.singletonList(Trouble.NO_INTERNET);
-        HomeState.Dimmer d=new HomeState.Dimmer(1000);
-        assert !d.news(p.snapshot(),none,1000)&&!d.due(1000+after-1)&&d.due(1000+after);
+        HomeState.Dimmer d=new HomeState.Dimmer();
+        assert !d.news(1,p.snapshot(),none,1000)&&!d.due(1000+after-1)&&d.due(1000+after);
         d.touch(50_000);
         assert !d.due(50_000)&&d.due(50_000+after);
 
         p.status(PHONE,true);
-        assert d.news(p.snapshot(),none,100_000) : "a new request lights the screen";
-        for(long t=101_000;t<100_000+after;t+=1000)assert !d.news(p.snapshot(),none,t)&&!d.due(t) : "once";
+        assert d.news(1,p.snapshot(),none,100_000) : "a new request lights the screen";
+        for(long t=101_000;t<100_000+after;t+=1000)assert !d.news(1,p.snapshot(),none,t)&&!d.due(t) : "once";
         assert d.due(100_000+after) : "an unanswered request does not hold the screen";
-        assert !d.news(p.snapshot(),none,150_000)&&d.due(150_000) : "it stays dark while nothing changes";
+        assert !d.news(1,p.snapshot(),none,150_000)&&d.due(150_000) : "it stays dark while nothing changes";
         p.status(MAC,true);
-        assert d.news(p.snapshot(),none,151_000)&&!d.due(151_000) : "another request is news";
-        assert d.news(p.snapshot(),offline,152_000)&&!d.news(p.snapshot(),offline,153_000) : "a problem is news once";
+        assert d.news(1,p.snapshot(),none,151_000)&&!d.due(151_000) : "another request is news";
+        assert d.news(1,p.snapshot(),offline,152_000)&&!d.news(1,p.snapshot(),offline,153_000) : "a problem is news once";
         assert d.due(152_000+after) : "a standing problem does not hold the screen";
         // Weak mobile data comes and goes. It must not keep lighting the screen.
         for(long t=180_000;t<240_000;t+=10_000){
-            assert !d.news(p.snapshot(),none,t)&&!d.news(p.snapshot(),offline,t+5000) : "a flicker is no news";
+            assert !d.news(1,p.snapshot(),none,t)&&!d.news(1,p.snapshot(),offline,t+5000) : "a flicker is no news";
         }
         // Last seen at 235 s. The screens look at least once a second, so the waiting requests stay known.
-        for(long t=236_000;t<235_000+HomeState.Dimmer.AGAIN;t+=1000)assert !d.news(p.snapshot(),none,t);
+        for(long t=236_000;t<235_000+HomeState.Dimmer.AGAIN;t+=1000)assert !d.news(1,p.snapshot(),none,t);
         long again=235_000+HomeState.Dimmer.AGAIN;
-        assert d.news(p.snapshot(),offline,again)&&!d.due(again) : "after a while it is a new problem";
+        assert d.news(1,p.snapshot(),offline,again)&&!d.due(again) : "after a while it is a new problem";
         // A check of the Wi-Fi ends by itself and asks nothing of a person.
         List<Trouble> checking=Collections.singletonList(Trouble.CHECKING);
-        assert !new HomeState.Dimmer(0).news(Collections.<NetworkPolicy.Client>emptyList(),checking,1);
+        assert !new HomeState.Dimmer().news(1,Collections.<NetworkPolicy.Client>emptyList(),checking,1);
         // The two screens share one memory, so the second one does not light up again.
-        assert !d.news(p.snapshot(),offline,again+100);
+        assert !d.news(1,p.snapshot(),offline,again+100);
+    }
+
+    /** A tap that ends the dark screen, and a second one right behind it, reach no button of the home screen. */
+    private static void wake() throws Exception {
+        NetworkPolicy p=policy();
+        List<Trouble> none=Collections.emptyList();
+        long after=HomeState.Dimmer.AFTER, settle=HomeState.TapGuard.SETTLE;
+        HomeState.Dimmer d=new HomeState.Dimmer();
+        d.back(0);
+        assert !d.settling(0) : "nothing was dark";
+        assert !d.news(1,p.snapshot(),none,60_000)&&!d.due(60_000)&&d.due(60_000+after) : "sharing that opens slowly is not dark at once";
+        d.darken();
+        d.back(90_000);
+        assert d.settling(90_000)&&d.settling(90_000+settle-1)&&!d.settling(90_000+settle);
+        assert !d.due(90_000+after-1)&&d.due(90_000+after) : "then the usual time runs again";
+        d.back(95_000);
+        assert !d.settling(95_000) : "back from another screen";
+        // Request numbers start again in every session.
+        p.status(PHONE,true);
+        assert d.news(1,p.snapshot(),none,100_000)&&!d.news(1,p.snapshot(),none,101_000);
+        assert d.news(2,p.snapshot(),none,102_000) : "the first request of the next session is news";
     }
 
     /** The choice to keep the screen on belongs to a laptop with All apps. */
@@ -241,7 +262,7 @@ public final class HomeStateTest {
     }
 
     public static void main(String[] args) throws Exception {
-        phases();requests();line();cards();wording();stages();taps();dimmer();rows();speed();
+        phases();requests();line();cards();wording();stages();taps();dimmer();wake();rows();speed();
         System.out.println("Home state PASS: phases, request order, 16 card combinations, "+Trouble.values().length
                 +" troubles in two languages, both device flows, tap guard, dimmed screen and speed");
     }

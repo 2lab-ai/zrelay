@@ -13,12 +13,14 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,18 +31,17 @@ import java.util.Map;
 /** Home. Off shows one action. Sharing shows who is connected and how to add a device. */
 public final class MainActivity extends RelayScreen {
     private static final int PERMISSION = 8, CONSENT = 9, ADD = 10;
-    private static final long DIM_AFTER = 20_000;
     private final Handler clock = new Handler(Looper.getMainLooper());
     private RequestPanel requests;
     private LinearLayout troubleBox, hero, live, devices, start;
     private View heroMark, heroBusy;
     private TextView heroState, heroTitle, heroDetail, status, summary;
     private ProgressBar quota;
-    private LinearLayout dimNow, moreData;
+    private LinearLayout dimRow, dimNow, moreData;
+    private Switch stayOn;
     private WifiHandoff handoff = new WifiHandoff();
     private WifiHandoff.Link blockedBy = WifiHandoff.Link.CONNECTED;
-    private boolean resumed, launching, restarting;
-    private long touched;
+    private boolean resumed, launching, restarting, deaf;
     private String shownTroubles = "", shownDevices = "", shownStart = "";
     private final Map<String, HomeState.Speed> speeds = new HashMap<>();
     private final Map<String, LinearLayout> lines = new HashMap<>();
@@ -95,6 +96,10 @@ public final class MainActivity extends RelayScreen {
         bar.topMargin = dp(10);
         live.addView(quota, bar);
         devices = list(live, 18);
+        dimRow = block(live, surface, 14);
+        dimRow.setPadding(dp(16), dp(6), dp(16), dp(10));
+        stayOn = stayOn(dimRow, 0);
+        stayOn.setOnCheckedChangeListener((v, checked) -> keepScreenOn(checked));
         text(live, tr("Add a device", "기기 추가"), 18, ink, true, 26);
         LinearLayout tiles = row(live, stacked(), 12);
         tile(tiles, R.drawable.ic_laptop, tr("Laptop", "노트북"), false);
@@ -313,7 +318,7 @@ public final class MainActivity extends RelayScreen {
             return;
         }
         resumed = true;
-        touched = SystemClock.elapsedRealtime();
+        dimmer.back(SystemClock.elapsedRealtime());
         RelayService.decide(true);
         Trouble left = RelayService.trouble;
         // Coming back with the cause removed clears its message. Starting stays a person's choice.
@@ -344,7 +349,13 @@ public final class MainActivity extends RelayScreen {
         scroll.scrollTo(0, 0);
     }
 
-    @Override public void onUserInteraction() { touched = SystemClock.elapsedRealtime(); }
+    @Override public void onUserInteraction() { dimmer.touch(SystemClock.elapsedRealtime()); }
+
+    // A person tapped the dark screen, not the button that now shows in the same place.
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) deaf = dimmer.settling(SystemClock.elapsedRealtime());
+        return deaf || super.dispatchTouchEvent(e);
+    }
 
     // Drawing. The refresh loop calls this often, so unchanged parts stay in place.
 
@@ -376,7 +387,7 @@ public final class MainActivity extends RelayScreen {
             speeds.clear();
             renderHero(phase, r);
         }
-        keepOn(r, sharing && r.dims(), asked || !troubles.isEmpty());
+        light(r, sharing && r.dims(), clients, troubles);
     }
 
     private void renderHero(HomeState.Phase phase, RelayService r) {
@@ -515,6 +526,9 @@ public final class MainActivity extends RelayScreen {
             tile.setEnabled(open);
             tile.setAlpha(open ? 1f : .4f);
         }
+        // An active choice keeps the phone unlocked, so its switch stays in view until it is off.
+        dimRow.setVisibility(r.dims() || HomeState.everyApp(clients) ? View.VISIBLE : View.GONE);
+        stayOn.setChecked(r.dims());
         dimNow.setVisibility(r.dims() ? View.VISIBLE : View.GONE);
         // A used-up limit has its own card with the same action.
         moreData.setVisibility(left > 0 ? View.VISIBLE : View.GONE);
@@ -598,16 +612,30 @@ public final class MainActivity extends RelayScreen {
 
     // Keep the screen on, dimmed.
 
-    private void keepOn(RelayService r, boolean wanted, boolean busy) {
-        if (wanted) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    /** The refresh sets the switch too. Only a person can make it differ from the session. */
+    private void keepScreenOn(boolean on) {
+        RelayService r = RelayService.running;
+        if (r == null || r.dims() == on) return;
+        RelaySettings.saveDim(this, on);
+        r.apply(RelaySettings.load(this));
+        render();
+    }
+
+    private void light(RelayService r, boolean wanted, List<NetworkPolicy.Client> clients, List<Trouble> troubles) {
+        if (!wanted) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            return;
+        }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        long now = SystemClock.elapsedRealtime();
+        dimmer.news(r.session(), clients, troubles, now);
         AccessibilityManager reader = getSystemService(AccessibilityManager.class);
         boolean read = reader != null && reader.isTouchExplorationEnabled();
-        if (wanted && resumed && !busy && !sheetOpen() && !read && SystemClock.elapsedRealtime() - touched >= DIM_AFTER) dimScreen();
+        if (resumed && !read && dimmer.due(now)) dimScreen();
     }
 
     private void dimScreen() {
-        touched = SystemClock.elapsedRealtime();
+        dimmer.touch(SystemClock.elapsedRealtime());
         startActivity(new Intent(this, DimActivity.class));
     }
 

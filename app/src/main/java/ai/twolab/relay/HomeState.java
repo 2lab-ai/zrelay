@@ -142,15 +142,31 @@ final class HomeState {
     static final class Dimmer {
         static final long AFTER = 20_000, AGAIN = 60_000;
         private final Map<String, Long> seen = new HashMap<>();
-        private long lit;
-
-        Dimmer(long now) { lit = now; }
+        private long session, lit, woke = -TapGuard.SETTLE;
+        private boolean dark;
 
         void touch(long now) { lit = now; }
         boolean due(long now) { return now - lit >= AFTER; }
 
+        void darken() { dark = true; }
+
+        /** The home screen is in front again. */
+        void back(long now) {
+            if (dark) woke = now;
+            dark = false;
+            lit = now;
+        }
+
+        /** The tap that ends the dark screen, or a second one right behind it, was not meant for a button. */
+        boolean settling(long now) { return now - woke < TapGuard.SETTLE; }
+
         /** True once for each reason. One that comes back within a minute is still the same. */
-        boolean news(List<NetworkPolicy.Client> clients, List<Trouble> troubles, long now) {
+        boolean news(long session, List<NetworkPolicy.Client> clients, List<Trouble> troubles, long now) {
+            if (session != this.session) {
+                this.session = session;
+                seen.clear();
+                lit = now;
+            }
             seen.values().removeIf(last -> now - last >= AGAIN);
             boolean fresh = false;
             for (NetworkPolicy.Client client : clients)

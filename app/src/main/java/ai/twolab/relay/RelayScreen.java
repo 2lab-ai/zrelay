@@ -20,6 +20,7 @@ import android.os.Bundle;
 import android.os.PersistableBundle;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -43,6 +44,9 @@ abstract class RelayScreen extends Activity {
     LinearLayout head, content, dock;
     ScrollView scroll;
     boolean korean;
+
+    // The home screen and the dark screen share it, so each reason lights the screen once.
+    static final HomeState.Dimmer dimmer = new HomeState.Dimmer();
 
     // Every zRelay screen above the home screen, by a name that survives a rotation.
     private static final Set<String> above = new HashSet<>();
@@ -357,9 +361,22 @@ abstract class RelayScreen extends Activity {
         return v;
     }
 
+    /** The same choice on the home screen and in Settings. */
+    Switch stayOn(LinearLayout parent, int top) {
+        return toggle(parent, tr("Keep the screen on, dimmed", "화면을 켠 채 어둡게"),
+                tr("The connection can slow down when the screen is off, but keeping it on uses more battery and leaves the phone unlocked.",
+                        "화면이 꺼지면 연결이 느려질 수 있지만, 켜 두면 배터리를 더 쓰고 휴대폰이 잠기지 않아요."), top);
+    }
+
     /** A card at the bottom of the screen. The caller adds its own buttons. */
     final class Sheet {
-        final Dialog window = new Dialog(RelayScreen.this, R.style.Sheet);
+        final Dialog window = new Dialog(RelayScreen.this, R.style.Sheet) {
+            // Android reports touches on a dialog to the dialog alone.
+            @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                onUserInteraction();
+                return super.dispatchTouchEvent(e);
+            }
+        };
         final LinearLayout body = new LinearLayout(RelayScreen.this);
 
         Sheet(String title) {
@@ -399,7 +416,6 @@ abstract class RelayScreen extends Activity {
 
     // One sheet at a time. It never outlives the screen that opened it.
     private Sheet open;
-    boolean sheetOpen() { return open != null && open.window.isShowing(); }
     void closeSheet() {
         if (open != null) open.window.dismiss();
         open = null;
