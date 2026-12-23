@@ -720,7 +720,7 @@ int self_test(void) {
 
 #ifdef ZRELAY_RENDER
 static void capture(const char *directory, const char *name, const char *variant) {
-    int scale = 2, w, h;
+    int scale = large() ? 1 : 2, w, h;  // Large text needs no more pixels.
     settle();
     gtk_window_get_size(GTK_WINDOW(panel.window), &w, &h);
     int outer_w = gtk_widget_get_allocated_width(panel.window), outer_h = gtk_widget_get_allocated_height(panel.window);
@@ -740,7 +740,7 @@ int render_states(const char *directory) {
     gtk_init(NULL, NULL);
     for (int n = 0; n < 4; n++) {
         korean = n & 1;
-        gboolean dark = n & 2;
+        gboolean dark = n > 1;
         g_autofree char *variant = g_strdup_printf("%s-%d", dark ? "dark" : "light", large() ? 200 : 100);
         open_panel(dark);
         for (gsize i = 0; i < G_N_ELEMENTS(scenes); i++) {
