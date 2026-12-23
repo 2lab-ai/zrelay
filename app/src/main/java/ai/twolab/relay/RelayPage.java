@@ -408,7 +408,7 @@ final class RelayPage {
                 "설정의 네트워크, 네트워크 프록시에서 <b>자동</b>을 고르고 주소를 붙여넣으세요.")
             + "</p><p>" + t("To set " + protocols + " by hand, use server <b dir=\"ltr\">@host</b> and port <b>@port</b>.",
                 protocols + "에 직접 입력할 값은 서버 <b dir=\"ltr\">@host</b>, 포트 <b>@port</b>입니다.") + "</p>";
-        if (app) return page(false, phone, views, "", "approved works trouble nonet",
+        if (app) return page(false, phone, views, "", "approved works trouble nonet full",
             downloads(downloads) + "<h2>" + t("Browser only", "브라우저만 연결") + "</h2>" + pacField() + steps + check);
         return page(false, phone, views, "<section id=\"setup\" data-show=\"approved works trouble nonet\">" + pacField() + "<div id=\"mine\"></div>" + check + "</section>",
             "approved works trouble nonet", steps + downloads(downloads));

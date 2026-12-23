@@ -142,8 +142,8 @@ public final class PlayPortalTest {
         // Without JavaScript nothing can copy. Every part stays open and one link asks again.
         assert html.contains("<noscript><style>[data-copy]{display:none}") && html.contains("<noscript><a class=\"alt\"");
         assert html.contains("<details id=\"more\"") && html.contains(" open><summary>");
-        // Whoever cannot open a site needs the other ways most.
-        assert html.contains("<details id=\"more\" data-show=\"proxy left\"") || html.contains("<details id=\"more\" data-show=\"approved works trouble nonet\"");
+        // Whoever cannot open a site needs the other ways most. All ports can be allowed before the download.
+        assert html.contains("<details id=\"more\" data-show=\"proxy left\"") || html.contains("<details id=\"more\" data-show=\"approved works trouble nonet" + (html.contains("id=\"own\"") ? " full\"" : "\""));
     }
 
     /** The page tells the phone's missing internet from a private address by the names in the counters. */
