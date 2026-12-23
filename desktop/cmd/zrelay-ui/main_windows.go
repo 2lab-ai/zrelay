@@ -58,6 +58,8 @@ type window struct {
 	focus   uintptr           // kept while another window is active
 	sizing  bool
 
+	leaving time.Time // the session of Windows ends, and waits until then
+
 	tray           tray
 	taskbarCreated uintptr
 	events         chan status
@@ -390,6 +392,7 @@ func (w *window) selectCode() {
 }
 
 func (w *window) start(clear bool) {
+	w.leaving = time.Time{}
 	in, err := connect(string(w.l), clear, w.report)
 	w.s.begin(w.now())
 	if err != nil {
@@ -424,6 +427,38 @@ func (w *window) quit() {
 	w.s.quitting = true
 	w.stop()
 	w.refresh()
+}
+
+// endPatience is how long the end of a session waits for the engine, which
+// gives a tunnel up after the same time. If it takes more than a few seconds,
+// Windows shows the reason and lets the person decide. Tests wait less.
+var endPatience = 20 * time.Second
+
+// leave ends the connection before the session of Windows ends. The engine and
+// its helper belong to that session too, so Windows has to wait here until they
+// have restored the network settings.
+func (w *window) leave() {
+	if w.stdin == nil {
+		return
+	}
+	if w.leaving.IsZero() {
+		w.leaving = time.Now().Add(endPatience)
+	}
+	w.stop()
+	reason := w.l.text("Restoring your network settings.", "네트워크 설정을 되돌리고 있습니다.")
+	user("ShutdownBlockReasonCreate", w.hwnd, uintptr(unsafe.Pointer(wide(reason))))
+	user("RedrawWindow", w.hwnd, 0, 0, 0x181) // now, with all controls
+	// Only the engine gets through, and what Windows sends. A stopped shutdown
+	// takes the limit away.
+	for w.stdin != nil && time.Now().Before(w.leaving) {
+		var m message
+		if user("PeekMessageW", uintptr(unsafe.Pointer(&m)), w.hwnd, wmEngine, wmEngine, 1) != 0 {
+			user("DispatchMessageW", uintptr(unsafe.Pointer(&m)))
+			continue
+		}
+		user("MsgWaitForMultipleObjects", 0, 0, 0, 50, 0x48) // posted and sent messages
+	}
+	user("ShutdownBlockReasonDestroy", w.hwnd)
 }
 
 // do runs an action that the window or the tray offers right now.
@@ -476,9 +511,10 @@ func (w *window) reveal() {
 	user("SetForegroundWindow", w.hwnd)
 }
 
-// hide leaves the connection to the tray.
+// hide leaves the connection to the tray. Windows can end a program without a
+// visible window sooner.
 func (w *window) hide() bool {
-	if !w.tray.shown {
+	if !w.tray.shown || !w.leaving.IsZero() {
 		return false
 	}
 	show(w.hwnd, false)
@@ -588,6 +624,18 @@ func windowProc(hwnd, msg, wp, lp uintptr) uintptr {
 			w.quit()
 		}
 		return 0
+	case 0x11: // WM_QUERYENDSESSION. Later the engine may be gone already.
+		w.leave()
+		return 1
+	case 0x16: // WM_ENDSESSION
+		if wp != 0 {
+			w.leave()
+			user("DestroyWindow", hwnd)
+		} else if !w.leaving.IsZero() {
+			w.leaving = time.Time{}
+			w.reveal() // The connection has ended. Show where it can start again.
+		}
+		return 0
 	case 0x02: // WM_DESTROY
 		w.trayRemove()
 		user("PostQuitMessage", 0)
@@ -652,8 +700,11 @@ func (w *window) selfTest() bool {
 		strings.Contains(getText(w.buttons[1]), "&D")
 }
 
-// prepare selects per-monitor scaling before the first window exists.
+// prepare selects per-monitor scaling before the first window exists. Windows
+// also has to ask this program first when a session ends, before the engine and
+// the helper, which keep the usual level of 0x280.
 func prepare() {
+	kernel.NewProc("SetProcessShutdownParameters").Call(0x300, 0)
 	if v2 := user32.NewProc("SetProcessDpiAwarenessContext"); v2.Find() == nil {
 		if ok, _, _ := v2.Call(^uintptr(3)); ok != 0 {
 			return

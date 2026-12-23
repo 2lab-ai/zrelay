@@ -86,7 +86,7 @@ Tap **Allow once** on the phone, then allow `zRelay-Connect` in the Windows prom
 
 **A lost connection comes back by itself,** without another prompt. The window says **Reconnecting…** with the reason and the time since the loss. If it takes longer, **Retry now** shortens the wait. If the phone started a new sharing session, approve this laptop there again. Windows asks again only after you pair another phone, or when you choose **Retry** after a refused prompt or a problem on this laptop.
 
-Closing or minimizing the window keeps the connection. The icon in the notification area shows the state. Click it to open the window, or right-click it to connect, disconnect or quit. **Quit zRelay** ends the connection and restores the network settings.
+Closing or minimizing the window keeps the connection. The icon in the notification area shows the state. Click it to open the window, or right-click it to connect, disconnect or quit. **Quit zRelay** ends the connection and restores the network settings. Signing out and shutting down do the same. If you cancel them, choose **Connect** again.
 
 | Window | What to do |
 |---|---|
@@ -426,7 +426,7 @@ Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하
 
 **끊긴 연결은 자동으로 돌아옵니다.** 권한은 다시 묻지 않습니다. 창에는 **다시 연결 중…**과 이유, 끊긴 뒤 지난 시간이 보입니다. 오래 걸리면 **지금 다시 시도**로 기다리는 시간을 줄일 수 있습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 노트북을 다시 승인하세요. Windows가 권한을 다시 묻는 때는 다른 휴대폰을 등록한 뒤, 그리고 권한을 거절했거나 노트북에 문제가 생긴 뒤 **다시 시도**를 누를 때뿐입니다.
 
-창을 닫거나 최소화해도 연결은 유지됩니다. 상태는 알림 영역의 아이콘에 표시됩니다. 아이콘을 누르면 창이 열리고, 오른쪽 클릭하면 연결, 연결 해제, 종료를 고를 수 있습니다. **zRelay 종료**를 누르면 연결을 끊고 네트워크 설정을 되돌립니다.
+창을 닫거나 최소화해도 연결은 유지됩니다. 상태는 알림 영역의 아이콘에 표시됩니다. 아이콘을 누르면 창이 열리고, 오른쪽 클릭하면 연결, 연결 해제, 종료를 고를 수 있습니다. **zRelay 종료**를 누르면 연결을 끊고 네트워크 설정을 되돌립니다. 로그아웃하거나 Windows를 종료할 때도 같습니다. 이를 취소했다면 **연결**을 다시 누르세요.
 
 | 창에 보이는 상태 | 할 일 |
 |---|---|

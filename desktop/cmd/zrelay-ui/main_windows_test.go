@@ -3,8 +3,10 @@ package main
 import (
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -86,11 +88,14 @@ func TestNativeControls(t *testing.T) {
 // that engine still runs.
 func connected(t *testing.T, mode string) (running func() bool) {
 	t.Helper()
+	var gone atomic.Bool
 	ended := make(chan struct{})
 	cmd := child(mode)
 	in, err := launch(cmd, func() {}, func(s status) {
+		last := s.state == phaseMissing || s.state == phaseFailed || s.state == phaseExited
+		gone.Store(last)
 		ui.report(s)
-		if s.state == phaseMissing || s.state == phaseFailed || s.state == phaseExited {
+		if last {
 			close(ended)
 		}
 	})
@@ -107,14 +112,7 @@ func connected(t *testing.T, mode string) (running func() bool) {
 		<-ended // Its last event must not reach the next window.
 	})
 	until(t, func() bool { return ui.s.phase == phaseTunnel })
-	return func() bool {
-		select {
-		case <-ended:
-			return false
-		default:
-			return true
-		}
-	}
+	return func() bool { return !gone.Load() }
 }
 
 // until handles messages until the window gets there.
@@ -167,6 +165,106 @@ func TestSlowEngine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Signing out and shutting down wait for the engine like Quit does. If
+// somebody stops them, the window goes on.
+func TestEndOfSession(t *testing.T) {
+	const query, end, x = 0x11, 0x16, 0x10
+	title := func() string { return getText(ui.labels[labelTitle]) }
+	hide := func() {
+		t.Helper()
+		ui.tray.shown = true
+		if send(x, 0, 0); visible(ui.hwnd) || !open() {
+			t.Fatal("X leaves a connection to the tray")
+		}
+	}
+	t.Run("stopped", func(t *testing.T) {
+		openWindow(t, "en")
+		running := connected(t, "slow")
+		hide()
+		if send(query, 0, 0) != 1 || running() || ui.stdin != nil {
+			t.Fatal("Windows may go on before the engine has ended")
+		}
+		send(end, 0, 0)
+		if !open() || !visible(ui.hwnd) || title() != "Not connected" || !visible(ui.buttons[0]) {
+			t.Fatalf("no window to connect with, but %q", title())
+		}
+		// Everything works as before.
+		connected(t, "slow")
+		hide()
+		ui.do(actQuit)
+		until(t, func() bool { return !open() })
+	})
+	t.Run("signed out", func(t *testing.T) {
+		openWindow(t, "ko")
+		running := connected(t, "slow")
+		if send(query, 0, 0) != 1 || running() || !open() {
+			t.Fatal("the engine has to end first")
+		}
+		if send(end, 1, 0); open() {
+			t.Fatal("the app is still there")
+		}
+	})
+	t.Run("without a question", func(t *testing.T) {
+		openWindow(t, "en")
+		running := connected(t, "slow")
+		if send(end, 1, 0); running() || open() {
+			t.Fatal("the engine has to end first")
+		}
+	})
+	t.Run("during quit", func(t *testing.T) {
+		openWindow(t, "en")
+		running := connected(t, "slow")
+		ui.do(actQuit)
+		if send(query, 0, 0) != 1 || running() || open() {
+			t.Fatal("the app quits anyway")
+		}
+	})
+	t.Run("too slow", func(t *testing.T) {
+		usual := endPatience
+		endPatience = 200 * time.Millisecond
+		defer func() { endPatience = usual }()
+		openWindow(t, "en")
+		ui.tray.shown = true
+		running, start := connected(t, "stuck"), time.Now()
+		if send(query, 0, 0) != 1 || time.Since(start) < endPatience || time.Since(start) > 10*time.Second {
+			t.Fatalf("Windows waited %v", time.Since(start))
+		}
+		if !running() || !visible(ui.hwnd) || title() != "Disconnecting…" {
+			t.Fatalf("the engine needs its time, got %q", title())
+		}
+		send(end, 0, 0)
+		if !open() || title() != "Disconnecting…" {
+			t.Fatalf("got %q", title())
+		}
+		// The next one gets its time too, and X does not hide what is ending.
+		start = time.Now()
+		if send(query, 0, 0); time.Since(start) < endPatience {
+			t.Fatal("no time for the engine")
+		}
+		if send(x, 0, 0); !visible(ui.hwnd) || !ui.s.quitting {
+			t.Fatal("the window hides from Windows")
+		}
+		if send(end, 1, 0); open() {
+			t.Fatal("the app is still there")
+		}
+	})
+	t.Run("nothing to end", func(t *testing.T) {
+		openWindow(t, "en")
+		if send(query, 0, 0) != 1 || !open() {
+			t.Fatal("no reason to wait")
+		}
+		if send(end, 0, 0); !open() || title() != "Not connected" {
+			t.Fatalf("got %q", title())
+		}
+		// Windows ends programs from higher to lower levels. Others have 0x280.
+		var level, flags uint32
+		kernel.NewProc("GetProcessShutdownParameters").Call(uintptr(unsafe.Pointer(&level)), uintptr(unsafe.Pointer(&flags)))
+		if level != 0x300 {
+			t.Fatalf("the engine can end before the window, level %#x", level)
+		}
+	})
 }
 
 // The keyboard stays on a control that is there, and never moves to Cancel by
