@@ -61,7 +61,7 @@ public final class MainActivity extends RelayScreen {
         text(head, "zRelay", 24, ink, true, 0);
         icon(head, R.drawable.ic_tune, tr("Settings", "설정"), v -> openSettings(false));
 
-        requests = new RequestPanel(this, this::render);
+        requests = new RequestPanel(this, this::render, saved);
         troubleBox = row(content, true, 0);
         troubleBox.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
@@ -200,6 +200,11 @@ public final class MainActivity extends RelayScreen {
         else requestPermissions(Build.VERSION.SDK_INT >= 33
                 ? new String[]{wifiPermission(), Manifest.permission.POST_NOTIFICATIONS}
                 : new String[]{Manifest.permission.ACCESS_COARSE_LOCATION, wifiPermission()}, PERMISSION);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        requests.save(state);
     }
 
     // Retain only the pending tap across rotation. A cold launch never resumes a request.
@@ -358,7 +363,7 @@ public final class MainActivity extends RelayScreen {
             room.weight = 1;
             hero.setLayoutParams(room);
         }
-        renderTroubles(r, troubles, HomeState.waiting(clients));
+        renderTroubles(r, troubles);
         renderStart(phase);
         dock.setVisibility(asked || !sharing ? View.VISIBLE : View.GONE);
         if (sharing) renderLive(r, clients, left);
@@ -436,27 +441,24 @@ public final class MainActivity extends RelayScreen {
         }
     }
 
-    private void renderTroubles(RelayService r, List<Trouble> troubles, int waiting) {
-        String key = troubles + "/" + waiting;
+    private void renderTroubles(RelayService r, List<Trouble> troubles) {
+        boolean leads = HomeState.top(requests.showing(), troubles) == HomeState.Top.TROUBLE;
+        String key = troubles + "/" + leads;
         if (key.equals(shownTroubles)) return;
         shownTroubles = key;
         troubleBox.removeAllViews();
         for (Trouble trouble : troubles) {
-            LinearLayout box = block(troubleBox, surface, troubleBox.getChildCount() == 0 && !requests.showing() ? 2 : 12);
+            boolean first = leads && trouble == troubles.get(0);
+            LinearLayout box = block(troubleBox, surface, first ? 2 : 12);
             ((android.graphics.drawable.GradientDrawable) box.getBackground()).setStroke(dp(2), ink);
             LinearLayout top = row(box, false, 0);
             icon(top, R.drawable.ic_alert, null, null);
             ((LinearLayout.LayoutParams) text(top, trouble.hop.name(korean), 15, ink, true, 0).getLayoutParams()).leftMargin = dp(10);
             text(box, trouble.title(korean), 21, ink, true, 12);
             text(box, trouble.detail(korean), 15, muted, false, 8);
-            if (trouble == Trouble.QUOTA && waiting > 0) text(box, waiting == 1
-                    ? tr("1 device waits for your approval.", "기기 1대가 승인을 기다려요.")
-                    : tr(waiting + " devices wait for your approval.", "기기 " + waiting + "대가 승인을 기다려요."), 15, ink, true, 8);
-            if (trouble.fix != Trouble.Fix.NONE) {
-                boolean first = trouble == troubles.get(0) && !requests.showing();
+            if (trouble.fix != Trouble.Fix.NONE)
                 ((LinearLayout.LayoutParams) button(box, trouble.fix.label(korean), first ? ink : soft, first ? surface : ink,
                         v -> repair(r, trouble)).getLayoutParams()).topMargin = dp(16);
-            }
         }
     }
 

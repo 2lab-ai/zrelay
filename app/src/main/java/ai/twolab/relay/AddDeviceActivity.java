@@ -75,7 +75,7 @@ public final class AddDeviceActivity extends RelayScreen {
             iphone = saved.getBoolean("iphone");
         }
         heading(phone ? tr("Add another phone", "다른 휴대폰 추가") : tr("Add a laptop", "노트북 추가"));
-        requests = new RequestPanel(this, this::render);
+        requests = new RequestPanel(this, this::render, saved);
         stage = row(content, false, 2);
         stage.setPadding(dp(16), dp(14), dp(16), dp(14));
         stage.setBackground(bg(soft, 14));
@@ -92,6 +92,8 @@ public final class AddDeviceActivity extends RelayScreen {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        if (requests == null) return;
+        requests.save(state);
         long[] ids = new long[before.size()];
         int i = 0;
         for (long id : before) ids[i++] = id;

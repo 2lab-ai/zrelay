@@ -2,6 +2,7 @@ package ai.twolab.relay;
 
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 import android.widget.Button;
@@ -20,17 +21,27 @@ final class RequestPanel {
     private final HomeState.TapGuard guard = new HomeState.TapGuard();
     private final Runnable answered;
     private String shown = "";
-    private long remembering;
+    // Request numbers start again with every session, so both choices belong to one session.
+    private long session, chosen, remembering;
 
-    RequestPanel(RelayScreen owner, Runnable answered) {
+    RequestPanel(RelayScreen owner, Runnable answered, Bundle saved) {
         this.owner = owner;
         this.answered = answered;
+        long[] kept = saved == null ? null : saved.getLongArray("request");
+        if (kept != null) {
+            session = kept[0];
+            chosen = kept[1];
+            remembering = kept[2];
+        }
         card = owner.row(owner.content, true, 0);
         actions = owner.row(owner.dock, true, 0);
         card.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
         card.setVisibility(View.GONE);
         actions.setVisibility(View.GONE);
     }
+
+    /** The request on the card and the choice to remember it survive a rotation. */
+    void save(Bundle state) { state.putLongArray("request", new long[]{session, chosen, remembering}); }
 
     static String title(NetworkPolicy.Client client, boolean korean) {
         if (client.mac == null) return korean ? "다른 기기가 웹 사용을 요청해요" : "A device asks to use the web";
@@ -51,10 +62,13 @@ final class RequestPanel {
 
     boolean showing() { return !shown.isEmpty(); }
 
-    /** Returns true while a request holds the top of the screen. */
+    /** Returns true while a request waits for an answer. */
     boolean render(RelayService r, List<NetworkPolicy.Client> clients, List<Trouble> troubles) {
-        NetworkPolicy.Client next = r == null ? null : HomeState.request(clients);
-        if (HomeState.top(next != null, troubles) != HomeState.Top.REQUEST) next = null;
+        if (r != null && r.session() != session) {
+            session = r.session();
+            chosen = remembering = 0;
+        }
+        NetworkPolicy.Client next = r == null ? null : HomeState.request(clients, chosen);
         if (next == null) {
             if (!shown.isEmpty()) {
                 shown = "";
@@ -65,22 +79,27 @@ final class RequestPanel {
             }
             return false;
         }
-        boolean mayAllow = HomeState.mayAllow(troubles);
-        int waiting = HomeState.waiting(clients), generation = r.generation();
-        String key = generation + "/" + next.requestId + "/" + next.ip + "/" + next.mac + "/" + next.state
-                + "/" + next.scope + "/" + waiting + "/" + mayAllow;
-        String request = generation + "/" + next.requestId;
-        guard.show(request, SystemClock.elapsedRealtime());
+        chosen = next.requestId;
+        // A used-up limit refuses every approval. Its card leads, and Block still answers below it.
+        boolean mayAllow = HomeState.mayAllow(troubles), behind = HomeState.top(true, troubles) == HomeState.Top.TROUBLE;
+        int waiting = HomeState.waiting(clients), generation = r.generation(), place = behind ? 1 : 0;
+        String buttons = HomeState.buttons(generation, next, mayAllow), request = generation + "/" + next.requestId + "/";
+        String key = request + next.ip + "/" + next.mac + "/" + next.state + "/" + next.scope + "/" + waiting + "/" + mayAllow + "/" + behind;
+        guard.show(buttons, SystemClock.elapsedRealtime());
         if (!key.equals(shown)) {
-            boolean first = !shown.startsWith(request + "/");
+            boolean first = !shown.startsWith(request);
             shown = key;
-            draw(r, next, generation, waiting, mayAllow, request);
+            if (owner.content.indexOfChild(card) != place) {
+                owner.content.removeView(card);
+                owner.content.addView(card, place);
+            }
+            draw(r, next, generation, waiting, mayAllow, behind, buttons);
             if (first) owner.scroll.scrollTo(0, 0);
         }
         return true;
     }
 
-    private void draw(RelayService r, NetworkPolicy.Client c, int generation, int waiting, boolean mayAllow, String request) {
+    private void draw(RelayService r, NetworkPolicy.Client c, int generation, int waiting, boolean mayAllow, boolean behind, String buttons) {
         RelayScreen o = owner;
         int back = o.ink, front = o.paper, quiet = o.getColor(R.color.faint);
         RelaySettings options = r.options;
@@ -89,15 +108,17 @@ final class RequestPanel {
         card.setVisibility(View.VISIBLE);
         actions.setVisibility(View.VISIBLE);
 
-        LinearLayout box = o.block(card, back, 2);
+        LinearLayout box = o.block(card, back, behind ? 12 : 2);
         LinearLayout top = o.row(box, false, 0);
         o.icon(top, R.drawable.ic_ask, null, null).setImageTintList(ColorStateList.valueOf(front));
         TextView label = o.text(top, o.tr("Approval needed", "승인이 필요해요"), 15, front, true, 0);
         ((LinearLayout.LayoutParams) label.getLayoutParams()).leftMargin = o.dp(10);
-        if (waiting > 1) {
-            TextView more = o.text(top, o.tr("+" + (waiting - 1) + " waiting", "+" + (waiting - 1) + " 대기"), 15, front, false, 0);
-            more.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-        }
+        if (waiting > 1) o.button(o.stacked() ? box : top, o.tr("+" + (waiting - 1) + " waiting", "+" + (waiting - 1) + " 대기"), quiet, front, v -> {
+            if (r != RelayService.running) return;
+            NetworkPolicy.Client other = HomeState.after(r.clients(), c.requestId);
+            if (other != null) chosen = other.requestId;
+            answered.run();
+        }).setContentDescription(o.tr("Show the next request, " + (waiting - 1) + " more waiting", "다음 요청 보기, " + (waiting - 1) + "대 더 대기"));
         o.text(box, title(c, o.korean), 24, front, true, 14);
         boolean laptop = c.mac != null;
         o.text(box, !laptop ? o.tr("Allow only if that device shows this Wi-Fi IP.", "그 기기의 Wi-Fi IP가 아래와 같을 때만 승인하세요.")
@@ -132,24 +153,27 @@ final class RequestPanel {
         LinearLayout who = o.row(actions, true, 0);
         TextView id = o.text(who, (laptop ? MacTrust.code(c.mac) + "  ·  " : "") + c.ip, 14, o.ink, true, 0);
         id.setPadding(0, 0, 0, o.dp(10));
-        who.setVisibility(View.GONE);
-        // Repeat the values next to the buttons once the card has scrolled away.
+        who.setVisibility(behind ? View.VISIBLE : View.GONE);
+        // Repeat the values next to the buttons when the card is out of sight.
         o.scroll.setOnScrollChangeListener((v, x, y, ox, oy) ->
-                who.setVisibility(showing() && y > box.getBottom() / 2 ? View.VISIBLE : View.GONE));
+                who.setVisibility(showing() && (behind || y > box.getBottom() / 2) ? View.VISIBLE : View.GONE));
         LinearLayout pair = o.row(actions, false, 0);
         Button block = o.button(pair, o.tr("Block", "차단"), o.soft, o.ink, v -> {
-            if (guard.ready(request, SystemClock.elapsedRealtime())) answer(r, r.authorize(generation, c, false));
+            if (guard.ready(buttons, SystemClock.elapsedRealtime())) answer(r, r.authorize(generation, c, false));
         });
         block.setMinimumHeight(o.dp(56));
         block.setContentDescription(o.tr("Block ", "차단: ") + name(c, o.korean) + ", " + c.ip);
         if (!mayAllow) {
-            ((LinearLayout.LayoutParams) block.getLayoutParams()).weight = 1;
+            // Block keeps its place and size. Words fill the room of Allow, so Allow never comes up under a tap for Block.
+            TextView why = o.text(pair, behind ? o.tr("Add data before you allow it.", "승인하려면 데이터를 추가하세요.")
+                    : o.tr("Checking the Wi-Fi…", "Wi-Fi를 확인하고 있어요…"), 15, o.muted, false, 0);
+            ((LinearLayout.LayoutParams) why.getLayoutParams()).leftMargin = o.dp(16);
             return;
         }
         String once = laptop ? o.tr("Allow once", "한 번 승인") : o.tr("Allow web", "웹 승인");
         CheckBox choice = remember;
         Button allow = o.button(pair, once, o.ink, o.surface, v -> {
-            if (!guard.ready(request, SystemClock.elapsedRealtime())) return;
+            if (!guard.ready(buttons, SystemClock.elapsedRealtime())) return;
             answer(r, choice != null && choice.isChecked() ? r.remember(generation, c) : r.authorize(generation, c, true));
         });
         allow.setMinimumHeight(o.dp(56));

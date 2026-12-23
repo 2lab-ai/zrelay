@@ -214,6 +214,8 @@ public final class RelayService extends Service {
     }
     private long carriedBytes, carriedKernel, carriedFallback;
     int generation(){return health.generation();}
+    /** Names one opened network. Requests, codes and approvals never outlive it. */
+    long session(){return readyAt;}
     boolean checking(){return health.checking();}
     private void event(String en,String ko){SharingHistory.record(this,en,ko);}
     private void notifyStatus(){
