@@ -37,11 +37,24 @@ jobs:
       - name: Build GTK app and exercise native controls
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y libgtk-3-dev xvfb xauth desktop-file-utils
+          sudo apt-get install --no-install-recommends -y libgtk-3-dev xvfb xauth desktop-file-utils fonts-nanum
+          python3 ui/linux/check-sentences.py
           bash ui/linux/build.sh out/ui
           exe=out/ui/linux-$(dpkg --print-architecture)
           xvfb-run -a "$exe" --self-test
           LANGUAGE=ko xvfb-run -a "$exe" --self-test
+      - name: Capture every state in both languages, light and dark, 100 and 200 %
+        if: matrix.host == 'ubuntu-24.04'
+        run: |
+          bash ui/linux/build.sh --render "$RUNNER_TEMP/render"
+          xvfb-run -a "$RUNNER_TEMP/render/linux-amd64-render" --render "$RUNNER_TEMP/linux-ui"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.host == 'ubuntu-24.04' && !cancelled()
+        with:
+          name: linux-ui-renders
+          path: ${{ runner.temp }}/linux-ui
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-ui-${{ matrix.host }}
