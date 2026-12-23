@@ -67,6 +67,15 @@ var reasons = []reason{
 		again:  words{"The phone does not answer. zRelay connects by itself when it does.", "휴대폰이 응답하지 않습니다. 응답하면 자동으로 연결합니다."},
 		late:   words{"The phone does not answer. Check that it is near and still sharing.", "휴대폰이 응답하지 않습니다. 가까이 있고 공유 중인지 확인하세요."},
 	}, {
+		engine: []words{{"Lost contact with the phone. Check Wi-Fi and retry.", "휴대폰과 연결이 끊겼습니다. Wi-Fi를 확인하고 다시 시도하세요."}},
+		hop:    hopPhone, word: words{"No reply", "응답 없음"}, action: actRetry, helper: true,
+		title: words{"Phone connection lost", "휴대폰과 연결 끊김"},
+		note:  words{"Check that the phone is near and still sharing, then retry.", "휴대폰이 가까이 있고 공유 중인지 확인한 뒤 다시 시도하세요."},
+	}, {
+		engine: []words{{"The phone started a new sharing session.", "휴대폰에서 공유를 새로 시작했습니다."}},
+		hop:    hopPhone, helper: true,
+		again: words{"The phone started sharing again. zRelay asks for a new approval.", "휴대폰에서 공유를 다시 시작했습니다. 새로 승인을 요청합니다."},
+	}, {
 		engine: []words{{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대폰 연결과 노트북 승인을 확인하세요."}},
 		hop:    hopPhone,
 		again:  words{"The phone has not confirmed the approval yet. zRelay keeps trying.", "휴대폰이 아직 승인을 확인해 주지 않았습니다. 계속 시도하고 있습니다."},

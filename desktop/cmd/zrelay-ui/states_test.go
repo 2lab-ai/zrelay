@@ -39,12 +39,14 @@ var (
 		"setup-failed":   "Could not start network routes. Check Wi-Fi and permissions, then retry.",
 		"helper-stopped": "The network helper stopped. Retry and allow it again.",
 		"cleanup":        "Could not confirm that network settings were restored. Check this laptop’s routes and DNS.",
+		"lost-contact":   "Lost contact with the phone. Check Wi-Fi and retry.",
 		"no-browser":     "No supported browser found in its default location. See manual setup on your phone.",
 	}
 	exampleLosses = map[string]string{
 		"lost-phone":       "Lost contact with the phone. Trying again.",
 		"lost-unconfirmed": "All apps needs the approved phone on this Wi-Fi.",
 		"lost-approval":    "The phone’s approval ended. Allow this laptop on the phone again.",
+		"lost-session":     "The phone started a new sharing session.",
 		"lost-setup":       "Could not start network routes. Check Wi-Fi and permissions, then retry.",
 		"lost-helper":      "Network helper stopped. Check Wi-Fi and retry.",
 		"lost-silent":      "The network helper is not responding. Trying again.",
@@ -281,6 +283,7 @@ lost-approval | . Reconnecting… | - Ready | . Reconnecting | - Not checked | C
 lost-cleanup | . Reconnecting… | ! Check needed | . Reconnecting | - Not checked | Cancel
 lost-helper | . Reconnecting… | ! Stopped | . Reconnecting | - Not checked | Cancel
 lost-phone | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
+lost-session | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
 lost-setup | . Reconnecting… | ! Not set up | . Reconnecting | - Not checked | Cancel
 lost-silent | . Reconnecting… | ! No reply | . Reconnecting | - Not checked | Cancel
 lost-unconfirmed | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
@@ -288,6 +291,7 @@ lost-approval-long | . Reconnecting… | - Ready | . Reconnecting | - Not checke
 lost-cleanup-long | . Reconnecting… | ! Check needed | . Reconnecting | - Not checked | Retry now, Cancel
 lost-helper-long | . Reconnecting… | ! Stopped | . Reconnecting | - Not checked | Retry now, Cancel
 lost-phone-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
+lost-session-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
 lost-setup-long | . Reconnecting… | ! Not set up | . Reconnecting | - Not checked | Retry now, Cancel
 lost-silent-long | . Reconnecting… | ! No reply | . Reconnecting | - Not checked | Retry now, Cancel
 lost-unconfirmed-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
@@ -306,6 +310,7 @@ data-limit | x Phone data limit reached | - Ready | x Limit reached | - Not chec
 denied | x Blocked on the phone | - Ready | x Blocked | - Not checked | Retry, Cancel
 dns | x DNS not set | x No DNS | - Not connected | - Not checked | Retry now, Cancel
 helper-stopped | x Connection stopped on this laptop | x Stopped | - Not connected | - Not checked | Retry, Cancel
+lost-contact | x Phone connection lost | - Ready | x No reply | - Not checked | Retry, Cancel
 no-browser | x No browser found | x No Chrome or Edge | - Not connected | - Not checked | Retry, Cancel
 no-permission | x Windows permission needed | x No permission | - Not connected | - Not checked | Retry, Cancel
 not-verified | x Approval not confirmed | - Ready | x Not confirmed | - Not checked | Cancel
