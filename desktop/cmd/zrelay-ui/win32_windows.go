@@ -168,7 +168,11 @@ func systemLook(dpi int) look {
 	}
 	contrast := highContrast{}
 	contrast.size = uint32(unsafe.Sizeof(contrast))
-	if user("SystemParametersInfoW", 0x42, uintptr(contrast.size), uintptr(unsafe.Pointer(&contrast)), 0) != 0 && contrast.flags&1 != 0 {
+	known := user("SystemParametersInfoW", 0x42, uintptr(contrast.size), uintptr(unsafe.Pointer(&contrast)), 0) != 0
+	if contrast.scheme != nil {
+		windows.LocalFree(windows.Handle(unsafe.Pointer(contrast.scheme))) // Windows allocates the name of the scheme.
+	}
+	if known && contrast.flags&1 != 0 {
 		color := func(i uintptr) uint32 { return swap(uint32(user("GetSysColor", i))) }
 		// Window, its text, button face, its text, highlight, its text.
 		l.palette = contrastPalette(color(5), color(8), color(15), color(18), color(13), color(14))
