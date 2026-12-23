@@ -7,18 +7,59 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** What the screens show, and in which order. No Android dependencies. */
+/** What the screens say and show, and in which order. No Android dependencies. */
 final class HomeState {
     private HomeState() {}
 
     enum Phase { OFF, WIFI_SETTINGS, STARTING, SHARING }
-    enum Top { NOTHING, REQUEST, TROUBLE }
-    enum Stage { WAITING, JOINED, ASKING, CONNECTED }
 
     static Phase phase(boolean running, boolean ready, boolean leavingForSettings, boolean starting) {
         if (ready) return Phase.SHARING;
         if (running) return Phase.STARTING;
         return leavingForSettings ? Phase.WIFI_SETTINGS : starting ? Phase.STARTING : Phase.OFF;
+    }
+
+    /** The words at the top of the home screen and the one action below them. */
+    static final class Home {
+        final String title, sentence;
+        final Trouble.Fix fix;
+
+        private Home(String title, String sentence, Trouble.Fix fix) {
+            this.title = title;
+            this.sentence = sentence;
+            this.fix = fix;
+        }
+    }
+
+    /**
+     * A problem takes the place of the usual words. A sentence is there only when a person has to act.
+     * After Android reopened the Wi-Fi, every device needs a new approval.
+     */
+    static Home home(Phase phase, Trouble trouble, boolean reopened, boolean korean) {
+        if (phase == Phase.STARTING) return new Home(reopened ? korean ? "전용 Wi-Fi를 복구하는 중" : "Restoring the private Wi-Fi"
+                : korean ? "시작하는 중" : "Starting", "", Trouble.Fix.NONE);
+        if (trouble != null) return new Home(trouble.title(korean), trouble.detail(korean), trouble.fix);
+        if (phase != Phase.SHARING) return new Home(korean ? "공유 꺼짐" : "Sharing is off", "", Trouble.Fix.START);
+        return new Home(korean ? "공유 중" : "Sharing",
+                reopened ? korean ? "기기를 다시 승인하세요." : "Approve your devices again." : "", Trouble.Fix.NONE);
+    }
+
+    static String name(NetworkPolicy.Client client, boolean korean) {
+        if (client.mac != null) return (client.temporary ? korean ? "노트북 " : "Laptop " : "Mac ") + MacTrust.code(client.mac).substring(0, 4);
+        if (client.scope == NetworkPolicy.Scope.FULL) return korean ? "노트북" : "Laptop";
+        return korean ? "다른 기기" : "Other device";
+    }
+
+    /** Only what is not the usual case. */
+    static String exception(NetworkPolicy.Client client, boolean korean) {
+        if (client.state == NetworkPolicy.DENIED) return korean ? "차단됨" : "Blocked";
+        return client.scope == NetworkPolicy.Scope.WEB ? korean ? "웹 전용" : "Web only" : "";
+    }
+
+    static String asks(NetworkPolicy.Client client, boolean korean) {
+        if (client.mac == null) return korean ? "다른 기기가 웹 사용을 요청해요" : "A device asks to use the web";
+        if (client.temporary) return korean ? "노트북이 연결을 요청해요" : "A laptop asks to connect";
+        return korean ? "Mac이 연결을 요청해요" : "A Mac asks to connect";
     }
 
     /** The oldest request comes first, so a later one never moves under a finger about to tap Allow. */
@@ -57,19 +98,6 @@ final class HomeState {
         return client.state == NetworkPolicy.ALLOWED && !client.needsApproval();
     }
 
-    static int connected(List<NetworkPolicy.Client> clients) {
-        int count = 0;
-        for (NetworkPolicy.Client client : clients) if (connected(client)) count++;
-        return count;
-    }
-
-    /** True while a laptop sends every app through this phone. */
-    static boolean everyApp(List<NetworkPolicy.Client> clients) {
-        for (NetworkPolicy.Client client : clients)
-            if (connected(client) && client.scope == NetworkPolicy.Scope.FULL) return true;
-        return false;
-    }
-
     /** Problems on the live path, the one that stops everything first. */
     static List<Trouble> troubles(boolean quotaUsed, boolean checking, boolean offline, boolean discoveryFailed) {
         List<Trouble> found = new ArrayList<>();
@@ -78,12 +106,6 @@ final class HomeState {
         if (offline) found.add(Trouble.NO_INTERNET);
         if (discoveryFailed) found.add(Trouble.DISCOVERY);
         return found;
-    }
-
-    /** A request takes the top unless the used-up limit would refuse the approval anyway. */
-    static Top top(boolean request, List<Trouble> troubles) {
-        if (request && !troubles.contains(Trouble.QUOTA)) return Top.REQUEST;
-        return troubles.isEmpty() ? Top.NOTHING : Top.TROUBLE;
     }
 
     static boolean mayAllow(List<Trouble> troubles) {
@@ -112,15 +134,6 @@ final class HomeState {
             if (connected(client) && (phone ? !laptop : laptop || !allApps) && !before.contains(device(client))) return client;
         }
         return null;
-    }
-
-    /** Any other device leaves the steps on the screen. A joined count below zero means that Android does not report it. */
-    static Stage stage(List<NetworkPolicy.Client> clients, Set<String> before, boolean phone, boolean allApps, int joined, int joinedBefore) {
-        if (request(clients) != null) return Stage.ASKING;
-        if (added(clients, before, phone, allApps) != null) return Stage.CONNECTED;
-        int known = 0;
-        for (NetworkPolicy.Client client : clients) if (client.state != NetworkPolicy.DENIED) known++;
-        return joined >= 0 && joined > Math.max(joinedBefore, known) ? Stage.JOINED : Stage.WAITING;
     }
 
     /** Ignore taps for a moment after other buttons take the same place on the screen. */

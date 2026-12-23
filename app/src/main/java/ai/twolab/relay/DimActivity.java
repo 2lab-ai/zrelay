@@ -7,7 +7,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
@@ -21,7 +20,6 @@ public final class DimActivity extends Activity {
     private static final long MOVE = 30_000;
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
-    private final HomeState.Speed speed = new HomeState.Speed();
     private FrameLayout frame;
     private TextView words;
     private boolean korean;
@@ -80,17 +78,10 @@ public final class DimActivity extends Activity {
         if (r == null || r.address.isEmpty() || !r.dims()) return false;
         List<NetworkPolicy.Client> clients = r.clients();
         List<Trouble> troubles = HomeState.troubles(r.remainingBytes() == 0, r.checking(), r.offline(), r.discoveryFailed);
-        long rx = 0, tx = 0, now = SystemClock.elapsedRealtime();
+        long now = SystemClock.elapsedRealtime();
         if (RelayScreen.dimmer.news(r.session(), clients, troubles, now)) return false;
-        for (NetworkPolicy.Client c : clients) { rx += c.rx; tx += c.tx; }
-        speed.sample(rx, tx, now);
-        int connected = HomeState.connected(clients);
-        String state = HomeState.request(clients) != null ? tr("Approval needed", "승인이 필요해요")
-                : troubles.isEmpty() ? tr("Sharing", "공유 중") : troubles.get(0).title(korean);
-        RelayScreen.set(words, state + "  ·  " + (connected == 1 ? tr("1 device", "기기 1대")
-                : tr(connected + " devices", "기기 " + connected + "대"))
-                + "\n↓ " + RelayScreen.size(speed.down()) + "/s   ↑ " + RelayScreen.size(speed.up()) + "/s"
-                + "\n" + tr("Tap to return", "누르면 돌아가요"));
+        NetworkPolicy.Client request = HomeState.request(clients);
+        RelayScreen.set(words, request != null ? HomeState.asks(request, korean) : troubles.isEmpty() ? tr("Sharing", "공유 중") : troubles.get(0).title(korean));
         if (moved > 0 && now - moved >= MOVE) move();
         return true;
     }

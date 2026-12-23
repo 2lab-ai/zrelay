@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Supplier;
 
 /** Edits a draft. A bar with Save and Discard stays in view while anything differs from the saved settings. */
 public final class SettingsActivity extends RelayScreen {
@@ -34,12 +35,11 @@ public final class SettingsActivity extends RelayScreen {
     private EditText port, idle, stop, budget, name, pass, maxSessions;
     private Switch dim, keepAwake, allApps, discovery, page, http, https, extended, randomWifi, splice;
     private RadioGroup language;
-    private LinearLayout advanced, savedWifi, macs, battery;
-    private Button advancedToggle, saveButton, discardButton;
+    private LinearLayout advanced, savedWifi, macs, battery, expert;
+    private Button saveButton, discardButton;
     private String savedName = "", savedForm = "";
     private RelaySettings loaded;
     private boolean filling, saving, open;
-    private Thread comparison;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -47,58 +47,54 @@ public final class SettingsActivity extends RelayScreen {
         loaded = RelaySettings.load(this);
         heading(tr("Settings", "설정"));
 
-        LinearLayout speed = card(tr("Speed and battery", "속도와 배터리"), 2);
-        dim = stayOn(speed, 8);
+        section(tr("Speed and battery", "속도와 배터리"), 0);
+        dim = toggle(content, tr("Keep the screen on, dimmed", "화면을 켠 채 어둡게"), () -> tr(
+                "The connection can slow down when the screen is off, but keeping it on uses more battery and leaves the phone unlocked.",
+                "화면이 꺼지면 연결이 느려질 수 있지만, 켜 두면 배터리를 더 쓰고 휴대폰이 잠기지 않아요."));
         dim.setId(21);
-        keepAwake = toggle(speed, tr("Keep sharing when locked", "잠금 상태에서 공유 유지"),
-                tr("Traffic goes on with the screen off. Android can also reopen saved Wi-Fi after a drop when no data limit or stop timer is set. Devices then need a new approval.",
-                        "화면이 꺼져도 통신이 이어져요. 데이터 한도와 자동 종료가 없으면 끊긴 뒤 Android가 저장된 Wi-Fi를 다시 열 수 있어요. 그때는 기기를 다시 승인해야 해요."), 8);
+        keepAwake = toggle(content, tr("Keep sharing when locked", "잠금 상태에서 공유 유지"), () -> tr(
+                "Without a data limit or stop timer, Android can also reopen the saved Wi-Fi after a drop. Devices then need a new approval.",
+                "데이터 한도와 자동 종료가 없으면 끊긴 뒤 Android가 저장된 Wi-Fi를 다시 열 수 있어요. 그때는 기기를 다시 승인해야 해요."));
         keepAwake.setId(14);
-        LinearLayout phone = rows(speed);
-        battery = item(phone, 0, tr("Allow background use", "백그라운드 사용 허용"), "", v -> batteryExemption());
-        if ("samsung".equalsIgnoreCase(Build.MANUFACTURER)) {
-            divider(phone);
-            item(phone, 0, tr("Never sleeping apps", "절전 예외 앱 열기"), tr("Add zRelay there if sharing stops after lock", "잠근 뒤 끊기면 zRelay를 추가하세요"), v -> galaxySettings());
-        }
-        divider(phone);
-        item(phone, 0, tr("Connection history", "연결 기록"), tr("When sharing started, stopped or dropped", "공유가 시작되고 끊긴 시각"),
-                v -> startActivity(new Intent(this, HistoryActivity.class)));
+        battery = row(content, true, 0);
+        item(battery, tr("Allow background use", "백그라운드 사용 허용"), "", v -> batteryExemption());
+        if ("samsung".equalsIgnoreCase(Build.MANUFACTURER))
+            item(content, tr("Add zRelay to Never sleeping apps", "절전 예외 앱에 zRelay 추가"), "", v -> galaxySettings());
+        item(content, tr("Connection history", "연결 기록"), "", v -> startActivity(new Intent(this, HistoryActivity.class)));
 
-        LinearLayout people = card(tr("Who may connect", "연결할 수 있는 기기"), 14);
-        text(people, tr("Every new device needs your approval.", "새 기기는 항상 승인을 받아요."), 14, muted, false, 8);
-        allApps = toggle(people, tr("All apps on laptops", "노트북의 모든 앱"),
-                tr("An approved laptop uses this phone for every app. Off: web browsing only.",
-                        "승인한 노트북의 모든 앱이 휴대폰 인터넷을 써요. 끄면 웹만 쓸 수 있어요."), 8);
-        idle = number(people, tr("End an approval after", "승인 자동 만료"),
-                tr("Minutes without traffic. 0 keeps it until sharing ends. Set this if devices change often: a new device can receive an approved address.",
-                        "통신이 없는 시간(분). 0이면 공유가 끝날 때까지 유지돼요. 새 기기가 승인된 주소를 받을 수 있으니 기기가 자주 바뀌면 설정하세요."), 7);
-        stop = number(people, tr("Stop sharing after", "공유 자동 종료"), tr("Minutes. 0 shares until you stop.", "분. 0이면 직접 끌 때까지 공유해요."), 8);
-        macs = row(people, true, 0);
+        section(tr("Who may connect", "연결할 수 있는 기기"), 28);
+        allApps = toggle(content, tr("All apps on laptops", "노트북의 모든 앱"), () -> tr(
+                "An approved laptop uses this phone for every app. Off: web browsing only.", "승인한 노트북의 모든 앱이 휴대폰 인터넷을 써요. 끄면 웹만 쓸 수 있어요."));
+        idle = number(tr("End an approval after (minutes)", "승인 자동 만료(분)"), 7, () -> tr(
+                "Ends an approval after this time without traffic. A new device can receive an approved address, so set it if devices change often.",
+                "이 시간 동안 통신이 없으면 승인이 끝나요. 새 기기가 승인된 주소를 받을 수 있으니 기기가 자주 바뀌면 설정하세요."));
+        macs = row(content, true, 0);
 
-        LinearLayout traffic = card(tr("Data limit", "데이터 한도"), 14);
-        budget = number(traffic, tr("Limit per session", "한 번에 공유할 양"),
-                tr("MB for all devices, uploads and downloads. 0 means no limit. Your carrier may count differently.",
-                        "MB. 모든 기기의 송수신을 더해요. 0이면 제한이 없어요. 통신사 집계와 다를 수 있어요."), 11);
+        section(tr("Limits", "한도"), 28);
+        budget = number(tr("Data limit (MB)", "데이터 한도(MB)"), 11, () -> tr(
+                "Uploads and downloads of all devices in one session. Your carrier may count differently.", "한 번 공유하는 동안 모든 기기가 주고받은 양이에요. 통신사 집계와 다를 수 있어요."));
+        stop = number(tr("Stop sharing after (minutes)", "공유 자동 종료(분)"), 8, null);
 
-        LinearLayout wifi = card(tr("Wi-Fi name and password", "Wi-Fi 이름과 암호"), 14);
-        savedWifi = row(wifi, true, 0);
-        text(savedWifi, savedName.isEmpty() ? tr("Leave both empty and zRelay creates them the first time you share.", "비워 두면 처음 공유할 때 자동으로 만들어요.")
-                : tr("Devices rejoin with the same name and password. The password is encrypted on this phone. Leave it empty to keep it.", "기기가 같은 이름과 암호로 다시 연결돼요. 암호는 이 휴대폰에 암호화해 저장해요. 그대로 쓰려면 비워 두세요."), 14, muted, false, 8);
-        name = field(savedWifi, tr("Wi-Fi name", "Wi-Fi 이름"), tr("1–32 characters", "1~32자"), false, 9);
-        pass = field(savedWifi, tr("Password", "암호"), savedName.isEmpty() ? tr("8–63 characters", "8~63자") : tr("Saved", "저장됨"), true, 10);
+        String wifi = tr("Wi-Fi name and password", "Wi-Fi 이름과 암호");
+        info(section(wifi, 28), wifi, () -> (savedName.isEmpty()
+                ? tr("Leave both empty and zRelay creates them the first time you share. ", "비워 두면 처음 공유할 때 자동으로 만들어요. ")
+                : tr("Leave the password empty to keep it. ", "암호를 비워 두면 그대로 써요. ")) + tr(
+                "Devices rejoin with the same name and password. The password is encrypted on this phone.\n\nAndroid adds DIRECT-zR- to a name that does not start with DIRECT-XX and may shorten it to 32 characters.",
+                "기기가 같은 이름과 암호로 다시 연결돼요. 암호는 이 휴대폰에 암호화해 저장해요.\n\nDIRECT-XX로 시작하지 않는 이름 앞에는 DIRECT-zR-이 붙고, 32자까지 잘릴 수 있어요."));
+        savedWifi = row(content, true, 0);
+        name = field(savedWifi, tr("Wi-Fi name", "Wi-Fi 이름"), "", false, 9);
+        pass = field(savedWifi, tr("Password", "암호"), savedName.isEmpty() ? "" : tr("Saved", "저장됨"), true, 10);
         pass.setOnFocusChangeListener((v, focus) -> { if (focus) secure(); });
-        button(savedWifi, tr("New password", "새 암호 만들기"), soft, ink, v -> newPassword());
-        text(savedWifi, tr("Android adds DIRECT-zR- to a name that does not start with DIRECT-XX and may shorten it to 32 characters.", "DIRECT-XX로 시작하지 않는 이름 앞에는 DIRECT-zR-이 붙고, 32자까지 잘릴 수 있어요."), 14, muted, false, 12);
-        randomWifi = toggle(wifi, tr("Use temporary Android hotspot", "Android 임시 핫스팟 사용"),
-                tr("Only if the private Wi-Fi does not open. Android picks a new name and password each time.",
-                        "전용 Wi-Fi가 열리지 않을 때만 켜세요. 매번 새 이름과 암호를 써요."), 10);
+        button(savedWifi, tr("New password", "새 암호 만들기"), v -> newPassword());
+        randomWifi = toggle(content, tr("Use temporary Android hotspot", "Android 임시 핫스팟 사용"), () -> tr(
+                "Only if the private Wi-Fi does not open. Android picks a new name and password each time.", "전용 Wi-Fi가 열리지 않을 때만 켜세요. 매번 새 이름과 암호를 써요."));
         randomWifi.setId(15);
 
-        LinearLayout locale = card(tr("Language", "언어"), 14);
+        section(tr("Language", "언어"), 28);
         language = new RadioGroup(this);
         language.setOrientation(stacked() ? RadioGroup.VERTICAL : RadioGroup.HORIZONTAL);
         language.setBaselineAligned(false);
-        locale.addView(language, new LinearLayout.LayoutParams(-1, -2));
+        content.addView(language, new LinearLayout.LayoutParams(-1, -2));
         for (int id = 12; id <= 13; id++) {
             RadioButton choice = new RadioButton(this);
             choice.setId(id);
@@ -107,37 +103,27 @@ public final class SettingsActivity extends RelayScreen {
             choice.setTextSize(16);
             flow(choice);
             choice.setMinHeight(dp(52));
+            choice.setTranslationX(-dp(6)); // The symbol has a margin of its own.
             language.addView(choice, stacked() ? new RadioGroup.LayoutParams(-1, -2) : new RadioGroup.LayoutParams(0, -2, 1));
         }
 
-        LinearLayout expert = card(tr("Advanced", "고급"), 14);
-        text(expert, tr("Protocols, ports and transfers. Most people never need these.", "프로토콜, 포트, 전송 방식이에요. 대부분은 바꿀 필요가 없어요."), 14, muted, false, 8);
-        advancedToggle = button(expert, "", soft, ink, v -> showAdvanced(!open));
-        ((LinearLayout.LayoutParams) advancedToggle.getLayoutParams()).topMargin = dp(14);
-        advanced = row(expert, true, 0);
+        expert = item(content, tr("Advanced", "고급"), "", v -> showAdvanced(!open));
+        ((LinearLayout.LayoutParams) expert.getLayoutParams()).topMargin = dp(28);
+        advanced = row(content, true, 0);
         drawAdvanced();
+        item(content, tr("Privacy policy", "개인정보 처리방침"), "", v -> openPrivacy());
+        item(content, tr("Our manifesto", "사용자 권리 선언"), "", v -> startActivity(new Intent(this, ManifestoActivity.class)));
+        text(content, "zRelay " + version(), 14, muted, false, 18);
 
-        LinearLayout about = list(content, 14);
-        item(about, 0, tr("Privacy policy", "개인정보 처리방침"), "", v -> openPrivacy());
-        divider(about);
-        item(about, 0, tr("Our manifesto", "사용자 권리 선언"), "", v -> startActivity(new Intent(this, ManifestoActivity.class)));
-        text(content, "2lab.ai  ·  zRelay " + version(), 14, muted, false, 18);
-
-        LinearLayout answers = row(dock, true, 0);
-        TextView unsaved = text(answers, RelayService.running == null ? tr("You have unsaved changes.", "저장하지 않은 변경이 있어요.")
-                : tr("Unsaved. The dimmed screen and the language apply at once, the rest next time you share.", "저장하지 않았어요. 어두운 화면과 언어는 바로, 나머지는 다음 공유부터 적용돼요."), 14, ink, false, 0);
-        if (low()) unsaved.setVisibility(View.GONE);
-        LinearLayout pair = row(answers, false, low() ? 0 : 10);
-        discardButton = button(pair, tr("Discard", "되돌리기"), soft, ink, v -> {
+        LinearLayout answers = row(dock, false, 0);
+        discardButton = button(answers, tr("Discard", "되돌리기"), v -> {
             populate(loaded);
             restoreNames();
             savedForm = form();
             changed();
         });
-        saveButton = button(pair, tr("Save", "저장"), ink, surface, v -> save());
-        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) saveButton.getLayoutParams();
-        p.width = 0;
-        p.weight = 1;
+        saveButton = primary(answers, tr("Save", "저장"), v -> save());
+        stretch(saveButton);
 
         // Linked choices come last, after every view exists.
         allApps.setOnCheckedChangeListener((v, on) -> {
@@ -206,70 +192,57 @@ public final class SettingsActivity extends RelayScreen {
     }
 
     private void drawAdvanced() {
-        section(tr("Web proxy", "웹 프록시"));
-        http = toggle(advanced, "HTTP  ·  80", tr("Plain HTTP can expose addresses, passwords and page contents. Turn it off for HTTPS only.",
-                "일반 HTTP는 주소와 비밀번호, 페이지 내용이 노출될 수 있어요. HTTPS만 허용하려면 끄세요."), 4);
+        http = toggle(advanced, "HTTP", () -> tr("Plain HTTP can expose addresses, passwords and page contents. Turn it off for HTTPS only.",
+                "일반 HTTP는 주소와 비밀번호, 페이지 내용이 노출될 수 있어요. HTTPS만 허용하려면 끄세요."));
         http.setId(4);
-        https = toggle(advanced, "HTTPS  ·  443", "", 0);
+        https = toggle(advanced, "HTTPS", null);
         https.setId(5);
-        port = number(advanced, tr("Port", "포트"), tr("1024–65535, not 48787", "1024~65535, 48787 제외"), 3);
-
-        section(tr("Laptop setup", "노트북 연결"));
-        discovery = toggle(advanced, tr("Auto proxy discovery", "프록시 자동 검색"),
-                tr("Connect finds this phone by its public key on the private Wi-Fi. zRelay also serves /wpad.dat on port 80 when it is free.",
-                        "전용 Wi-Fi에서 앱의 공개 키로 Connect가 이 휴대폰을 찾아요. 80번 포트를 쓸 수 있으면 /wpad.dat도 제공해요."), 4);
+        port = number(advanced, tr("Port", "포트"), 3, null);
+        discovery = toggle(advanced, tr("Auto proxy discovery", "프록시 자동 검색"), () -> {
+            RelayService r = RelayService.running;
+            return tr("Connect finds this phone by its public key on the private Wi-Fi. zRelay also serves /wpad.dat on port 80 when it is free.",
+                    "전용 Wi-Fi에서 앱의 공개 키로 Connect가 이 휴대폰을 찾아요. 80번 포트를 쓸 수 있으면 /wpad.dat도 제공해요.")
+                    + (r == null || r.address.isEmpty() || !r.options.discovery ? "" : r.wpadListening()
+                    ? tr("\n\nPort 80 works now.", "\n\n지금 80번 포트를 쓰고 있어요.") : tr("\n\nPort 80 is not available now.", "\n\n지금은 80번 포트를 쓸 수 없어요."));
+        });
         discovery.setId(1);
-        page = toggle(advanced, tr("Open the setup page", "연결 안내 자동 열기"), "", 0);
+        page = toggle(advanced, tr("Open the setup page", "연결 안내 자동 열기"), null);
         page.setId(2);
-        extended = toggle(advanced, tr("TCP, UDP and ping", "TCP·UDP와 ping"),
-                tr("An approved laptop can reach ports 1–65535 and ping (ICMP Echo) on public hosts, including 80 and 443 whatever the web settings are. With discovery off, you approve the laptop by hand. Use encrypted connections.",
-                        "승인한 노트북이 공인 주소의 1~65535번 포트와 ping(ICMP Echo)을 써요. 웹 설정과 관계없이 80번과 443번도 포함돼요. 자동 검색이 꺼져 있으면 노트북을 따로 승인해요. 암호화된 연결을 쓰세요."), 0);
+        extended = toggle(advanced, tr("TCP, UDP and ping", "TCP·UDP와 ping"), () -> tr(
+                "An approved laptop can reach ports 1–65535 and ping (ICMP Echo) on public hosts, including 80 and 443 whatever the web settings are. With discovery off, you approve the laptop by hand. Use encrypted connections.",
+                "승인한 노트북이 공인 주소의 1~65535번 포트와 ping(ICMP Echo)을 써요. 웹 설정과 관계없이 80번과 443번도 포함돼요. 자동 검색이 꺼져 있으면 노트북을 따로 승인해요. 암호화된 연결을 쓰세요."));
         extended.setId(18);
-
-        section(tr("Connections and transfers", "연결과 전송"));
-        maxSessions = number(advanced, tr("Connections at once", "동시 연결 수"),
-                tr(LocalProxy.MIN_SESSIONS + "–" + LocalProxy.MAX_SESSIONS + " for all devices. Direct connections stop at 192. Your phone may support fewer.",
-                        LocalProxy.MIN_SESSIONS + "~" + LocalProxy.MAX_SESSIONS + ", 모든 기기 합계. 직접 연결은 192개까지예요. 휴대폰에 따라 더 적을 수 있어요."), 16);
-        splice = toggle(advanced, tr("Kernel transfer (splice)", "커널 전송(splice)"),
-                tr("Copies less data in large transfers. A data limit or an unsupported phone uses the standard transfer.",
-                        "큰 파일을 보낼 때 복사를 줄여요. 데이터 한도를 쓰거나 지원하지 않는 휴대폰에서는 일반 전송을 써요."), 8);
+        maxSessions = number(advanced, tr("Connections at once", "동시 연결 수"), 16, () -> tr(
+                "For all devices together. Direct connections stop at 192. Your phone may support fewer.", "모든 기기 합계예요. 직접 연결은 192개까지예요. 휴대폰에 따라 더 적을 수 있어요."));
+        splice = toggle(advanced, tr("Faster file transfers", "빠른 파일 전송"), () -> {
+            RelayService r = RelayService.running;
+            String now = r == null ? "" : r.fastTransfers();
+            return tr("Copies less data in large transfers. A data limit or an unsupported phone uses the standard transfer.",
+                    "큰 파일을 보낼 때 복사를 줄여요. 데이터 한도를 쓰거나 지원하지 않는 휴대폰에서는 일반 전송을 써요.") + (now.isEmpty() ? "" : "\n\n" + now);
+        });
         splice.setId(17);
-        Button compare = button(advanced, tr("Compare on this phone", "이 휴대폰에서 속도 비교"), soft, ink, v -> {});
-        TextView result = text(advanced, tr("Local test only. No mobile data used.", "휴대폰 안에서만 재요. 모바일 데이터는 쓰지 않아요."), 14, muted, false, 8);
-        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        compare.setOnClickListener(v -> comparePaths(compare, result));
-
-        section(tr("Reset", "초기화"));
-        button(advanced, tr("Restore defaults", "기본값으로 돌리기"), soft, ink, v -> {
+        ((LinearLayout.LayoutParams) button(advanced, tr("Restore defaults", "기본값으로 돌리기"), v -> {
             // The language and the Wi-Fi name and password are personal. They stay.
             boolean ko = koreanChosen();
             populate(RelaySettings.DEFAULT);
             language.check(ko ? 13 : 12);
             changed();
             show(tr("Defaults filled in. Save to keep them.", "기본값을 채웠어요. 저장해야 적용돼요."));
-        });
+        }).getLayoutParams()).bottomMargin = dp(20);
     }
-
-    private void section(String title) { text(advanced, title, 17, ink, true, 24); }
 
     private void showAdvanced(boolean show) {
         open = show;
         advanced.setVisibility(show ? View.VISIBLE : View.GONE);
-        advancedToggle.setText(show ? tr("Hide advanced settings", "고급 설정 접기") : tr("Show advanced settings", "고급 설정 펼치기"));
+        expert.getChildAt(1).setRotation(show ? 90 : 0);
+        expert.setStateDescription(show ? tr("Open", "펼쳐짐") : tr("Closed", "접힘"));
     }
 
-    private LinearLayout card(String title, int top) {
-        LinearLayout box = block(content, surface, top);
-        text(box, title, 19, ink, true, 0);
-        return box;
-    }
-
-    /** Tappable lines inside a card. */
-    private LinearLayout rows(LinearLayout box) {
-        LinearLayout v = row(box, true, 12);
-        v.setBackground(bg(soft, 12));
-        v.setClipToOutline(true);
-        return v;
+    private LinearLayout section(String title, int top) {
+        LinearLayout line = row(content, false, top);
+        line.setMinimumHeight(dp(48));
+        text(line, title, 18, ink, true, 0);
+        return line;
     }
 
     private String version() {
@@ -300,9 +273,9 @@ public final class SettingsActivity extends RelayScreen {
         if (saving) return;
         if (!dirty()) { finish(); return; }
         Sheet s = new Sheet(tr("Save your changes?", "변경을 저장할까요?"));
-        s.button(tr("Save", "저장"), true, this::save);
-        s.button(tr("Discard", "저장 안 함"), false, this::finish);
-        s.button(tr("Keep editing", "계속 수정"), false, null);
+        s.primary(tr("Save", "저장"), this::save);
+        s.button(tr("Discard", "저장 안 함"), this::finish);
+        s.button(tr("Keep editing", "계속 수정"), null);
         s.show();
     }
 
@@ -332,12 +305,15 @@ public final class SettingsActivity extends RelayScreen {
         http.setChecked(s.http);
         https.setChecked(s.https);
         splice.setChecked(s.splice);
-        budget.setText(String.valueOf(s.budgetMB));
-        idle.setText(String.valueOf(s.idleMinutes));
-        stop.setText(String.valueOf(s.stopMinutes));
+        budget.setText(off(s.budgetMB));
+        idle.setText(off(s.idleMinutes));
+        stop.setText(off(s.stopMinutes));
         randomWifi.setChecked(s.randomWifi);
         filling = false;
     }
+
+    /** An empty field shows Off. */
+    private static String off(int value) { return value == 0 ? "" : String.valueOf(value); }
 
     private void restoreNames() {
         name.setText(savedName);
@@ -382,9 +358,9 @@ public final class SettingsActivity extends RelayScreen {
         if (sessions < 0) return;
         int cap = read(budget, 0, 999999, tr("Data limit (MB)", "데이터 한도(MB)"));
         if (cap < 0) return;
-        int timeout = read(idle, 0, 1440, tr("Approval time (minutes)", "승인 만료 시간(분)"));
+        int timeout = read(idle, 0, 1440, tr("End an approval after (minutes)", "승인 자동 만료(분)"));
         if (timeout < 0) return;
-        int duration = read(stop, 0, 1440, tr("Stop timer (minutes)", "자동 종료 시간(분)"));
+        int duration = read(stop, 0, 1440, tr("Stop sharing after (minutes)", "공유 자동 종료(분)"));
         if (duration < 0) return;
         String ssid = name.getText().toString(), password = pass.getText().toString();
         if (randomWifi.isChecked()) { ssid = ""; password = ""; }
@@ -434,7 +410,8 @@ public final class SettingsActivity extends RelayScreen {
 
     private int read(EditText field, int low, int high, String label) {
         try {
-            int n = Integer.parseInt(field.getText().toString());
+            String typed = field.getText().toString();
+            int n = typed.isEmpty() && low == 0 ? 0 : Integer.parseInt(typed);
             if (n >= low && n <= high) return n;
         } catch (NumberFormatException ignored) { /* Same message for text and range. */ }
         fail(field, tr(label + ": " + low + " to " + high, label + ": " + low + "~" + high));
@@ -452,7 +429,7 @@ public final class SettingsActivity extends RelayScreen {
 
     // Fields.
 
-    private EditText edit(int id, int type, String label) {
+    private EditText edit(int id, int type) {
         EditText v = new EditText(this);
         v.setId(id);
         v.setSingleLine();
@@ -472,25 +449,34 @@ public final class SettingsActivity extends RelayScreen {
         return v;
     }
 
-    private EditText number(LinearLayout box, String label, String hint, int id) {
-        LinearLayout line = row(box, largeText(), 16);
-        TextView title = text(line, label, 16, ink, false, 0);
-        title.setLabelFor(id);
-        EditText v = edit(id, InputType.TYPE_CLASS_NUMBER, label);
+    private EditText number(String label, int id, Supplier<String> about) {
+        EditText v = number(content, label, id, about);
+        v.setHint(tr("Off", "끔"));
+        return v;
+    }
+
+    /** A name, its value and the info symbol. Rows without one keep its room. */
+    private EditText number(LinearLayout box, String label, int id, Supplier<String> about) {
+        LinearLayout line = row(box, false, 0);
+        LinearLayout pair = row(line, largeText(), 0);
+        stretch(pair);
+        pair.setMinimumHeight(dp(64));
+        text(pair, label, 16, ink, false, 0).setLabelFor(id);
+        EditText v = edit(id, InputType.TYPE_CLASS_NUMBER);
         v.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(largeText() ? -1 : dp(104), -2);
-        if (largeText()) p.topMargin = dp(8);
+        if (largeText()) p.topMargin = p.bottomMargin = dp(8);
         else p.leftMargin = dp(12);
-        line.addView(v, p);
-        text(box, hint, 14, muted, false, 8);
+        pair.addView(v, p);
+        if (about == null) line.setPadding(0, 0, dp(48), 0);
+        else info(line, label, about);
         return v;
     }
 
     private EditText field(LinearLayout box, String label, String hint, boolean secret, int id) {
-        TextView title = text(box, label, 16, ink, false, 16);
-        title.setLabelFor(id);
+        text(box, label, 16, ink, false, box.getChildCount() == 0 ? 4 : 16).setLabelFor(id);
         EditText v = edit(id, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                | (secret ? InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_TEXT_VARIATION_NORMAL), label);
+                | (secret ? InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_TEXT_VARIATION_NORMAL));
         v.setHint(hint);
         // Keep Wi-Fi credentials out of Android saved instance state.
         v.setSaveEnabled(false);
@@ -506,13 +492,16 @@ public final class SettingsActivity extends RelayScreen {
         macs.removeAllViews();
         Set<String> keys = new TreeSet<>(new RememberedMacs(this).keys());
         if (keys.isEmpty()) return;
-        text(macs, tr("Remembered Macs", "기억한 Mac"), 17, ink, true, 24);
-        text(macs, tr("They connect without asking. Forgetting a Mac also blocks its current connection.",
-                "묻지 않고 연결돼요. 잊으면 지금 연결도 차단해요."), 14, muted, false, 8);
+        LinearLayout title = row(macs, false, 12);
+        text(title, tr("Remembered Macs", "기억한 Mac"), 16, ink, true, 0);
+        info(title, tr("Remembered Macs", "기억한 Mac"), () -> tr("They connect without asking. Forgetting a Mac also blocks its current connection.",
+                "묻지 않고 연결돼요. 잊으면 지금 연결도 차단해요."));
         for (String key : keys) {
-            LinearLayout line = row(macs, false, 10);
-            text(line, MacTrust.code(key), 16, ink, true, 0).setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            button(line, tr("Forget", "잊기"), soft, ink, v -> {
+            LinearLayout line = row(macs, false, 8);
+            TextView code = text(line, MacTrust.code(key), 16, ink, false, 0);
+            code.setTypeface(Typeface.MONOSPACE);
+            oneLine(code, 16, 25);
+            button(line, tr("Forget", "잊기"), v -> {
                 RelayService live = RelayService.running;
                 if (live != null) live.forget(key);
                 else new RememberedMacs(this).update(key, false);
@@ -531,7 +520,7 @@ public final class SettingsActivity extends RelayScreen {
     private void batteryExemption() {
         Intent list = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
         Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:" + getPackageName()));
-        if (!(exempt() ? open(list, appDetails()) : open(ask, list, appDetails())))
+        if (!open(ask, list, appDetails()))
             show(tr("Open Settings → Apps → zRelay → Battery.", "설정 → 애플리케이션 → zRelay → 배터리를 여세요."));
     }
 
@@ -557,38 +546,6 @@ public final class SettingsActivity extends RelayScreen {
         super.onResume();
         refresh();
         drawMacs();
-        detail(battery, exempt() ? tr("Allowed", "허용됨") : tr("Not allowed. Android may stop sharing after lock.", "허용 안 됨. 잠근 뒤 Android가 공유를 멈출 수 있어요."));
-    }
-
-    private void comparePaths(Button button, TextView result) {
-        if (comparison != null) return;
-        button.setEnabled(false);
-        result.setText(tr("Comparing local transfers…", "휴대폰 안에서 속도를 비교하고 있어요…"));
-        comparison = new Thread(() -> {
-            String summary;
-            try {
-                LocalProxy.Kernel kernel = KernelRelay.available();
-                if (kernel == null) throw new IOException("Unavailable");
-                RelayComparison.Result rates = RelayComparison.run(kernel);
-                summary = String.format(java.util.Locale.ROOT, tr(
-                        "Inside this phone, MiB/s\nStandard %.1f   Kernel %.1f\nInternet speed can differ.",
-                        "휴대폰 안에서 잰 값, MiB/s\n일반 %.1f   커널 %.1f\n인터넷 속도는 다를 수 있어요."), rates.standard, rates.splice);
-            } catch (Exception | LinkageError failed) {
-                summary = tr("Could not compare. The standard transfer still works.", "비교하지 못했어요. 일반 전송은 쓸 수 있어요.");
-            }
-            String message = summary;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                comparison = null;
-                result.setText(message);
-                button.setEnabled(true);
-            });
-        }, "zRelay-compare");
-        comparison.start();
-    }
-
-    @Override protected void onDestroy() {
-        if (comparison != null) comparison.interrupt();
-        super.onDestroy();
+        battery.setVisibility(exempt() ? View.GONE : View.VISIBLE);
     }
 }

@@ -131,10 +131,7 @@ public final class RelayService extends Service {
     void devicesChanged(){
         if(stopped.get())return;
         if(gate!=null){
-            int count=HomeState.connected(clients());
-            String text=count==0?tr("Sharing. No device connected yet.","공유 중이에요. 아직 연결된 기기가 없어요."):
-                    count==1?tr("Sharing with 1 device.","기기 1대에 공유 중이에요."):
-                    tr("Sharing with "+count+" devices.","기기 "+count+"대에 공유 중이에요.");
+            String text=tr("Sharing","공유 중");
             if(!text.equals(message)){message=text;notifyStatus();}
         }
         NetworkPolicy.Client next=HomeState.request(clients());
@@ -145,18 +142,16 @@ public final class RelayService extends Service {
                 announced=0;
             }else if(announced!=next.requestId){
                 announced=next.requestId;
-                notes.notify(REQUEST_ID,requestNotification(next,HomeState.waiting(clients())));
+                notes.notify(REQUEST_ID,requestNotification(next));
             }
         }catch(RuntimeException ignored){ /* The request stays on the home screen. */ }
     }
     // The answer needs a comparison, so the notification opens the request and never grants access.
-    private Notification requestNotification(NetworkPolicy.Client next,int waiting){
-        String body=(next.mac==null?"IP "+next.ip:MacTrust.code(next.mac)+"  ·  IP "+next.ip)
-                +(waiting>1?tr("\n"+(waiting-1)+" more waiting","\n"+(waiting-1)+"대가 더 기다려요"):"");
+    private Notification requestNotification(NetworkPolicy.Client next){
+        String body=(next.mac==null?"":tr("Device code ","기기 코드 ")+MacTrust.code(next.mac)+"\n")+"IP "+next.ip;
         return new Notification.Builder(this,REQUESTS).setSmallIcon(R.drawable.status)
-                .setContentTitle(RequestPanel.title(next,korean))
-                .setContentText(tr("Tap to compare and answer.","눌러서 비교하고 답하세요."))
-                .setStyle(new Notification.BigTextStyle().bigText(body+"\n"+tr("Tap to compare and answer.","눌러서 비교하고 답하세요.")))
+                .setContentTitle(HomeState.asks(next,korean)).setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body))
                 .setContentIntent(open(3,REQUEST)).setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_STATUS).build();
     }
@@ -166,11 +161,6 @@ public final class RelayService extends Service {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
                 PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }
-    /** Devices on the private Wi-Fi. A negative count means that Android does not report it. */
-    void joined(java.util.function.IntConsumer result){
-        if(direct==null||gate==null)result.accept(-1);else direct.joined(result);
-    }
-
     private final LinkGuard health = new LinkGuard();
     private boolean inFlight, repairing;
     private long lastGroupCheck;
@@ -353,7 +343,7 @@ public final class RelayService extends Service {
         discoveryReady=discoveryFailed=inFlight=groupUnavailable=false;
         local=null;
         attempts=0;
-        message=tr("Restoring the private Wi-Fi","전용 Wi-Fi를 복구하고 있어요")+"  ·  "+health.attempts()+"/3";
+        message=tr("Restoring the private Wi-Fi","전용 Wi-Fi를 복구하고 있어요");
         event("Retrying saved Wi-Fi ("+health.attempts()+"/3).","고정 Wi-Fi를 복구하고 있어요 ("+health.attempts()+"/3).");
         notifyStatus();
         ui.postDelayed(()->{
@@ -658,24 +648,16 @@ public final class RelayService extends Service {
         NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
         return cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
-    String routeLabel(){
-        Network n=cm.getActiveNetwork();
-        NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
-        if(cap==null||!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))return tr("No internet","인터넷 없음");
-        String type=cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)?"VPN":
-                cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi":
-                cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?tr("Mobile data","모바일 데이터"):
-                tr("Other network","기타 네트워크");
-        return type+(cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"":tr(", not confirmed",", 연결 미확인"));
-    }
-    String kernelSummary(){
+    /** Whether this session can use the faster transfer, and how much went that way. */
+    String fastTransfers(){
         LocalProxy current=proxy;
-        if(current==null||!options.splice)return tr("Standard transfer","일반 전송");
-        if(options.budgetMB>0)return tr("Standard transfer · data limit enabled","일반 전송 · 데이터 한도 적용 중");
-        if(!current.kernelEnabled())return tr("Standard transfer · splice unavailable","일반 전송 · splice 미지원");
-        long n=carriedKernel+current.kernelBytes(),retries=carriedFallback+current.fallbacks();
-        String label=tr("Kernel transfer","커널 전송")+"  ·  "+RelayScreen.size(n);
-        return retries==0?label:label+tr("  ·  Fallbacks ","  ·  일반 전송 전환 ")+retries;
+        if(current==null||!options.splice)return "";
+        if(options.budgetMB>0)return tr("This session uses the standard transfer because of its data limit.","이번 공유는 데이터 한도 때문에 일반 전송을 써요.");
+        if(!current.kernelEnabled())return tr("This phone does not support it.","이 휴대폰은 지원하지 않아요.");
+        String moved=RelayScreen.size(carriedKernel+current.kernelBytes());
+        long retries=carriedFallback+current.fallbacks();
+        return tr("This session sent "+moved+" this way.","이번 공유에서 "+moved+"를 이렇게 보냈어요.")
+                +(retries==0?"":tr(" It went back to the standard transfer "+retries+" times."," 일반 전송으로 "+retries+"번 돌아갔어요."));
     }
     String diagnostics(String ip){return proxy==null?"":proxy.diagnostics(ip);}
     // A binary OPEN contains one numeric address. Validate it against the

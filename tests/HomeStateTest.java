@@ -2,7 +2,6 @@ package ai.twolab.relay;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -39,12 +38,12 @@ public final class HomeStateTest {
         assert !p.approve(shown.ip,shown.mac) : "an answer for the old card is refused";
         assert HomeState.request(p.snapshot()).ip.equals(MAC) : "changed content moves behind the others";
         assert p.approve(MAC,null)&&p.set(THIRD,false);
-        assert HomeState.connected(p.snapshot())==1 : "blocked devices are not connected";
+        assert HomeState.connectedDevices(p.snapshot()).size()==1 : "blocked devices are not connected";
         assert HomeState.request(p.snapshot()).mac.equals(KEY)&&p.approve(PHONE,KEY);
-        assert HomeState.request(p.snapshot())==null&&HomeState.connected(p.snapshot())==2;
+        assert HomeState.request(p.snapshot())==null&&HomeState.connectedDevices(p.snapshot()).size()==2;
         // A web grant does not cover a Mac key that arrives later on the same address.
         assert p.identify(MAC,KEY.replace('a','b'),false);
-        assert HomeState.request(p.snapshot()).ip.equals(MAC)&&HomeState.connected(p.snapshot())==1;
+        assert HomeState.request(p.snapshot()).ip.equals(MAC)&&HomeState.connectedDevices(p.snapshot()).size()==1;
     }
 
     /** "+1 waiting" walks through the line. A choice lasts as long as that request waits. */
@@ -68,86 +67,120 @@ public final class HomeStateTest {
         assert HomeState.after(p.snapshot(),second.requestId).ip.equals(THIRD) : "a stale choice still leads to a live request";
     }
 
-    private static void cards() {
+    private static void problems() {
         for(int mask=0;mask<16;mask++){
             boolean quota=(mask&1)!=0,checking=(mask&2)!=0,offline=(mask&4)!=0,discovery=(mask&8)!=0;
             List<Trouble> found=HomeState.troubles(quota,checking,offline,discovery);
             assert found.size()==Integer.bitCount(mask);
-            assert !quota||found.get(0)==Trouble.QUOTA : "a used-up limit stops everything, so it leads";
-            assert HomeState.top(false,found)==(mask==0?HomeState.Top.NOTHING:HomeState.Top.TROUBLE);
-            assert HomeState.top(true,found)==(quota?HomeState.Top.TROUBLE:HomeState.Top.REQUEST)
-                    : "a request is on top unless the limit refuses every approval";
+            assert !quota||found.get(0)==Trouble.QUOTA : "a used-up limit stops everything, so the title names it";
             assert HomeState.mayAllow(found)==(!quota&&!checking);
         }
     }
 
     private static void wording() {
         for(Trouble t:Trouble.values())for(boolean ko:new boolean[]{true,false}){
-            assert !t.hop.name(ko).isEmpty()&&!t.title(ko).isEmpty()&&!t.detail(ko).isEmpty() : t;
+            assert !t.title(ko).isEmpty()&&t.detail(true).isEmpty()==t.detail(false).isEmpty() : t;
             assert t.fix==Trouble.Fix.NONE||!t.fix.label(ko).isEmpty() : t;
             for(String other:new String[]{"휴대전화","핸드폰","스마트폰"})assert !(t.title(ko)+t.detail(ko)).contains(other) : t;
         }
-        // Only a restriction by an owner and a check that ends by itself leave nothing to tap.
-        for(Trouble t:Trouble.values())
-            assert (t.fix==Trouble.Fix.NONE)==(t==Trouble.CHECKING||t==Trouble.WIFI_RESTRICTED) : t;
+        // Only a check that ends by itself leaves nothing to tap.
+        for(Trouble t:Trouble.values())assert (t.fix==Trouble.Fix.NONE)==(t==Trouble.CHECKING) : t;
     }
 
-    private static HomeState.Stage phone(NetworkPolicy p,Set<String> before,int joined) {
-        return HomeState.stage(p.snapshot(),before,true,true,joined,1);
-    }
-    private static HomeState.Stage laptop(NetworkPolicy p,Set<String> before,int joined) {
-        return HomeState.stage(p.snapshot(),before,false,true,joined,1);
+    /** Every state of the home screen: one title, at most one sentence and one action, and nothing to read while all is well. */
+    private static void home() {
+        HomeState.Phase[] phases=HomeState.Phase.values();
+        for(boolean ko:new boolean[]{true,false}){
+            for(HomeState.Phase phase:phases){
+                HomeState.Home fine=HomeState.home(phase,null,false,ko);
+                assert !fine.title.isEmpty()&&fine.sentence.isEmpty() : phase+" is fine and needs no sentence";
+                assert (fine.fix==Trouble.Fix.START)==(phase==HomeState.Phase.OFF||phase==HomeState.Phase.WIFI_SETTINGS) : phase;
+                for(Trouble t:Trouble.values()){
+                    HomeState.Home h=HomeState.home(phase,t,false,ko);
+                    if(phase==HomeState.Phase.STARTING){assert h.title.equals(fine.title)&&h.sentence.isEmpty()&&h.fix==Trouble.Fix.NONE;continue;}
+                    assert h.title.equals(t.title(ko)) : "the problem takes the place of the usual title";
+                    assert h.fix==t.fix;
+                    assert !h.title.matches(".*[.。]")&&h.sentence.matches("|[^.]+(\\.[^. ][^.]*)*\\.") : "one sentence at most: "+h.sentence;
+                    assert !h.sentence.contains(h.title)&&(h.fix.label(ko).isEmpty()||!h.sentence.contains(h.fix.label(ko))) : "each fact once: "+t;
+                }
+            }
+            assert HomeState.home(HomeState.Phase.OFF,null,false,ko).title.equals(ko?"공유 꺼짐":"Sharing is off");
+            assert HomeState.home(HomeState.Phase.SHARING,null,false,ko).title.equals(ko?"공유 중":"Sharing");
+            assert !HomeState.home(HomeState.Phase.SHARING,null,true,ko).sentence.isEmpty() : "devices need a new approval after the Wi-Fi came back";
+            assert !HomeState.home(HomeState.Phase.STARTING,null,true,ko).title.equals(HomeState.home(HomeState.Phase.STARTING,null,false,ko).title);
+        }
     }
 
-    private static void stages() throws Exception {
+    /** A device shows a word only when it is not the usual case. */
+    private static void devices() throws Exception {
+        NetworkPolicy p=policy();
+        p.status(PHONE,true);
+        p.status(MAC,true);
+        p.identify(MAC,KEY,false);
+        for(boolean ko:new boolean[]{true,false}){
+            assert HomeState.asks(HomeState.request(p.snapshot(),0),ko).contains(ko?"웹":"web");
+            assert HomeState.asks(HomeState.after(p.snapshot(),HomeState.request(p.snapshot()).requestId),ko).contains("Mac");
+        }
+        p.approve(PHONE,null);
+        p.approve(MAC,KEY);
+        p.status(THIRD,true);
+        p.set(THIRD,false);
+        for(NetworkPolicy.Client c:p.snapshot())for(boolean ko:new boolean[]{true,false}){
+            String word=HomeState.exception(c,ko);
+            assert c.ip.equals(MAC)?word.isEmpty():word.equals(c.ip.equals(PHONE)?ko?"웹 전용":"Web only":ko?"차단됨":"Blocked") : c.ip+" "+word;
+            assert HomeState.name(c,ko).equals(c.ip.equals(MAC)?"Mac A5CB":ko?"다른 기기":"Other device");
+        }
+    }
+
+    private static boolean added(NetworkPolicy p,Set<String> before,boolean phone) {
+        return HomeState.request(p.snapshot())==null&&HomeState.added(p.snapshot(),before,phone,true)!=null;
+    }
+
+    /** The code closes once the device being added is connected, and only then. */
+    private static void adding() throws Exception {
         NetworkPolicy p=policy();
         p.status(THIRD,true);
         p.approve(THIRD,null);
         p.status(PHONE,true);
         Set<String> before=HomeState.connectedDevices(p.snapshot());
         assert before.size()==1 : "a device that only waits is not connected yet";
-        assert phone(p,before,1)==HomeState.Stage.ASKING;
+        assert !added(p,before,true) : "it still asks";
         p.approve(PHONE,null);
-        assert phone(p,before,1)==HomeState.Stage.CONNECTED : "it asked before the screen opened and is allowed now";
+        assert added(p,before,true) : "it asked before the screen opened and is allowed now";
         assert HomeState.added(p.snapshot(),before,true,true).ip.equals(PHONE);
-        assert laptop(p,before,1)==HomeState.Stage.WAITING : "a browser is not the laptop with All apps";
+        assert !added(p,before,false) : "a browser is not the laptop with All apps";
 
         // The screen opens with two phones connected.
         before=HomeState.connectedDevices(p.snapshot());
-        assert phone(p,before,1)==HomeState.Stage.WAITING : "an earlier device is not the new one";
-        assert HomeState.stage(p.snapshot(),before,true,true,-1,-1)==HomeState.Stage.WAITING : "Android reports no count";
-        assert phone(p,before,3)==HomeState.Stage.JOINED;
+        assert !added(p,before,true) : "an earlier device is not the new one";
         // A remembered Mac connects without a tap while the other phone still scans.
         p.status(MAC,true);
         assert p.identify(MAC,KEY,true)&&HomeState.request(p.snapshot())==null : "no question for a remembered Mac";
-        assert phone(p,before,3)==HomeState.Stage.WAITING : "the Mac is not the other phone";
-        assert laptop(p,before,3)==HomeState.Stage.CONNECTED : "for the laptop screen it is";
+        assert !added(p,before,true) : "the Mac is not the other phone";
+        assert added(p,before,false) : "for the laptop screen it is";
         assert HomeState.added(p.snapshot(),before,false,true).mac.equals(KEY);
 
         // The same devices ask again. They were connected when the screen opened.
         before=HomeState.connectedDevices(p.snapshot());
-        assert p.set(PHONE,false)&&p.unblock(PHONE);
-        assert phone(p,before,1)==HomeState.Stage.ASKING&&p.approve(PHONE,null);
-        assert phone(p,before,1)==HomeState.Stage.WAITING : "a renewed approval is not a new phone";
+        assert p.set(PHONE,false)&&p.unblock(PHONE)&&p.approve(PHONE,null);
+        assert !added(p,before,true) : "a renewed approval is not a new phone";
         // A laptop that browsed first and then opens Connect is the one being added.
         String key=KEY.replace('a','b');
-        assert p.identify(THIRD,key,false)&&laptop(p,before,1)==HomeState.Stage.ASKING;
-        assert p.approve(THIRD,key)&&laptop(p,before,1)==HomeState.Stage.CONNECTED;
-        assert phone(p,before,1)==HomeState.Stage.WAITING;
+        assert p.identify(THIRD,key,false)&&!added(p,before,false);
+        assert p.approve(THIRD,key)&&added(p,before,false)&&!added(p,before,true);
 
-        // Blocking leaves the screen waiting. Without discovery a laptop gets every port by hand.
+        // Blocking leaves the code on the screen. Without discovery a laptop gets every port by hand.
         NetworkPolicy q=policy();
         Set<String> none=HomeState.connectedDevices(q.snapshot());
         q.status(MAC,true);
-        assert q.set(MAC,false)&&laptop(q,none,1)==HomeState.Stage.WAITING : "blocking leaves the screen waiting";
+        assert q.set(MAC,false)&&!added(q,none,false) : "a blocked laptop is not connected";
         q.status(THIRD,true);
-        assert q.approveManual(q.snapshot().get(1))&&laptop(q,none,1)==HomeState.Stage.CONNECTED;
-        assert phone(q,none,1)==HomeState.Stage.WAITING : "full access is never the other phone";
+        assert q.approveManual(q.snapshot().get(1))&&added(q,none,false);
+        assert !added(q,none,true) : "full access is never the other phone";
         // With All apps off every approval is for the web, so a laptop is a browser like any other.
         q.status(PHONE,true);
         assert q.approve(PHONE,null)&&q.set(THIRD,false);
-        assert laptop(q,none,1)==HomeState.Stage.WAITING;
-        assert HomeState.stage(q.snapshot(),none,false,false,1,1)==HomeState.Stage.CONNECTED;
+        assert !added(q,none,false)&&HomeState.added(q.snapshot(),none,false,false)!=null;
     }
 
     private static void taps() throws Exception {
@@ -246,19 +279,6 @@ public final class HomeStateTest {
         assert d.news(2,p.snapshot(),none,102_000) : "the first request of the next session is news";
     }
 
-    /** The choice to keep the screen on belongs to a laptop with All apps. */
-    private static void rows() throws Exception {
-        NetworkPolicy p=policy();
-        p.status(PHONE,true);
-        p.approve(PHONE,null);
-        assert !HomeState.everyApp(p.snapshot()) : "a browser alone does not need it";
-        p.status(MAC,true);
-        p.identify(MAC,KEY,false);
-        assert !HomeState.everyApp(p.snapshot()) : "a waiting laptop does not use the link";
-        assert p.approve(MAC,KEY)&&HomeState.everyApp(p.snapshot());
-        assert p.set(MAC,false)&&!HomeState.everyApp(p.snapshot()) : "a blocked laptop is gone";
-    }
-
     private static void speed() {
         HomeState.Speed s=new HomeState.Speed();
         s.sample(1_000_000,500,0);
@@ -272,8 +292,8 @@ public final class HomeStateTest {
     }
 
     public static void main(String[] args) throws Exception {
-        phases();requests();line();cards();wording();stages();taps();dimmer();wake();rows();speed();
-        System.out.println("Home state PASS: phases, request order, 16 card combinations, "+Trouble.values().length
-                +" troubles in two languages, both device flows, tap guard, dimmed screen and speed");
+        phases();requests();line();problems();wording();home();devices();adding();taps();dimmer();wake();speed();
+        System.out.println("Home state PASS: phases, request order, 16 problem combinations, "+Trouble.values().length
+                +" problems and every home state in two languages, device words, both device flows, tap guard, dimmed screen and speed");
     }
 }

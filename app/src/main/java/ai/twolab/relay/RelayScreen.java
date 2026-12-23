@@ -38,15 +38,16 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** The frame every screen shares: a title row, scrolling content and a dock for the main action. */
 abstract class RelayScreen extends Activity {
-    int ink, paper, surface, muted, soft, lineColor;
+    int ink, paper, surface, muted, soft;
     LinearLayout head, content, dock;
     ScrollView scroll;
     boolean korean;
 
-    // The home screen and the dark screen share it, so each reason lights the screen once.
+    // Every screen shares it, so each reason lights the screen once and no screen takes a tap meant for the one before.
     static final HomeState.Dimmer dimmer = new HomeState.Dimmer();
 
     // Every zRelay screen above the home screen, by a name that survives a rotation.
@@ -81,7 +82,6 @@ abstract class RelayScreen extends Activity {
         surface = getColor(R.color.surface);
         muted = getColor(R.color.muted);
         soft = getColor(R.color.soft);
-        lineColor = getColor(R.color.line);
         getWindow().setDecorFitsSystemWindows(false);
         LinearLayout frame = new LinearLayout(this);
         frame.setOrientation(LinearLayout.VERTICAL);
@@ -94,7 +94,7 @@ abstract class RelayScreen extends Activity {
             return all;
         });
         head = row(frame, false, 0);
-        head.setPadding(dp(20), dp(6), dp(12), dp(6));
+        head.setPadding(dp(8), dp(6), dp(12), dp(6));
         head.setMinimumHeight(dp(60));
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -127,9 +127,20 @@ abstract class RelayScreen extends Activity {
         super.onDestroy();
     }
 
+    @Override public void onWindowFocusChanged(boolean on) {
+        super.onWindowFocusChanged(on);
+        if (on) dimmer.back(SystemClock.elapsedRealtime());
+    }
+
+    // A person tapped the dark screen or answered a request, not the button that now shows in the same place.
+    private boolean deaf;
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) deaf = dimmer.settling(SystemClock.elapsedRealtime());
+        return deaf || super.dispatchTouchEvent(e);
+    }
+
     /** A title row with a way back. */
     void heading(String title) {
-        head.setPadding(dp(8), dp(6), dp(12), dp(6));
         icon(head, R.drawable.ic_back, tr("Back", "뒤로"), v -> leave());
         text(head, title, 21, ink, true, 0);
     }
@@ -163,15 +174,6 @@ abstract class RelayScreen extends Activity {
         return item;
     }
 
-    LinearLayout block(LinearLayout parent, int color, int top) {
-        LinearLayout v = row(parent, true, top);
-        GradientDrawable frame = bg(color, 16);
-        if (color == surface) frame.setStroke(Math.max(1, dp(1)), lineColor);
-        v.setBackground(frame);
-        v.setPadding(dp(18), dp(18), dp(18), dp(18));
-        return v;
-    }
-
     TextView text(LinearLayout parent, String value, int size, int color, boolean heavy, int top) {
         TextView t = new TextView(this);
         t.setText(value);
@@ -202,7 +204,11 @@ abstract class RelayScreen extends Activity {
     /** Lets a long name continue on the next line after a hyphen. */
     static String breakable(String name) { return name.replace("-", "-\u200b"); }
 
-    Button button(LinearLayout parent, String name, int fill, int color, View.OnClickListener action) {
+    /** The one filled button of a view. Every other button is quiet. */
+    Button primary(LinearLayout parent, String name, View.OnClickListener action) { return button(parent, name, ink, surface, action); }
+    Button button(LinearLayout parent, String name, View.OnClickListener action) { return button(parent, name, soft, ink, action); }
+
+    private Button button(LinearLayout parent, String name, int fill, int color, View.OnClickListener action) {
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setText(name);
@@ -219,31 +225,51 @@ abstract class RelayScreen extends Activity {
         b.setMinimumWidth(dp(56));
         boolean full = parent.getOrientation() == LinearLayout.VERTICAL;
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(full ? -1 : -2, -2);
-        if (full) p.topMargin = dp(parent.getChildCount() == 0 ? 0 : 10);
-        else if (parent.getChildCount() > 0) p.leftMargin = dp(10);
-        b.setMinimumHeight(dp(full ? 54 : 48));
-        b.setMinHeight(dp(full ? 54 : 48));
+        if (parent.getChildCount() > 0) if (full) p.topMargin = dp(10); else p.leftMargin = dp(10);
+        b.setMinimumHeight(dp(56));
+        b.setMinHeight(dp(56));
         parent.addView(b, p);
         return b;
     }
 
+    /** Takes the room that the other views of a row leave. */
+    static void stretch(View v) {
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) v.getLayoutParams();
+        p.width = 0;
+        p.weight = 1;
+    }
+
+    /** A symbol to tap. The label is for a screen reader and for a long press. */
     ImageView icon(LinearLayout parent, int drawable, String label, View.OnClickListener action) {
+        ImageView v = mark(parent, drawable, 48);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        v.setContentDescription(label);
+        v.setTooltipText(label);
+        v.setOnClickListener(action);
+        asButton(v);
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), null, bg(WHITE, 24)));
+        return v;
+    }
+
+    /** A symbol that repeats what the words next to it say. */
+    private ImageView mark(LinearLayout parent, int drawable, int side) {
         ImageView v = new ImageView(this);
         v.setImageResource(drawable);
         v.setImageTintList(ColorStateList.valueOf(ink));
         v.setScaleType(ImageView.ScaleType.CENTER);
-        if (action == null) {
-            v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            parent.addView(v, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        } else {
-            v.setContentDescription(label);
-            v.setTooltipText(label);
-            v.setOnClickListener(action);
-            asButton(v);
-            v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), null, bg(WHITE, 24)));
-            parent.addView(v, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        }
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        parent.addView(v, new LinearLayout.LayoutParams(dp(side), dp(side)));
         return v;
+    }
+
+    /** The explanation of a control sits behind this symbol, next to its name. */
+    void info(LinearLayout line, String name, Supplier<String> words) {
+        icon(line, R.drawable.ic_info, tr("About " + name, name + " 설명"), v -> {
+            Sheet s = new Sheet(name);
+            text(s.body, words.get(), 16, ink, false, 12);
+            s.close();
+            s.show();
+        }).setImageTintList(ColorStateList.valueOf(muted));
     }
 
     /** A screen reader announces this view as a button. */
@@ -256,49 +282,20 @@ abstract class RelayScreen extends Activity {
         });
     }
 
-    /** One tappable line: icon, name, an optional second line and an arrow. */
-    LinearLayout item(LinearLayout parent, int drawable, String title, String detail, View.OnClickListener action) {
+    /** One tappable line: a name, an optional second line and an arrow. */
+    LinearLayout item(LinearLayout parent, String title, String detail, View.OnClickListener action) {
         LinearLayout line = row(parent, false, 0);
-        line.setMinimumHeight(dp(64));
-        line.setPadding(dp(16), dp(10), dp(12), dp(10));
-        if (drawable != 0) icon(line, drawable, null, null);
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-        if (drawable != 0) p.leftMargin = dp(14);
-        p.rightMargin = dp(8);
-        line.addView(words, p);
-        text(words, title, 16, ink, true, 0).setTextSize(16);
-        text(words, detail, 14, muted, false, 4).setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
-        if (action != null) {
-            line.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), null, bg(WHITE, 15)));
-            line.setOnClickListener(action);
-            asButton(line);
-            icon(line, R.drawable.ic_next, null, null).setImageTintList(ColorStateList.valueOf(muted));
-        }
+        line.setMinimumHeight(dp(56));
+        line.setPadding(0, dp(8), dp(12), dp(8));
+        LinearLayout words = row(line, true, 0);
+        stretch(words);
+        text(words, title, 16, ink, false, 0);
+        if (!detail.isEmpty()) text(words, detail, 14, muted, false, 4);
+        line.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), null, bg(WHITE, 12)));
+        line.setOnClickListener(action);
+        asButton(line);
+        mark(line, R.drawable.ic_next, 24).setImageTintList(ColorStateList.valueOf(muted));
         return line;
-    }
-    static void detail(LinearLayout item, String value) {
-        for (int i = 0; i < item.getChildCount(); i++) if (item.getChildAt(i) instanceof LinearLayout) {
-            TextView t = (TextView) ((LinearLayout) item.getChildAt(i)).getChildAt(1);
-            set(t, value);
-            t.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
-        }
-    }
-
-    /** A card whose children are full-width lines. */
-    LinearLayout list(LinearLayout parent, int top) {
-        LinearLayout v = block(parent, surface, top);
-        v.setPadding(dp(1), dp(1), dp(1), dp(1));
-        return v;
-    }
-
-    void divider(LinearLayout parent) {
-        View line = new View(this);
-        line.setBackgroundColor(lineColor);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
-        p.leftMargin = p.rightMargin = dp(16);
-        parent.addView(line, p);
     }
 
     /** A value that another device needs: large, readable left to right and copied with one tap. */
@@ -347,26 +344,21 @@ abstract class RelayScreen extends Activity {
         }
     }
 
-    Switch toggle(LinearLayout parent, String title, String detail, int top) {
-        LinearLayout box = row(parent, true, top);
+    /** A switch with its name. Every row keeps the room of the info symbol, so the switches line up. */
+    Switch toggle(LinearLayout parent, String title, Supplier<String> about) {
+        LinearLayout line = row(parent, false, 0);
         Switch v = new Switch(this);
         v.setText(title);
         flow(v);
         v.setTextSize(16);
         v.setTextColor(ink);
         v.setSwitchPadding(dp(14));
-        v.setMinHeight(dp(48));
+        v.setMinHeight(dp(56));
         v.setGravity(Gravity.CENTER_VERTICAL);
-        box.addView(v, new LinearLayout.LayoutParams(-1, -2));
-        if (!detail.isEmpty()) text(box, detail, 14, muted, false, 0).setPadding(0, 0, dp(56), dp(4));
+        line.addView(v, new LinearLayout.LayoutParams(0, -2, 1));
+        if (about == null) line.setPadding(0, 0, dp(48), 0);
+        else info(line, title, about);
         return v;
-    }
-
-    /** The same choice on the home screen and in Settings. */
-    Switch stayOn(LinearLayout parent, int top) {
-        return toggle(parent, tr("Keep the screen on, dimmed", "화면을 켠 채 어둡게"),
-                tr("The connection can slow down when the screen is off, but keeping it on uses more battery and leaves the phone unlocked.",
-                        "화면이 꺼지면 연결이 느려질 수 있지만, 켜 두면 배터리를 더 쓰고 휴대폰이 잠기지 않아요."), top);
     }
 
     /** A card at the bottom of the screen. The caller adds its own buttons. */
@@ -409,12 +401,19 @@ abstract class RelayScreen extends Activity {
             w.setAttributes(p);
         }
 
-        Button button(String name, boolean main, Runnable action) {
-            Button b = RelayScreen.this.button(body, name, main ? ink : soft, main ? surface : ink, v -> {
+        Button button(String name, Runnable action) { return place(RelayScreen.this.button(body, name, close(action))); }
+        Button primary(String name, Runnable action) { return place(RelayScreen.this.primary(body, name, close(action))); }
+        void close() { button(tr("Close", "닫기"), null); }
+
+        private View.OnClickListener close(Runnable action) {
+            return v -> {
                 window.dismiss();
                 if (action != null) action.run();
-            });
-            ((LinearLayout.LayoutParams) b.getLayoutParams()).topMargin = dp(body.indexOfChild(body.findViewWithTag("b")) < 0 ? 20 : 10);
+            };
+        }
+
+        private Button place(Button b) {
+            if (body.findViewWithTag("b") == null) ((LinearLayout.LayoutParams) b.getLayoutParams()).topMargin = dp(20);
             b.setTag("b");
             return b;
         }
@@ -445,7 +444,7 @@ abstract class RelayScreen extends Activity {
     final void openPrivacy() {
         startActivity(new Intent(this, ManifestoActivity.class).putExtra(ManifestoActivity.PRIVACY, true));
     }
-    void openSettings(boolean port) {
+    final void openSettings(boolean port) {
         startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.PORT, port)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }

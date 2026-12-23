@@ -13,28 +13,19 @@ public final class ConsentActivity extends RelayScreen {
         // Accept exactly the choices that the text below describes.
         RelaySettings options = RelaySettings.load(this);
         heading(tr("Before you share", "공유하기 전에"));
-        text(content, options.allApps() ? tr("Share this phone’s internet?", "휴대폰 인터넷을 공유할까요?")
-                : options.extended ? tr("Allow TCP, UDP and ping?", "TCP·UDP와 ping을 허용할까요?")
-                : tr("Use this phone as a web proxy?", "휴대폰을 웹 프록시로 쓸까요?"), 25, ink, true, 6);
         for (String[] part : new SharingNotice(korean).parts(Build.VERSION.SDK_INT >= 33, options.discovery, options.http, options.extended)) {
-            text(content, part[0], 17, ink, true, 24);
-            text(content, part[1], 15, ink, false, 8);
+            text(content, part[0], 17, ink, true, content.getChildCount() == 0 ? 8 : 24);
+            text(content, part[1], 16, ink, false, 8);
         }
-        LinearLayout more = list(content, 26);
-        item(more, 0, tr("Privacy policy", "개인정보 처리방침"), "", v -> openPrivacy());
+        ((LinearLayout.LayoutParams) item(content, tr("Privacy policy", "개인정보 처리방침"), "", v -> openPrivacy()).getLayoutParams()).topMargin = dp(16);
         LinearLayout answers = row(dock, stacked(), 0);
         dock.setVisibility(View.VISIBLE);
-        Button cancel = button(answers, tr("Cancel", "취소"), soft, ink, v -> finish());
-        Button agree = button(answers, tr("Agree and start", "동의하고 시작"), ink, surface, v -> {
+        button(answers, tr("Cancel", "취소"), v -> finish());
+        Button agree = primary(answers, tr("Agree and start", "동의하고 시작"), v -> {
             options.acceptNotice(this);
             setResult(RESULT_OK);
             finish();
         });
-        for (Button b : new Button[]{cancel, agree}) b.setMinimumHeight(dp(56));
-        if (!stacked()) {
-            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) agree.getLayoutParams();
-            p.width = 0;
-            p.weight = 1;
-        }
+        if (!stacked()) stretch(agree);
     }
 }
