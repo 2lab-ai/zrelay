@@ -57,7 +57,7 @@ public final class NetworkPolicyTest {
     private static void events() throws Exception {
         long[] now={0};
         int[] seen={0};
-        String laptop="192.168.49.2", phone="192.168.49.3", key="00112233445566778899aabbccddeeff";
+        String laptop="192.168.49.2", phone="192.168.49.3", mac="00112233445566778899aabbccddeeff";
         NetworkPolicy p=new NetworkPolicy((Inet4Address)InetAddress.getByName("192.168.49.1"),24,()->now[0],1);
         p.onChange(()->seen[0]++);
         p.status(phone,false);
@@ -72,8 +72,8 @@ public final class NetworkPolicyTest {
         p.expire();
         check(p.snapshot().isEmpty()&&seen[0]==4); // An abandoned request leaves the screen.
         p.status(laptop,true);
-        check(p.identify(laptop,key,false,true)&&seen[0]==6);
-        check(p.approve(laptop,key)&&seen[0]==7);
+        check(p.identify(laptop,mac,false,true)&&seen[0]==6);
+        check(p.approve(laptop,mac)&&seen[0]==7);
         check(p.set(laptop,false)&&seen[0]==8);
         check(p.unblock(laptop)&&seen[0]==9);
     }
