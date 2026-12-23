@@ -624,6 +624,8 @@ static void test_scene(const Scene *scene, int *width, int *steady) {
     g_assert_cmpstr(path, ==, scene->path);
     if (!korean) g_assert_cmpstr(buttons, ==, scene->buttons);
     g_assert_cmpstr(atk_object_get_name(gtk_widget_get_accessible(panel.state)), ==, TR(scene->en, scene->ko));
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(panel.title)), ==, v->title);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(panel.sentence)), ==, v->sentence);
     g_assert_cmpint(gtk_widget_get_visible(panel.action), ==, v->action != NO_ACTION);
     g_assert_cmpint(gtk_widget_get_mapped(panel.stop), ==, v->stop_label != NULL);
     g_assert_cmpint(gtk_widget_get_visible(panel.other), ==, v->other_phone);
