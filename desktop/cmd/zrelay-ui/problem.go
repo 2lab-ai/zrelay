@@ -20,7 +20,8 @@ type reason struct {
 	late  words // the same after a while
 
 	// Only the part of the engine that has the permission of Windows leads to
-	// this. After an error that is not retried, that part is gone.
+	// this. After an error that is not retried, that part is gone. So it is
+	// after an error that has words for again.
 	helper bool
 }
 
@@ -73,8 +74,8 @@ var reasons = []reason{
 		note:  words{"Check that the phone is near and still sharing, then retry.", "휴대폰이 가까이 있고 공유 중인지 확인한 뒤 다시 시도하세요."},
 	}, {
 		engine: []words{{"The phone started a new sharing session.", "휴대폰에서 공유를 새로 시작했습니다."}},
-		hop:    hopPhone, helper: true,
-		again: words{"The phone started sharing again. zRelay asks for a new approval.", "휴대폰에서 공유를 다시 시작했습니다. 새로 승인을 요청합니다."},
+		hop:    hopPhone, // This can also happen while Windows still asks.
+		again:  words{"The phone started sharing again. zRelay asks for a new approval.", "휴대폰에서 공유를 다시 시작했습니다. 새로 승인을 요청합니다."},
 	}, {
 		engine: []words{{"All apps needs the approved phone on this Wi-Fi.", "이 Wi-Fi에서 휴대폰 연결과 노트북 승인을 확인하세요."}},
 		hop:    hopPhone,

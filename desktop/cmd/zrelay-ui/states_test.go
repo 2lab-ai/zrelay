@@ -152,7 +152,7 @@ func examples(l locale) []example {
 	add("lost-retry", on(lost, 75*second, retry, 2*second)...)
 	add("lost-retry-long", on(lost, 75*second, retry, 25*second)...)
 	add("lost-retry-answered", on(lost, 75*second, retry, 2*second, connect, second)...)
-	add("lost-permission", on(lost, 75*second, connect, second)...)
+	add("lost-permission", on("disconnected\t"+said(l, exampleLosses["lost-approval"]), second, approve, 4*second, connect, second)...)
 	add("first-lost", begin, search, lost, 4*second)
 	add("first-lost-long", begin, search, lost, 25*second)
 
@@ -300,7 +300,7 @@ lost-other-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked |
 lost-retry | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Cancel
 lost-retry-long | . Reconnecting… | - Ready | . Reconnecting | - Not checked | Retry now, Cancel
 lost-retry-answered | . Reconnecting… | . Setting up | + Found | - Not checked | Cancel
-lost-permission | . Connecting… | . Setting up | + Found | - Not checked | Cancel
+lost-permission | . Reconnecting… | . Setting up | + Found | - Not checked | Cancel
 first-lost | . Trying again… | - Ready | . Trying again | - Not checked | Cancel
 first-lost-long | . Trying again… | - Ready | . Trying again | - Not checked | Retry now, Cancel
 adapter | x Network adapter did not start | x No adapter | - Not connected | - Not checked | Retry now, Cancel

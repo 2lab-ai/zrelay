@@ -228,12 +228,11 @@ func (s *session) view(l locale, now time.Time) view {
 		if s.prompt == promptAhead {
 			v.call = phaseConnecting
 			v.note = t("Allow zRelay-Connect in the Windows prompt.", "Windows 권한 창에서 zRelay-Connect를 허용하세요.") + covers
+			if wait >= promptPatience {
+				v.note = t("No Windows prompt? Click the flashing shield on the taskbar.", "권한 창이 안 보이면 작업 표시줄에서 깜박이는 방패를 누르세요.") + covers
+			}
 			v.set(hopLaptop, waiting, t("Waiting for permission", "권한 대기 중"))
 			v.set(hopPhone, good, t("Allowed", "승인됨"))
-		}
-		if wait >= promptPatience {
-			v.call = phaseConnecting
-			v.note = t("No Windows prompt? Click the flashing shield on the taskbar.", "권한 창이 안 보이면 작업 표시줄에서 깜박이는 방패를 누르세요.") + covers
 		}
 		v.offer(l.cancel())
 

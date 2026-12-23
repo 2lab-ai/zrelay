@@ -45,7 +45,7 @@ type prompt int
 const (
 	promptMaybe prompt = iota // The phone may share with a browser only.
 	promptAhead
-	promptNone // The engine has the permission already.
+	promptNone // The engine has the permission until it names a reason that ends it.
 )
 
 // session turns engine events into the facts that the window shows. It has no
@@ -108,7 +108,11 @@ func (s *session) event(e status, now time.Time) {
 	case phaseTunnel:
 		*s = session{running: s.running, phase: s.phase, since: s.since, prompt: promptNone, connected: now}
 	case phaseBrowser:
-		*s = session{running: s.running, phase: s.phase, since: s.since, browser: true, connected: now}
+		ahead := promptMaybe
+		if s.prompt == promptNone {
+			ahead = promptNone // The permission outlives a browser session.
+		}
+		*s = session{running: s.running, phase: s.phase, since: s.since, prompt: ahead, browser: true, connected: now}
 	case phasePairing, phaseInvalid:
 		s.lost, s.malformed, s.entered, s.prompt = time.Time{}, false, false, promptMaybe
 	case phaseApproval:
@@ -118,9 +122,6 @@ func (s *session) event(e status, now time.Time) {
 		}
 	case phaseConnecting:
 		s.entered, failing = false, s.failing
-		if s.phase != phaseSearching && s.prompt == promptNone {
-			s.prompt = promptMaybe // Nobody chose Retry. The engine may need the permission again.
-		}
 	case phaseLost:
 		s.entered, failing = false, s.failing
 		if why.helper {
@@ -134,10 +135,8 @@ func (s *session) event(e status, now time.Time) {
 			if why.helper {
 				s.prompt = promptNone
 			}
-		case why.helper:
-			s.prompt = promptAhead
-		case why.engine == nil && s.prompt == promptNone:
-			s.prompt = promptMaybe
+		case why.helper || why.again != (words{}):
+			s.prompt = promptAhead // The engine has given up what it does by itself with the permission.
 		}
 	}
 	if (e.state == phaseLost || why.retried) && failing.IsZero() {

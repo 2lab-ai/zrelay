@@ -96,6 +96,7 @@ func TestApproval(t *testing.T) {
 func TestPermission(t *testing.T) {
 	phone, request := status{phaseConnecting, "192.168.49.1"}, status{phaseApproval, exampleRequest}
 	tunnel, search := status{phaseTunnel, "192.168.49.1"}, status{phaseSearching, ""}
+	browser, ended := status{phaseBrowser, "192.168.49.1"}, status{phaseLost, ""}
 	lost := func(name string) status { return status{phaseLost, exampleLosses[name]} }
 	failed := func(name string) status { return status{phaseError, exampleErrors[name]} }
 	up := []status{search, request, phone, tunnel}
@@ -108,16 +109,22 @@ func TestPermission(t *testing.T) {
 		{"a browser may be all there is", promptMaybe, []status{search, phone}},
 		{"first connection", promptAhead, []status{search, request, phone}},
 		{"the link is lost while the prompt is open", promptAhead, []status{search, request, phone, lost("lost-phone"), phone}},
-		{"the engine connects by itself and asks", promptMaybe, append(up, lost("lost-phone"), phone)},
+		{"sharing starts again while the prompt is open", promptAhead, []status{search, request, phone, lost("lost-session"), request, phone}},
 		{"after a loss and a retry", promptNone, append(up, lost("lost-phone"), search, phone)},
-		{"after the approval ended", promptNone, append(up, lost("lost-approval"), request, search, phone)},
-		{"after the phone reached its limit", promptNone, append(up, lost("lost-phone"), failed("data-limit"), search, phone)},
+		{"the phone allows this laptop again", promptNone, append(up, lost("lost-approval"), request, phone)},
+		{"the phone allows a new sharing session", promptNone, append(up, lost("lost-session"), request, phone)},
+		{"after the phone reached its limit", promptNone, append(up, lost("lost-phone"), failed("data-limit"), request, phone)},
 		{"after the phone blocked this laptop", promptNone, append(up, lost("lost-phone"), failed("denied"), search, phone)},
+		{"after a problem that goes away by itself", promptNone, append(up, failed("routes"), request, phone)},
 		{"the helper is gone", promptAhead, append(up, lost("lost-phone"), failed("helper-stopped"), search, phone)},
+		{"the helper is gone and the phone asks", promptAhead, append(up, failed("helper-stopped"), search, request, phone)},
+		{"the prompt was refused", promptAhead, append(up, failed("helper-stopped"), search, phone, failed("no-permission"), search, phone)},
 		{"cleanup not confirmed", promptAhead, append(up, failed("cleanup"), search, phone)},
-		{"an error that is not listed", promptMaybe, append(up, status{phaseError, "Something else"}, search, phone)},
-		{"another phone", promptMaybe, append(up, status{phaseLost, ""}, status{phasePairing, ""}, search, phone)},
-		{"after a browser", promptMaybe, []status{search, phone, {phaseBrowser, "192.168.49.1"}, {phaseLost, ""}, phone}},
+		{"an error that is not listed", promptNone, append(up, status{phaseError, "Something else"}, search, phone)},
+		{"another phone", promptMaybe, append(up, ended, status{phasePairing, ""}, search, phone)},
+		{"after a browser", promptMaybe, []status{search, phone, browser, ended, phone}},
+		{"the helper waits during a browser session", promptNone, append(up, lost("lost-session"), phone, browser, ended, request, phone)},
+		{"the helper ends during a browser session", promptAhead, append(up, lost("lost-session"), phone, browser, ended, failed("helper-stopped"), search, phone)},
 	}
 	// What only an engine with the permission can say on the first attempt.
 	for _, name := range []string{"lost-approval", "lost-setup", "lost-helper", "lost-silent", "lost-cleanup"} {
@@ -127,6 +134,11 @@ func TestPermission(t *testing.T) {
 		"no-permission": promptAhead, "setup-failed": promptAhead, "helper-stopped": promptAhead, "cleanup": promptAhead} {
 		trials = append(trials, trial{name, want, []status{search, request, phone, failed(name), search, phone}})
 	}
+	// The engine tries again by itself as long as it has the permission. The
+	// same reason as an error means that it has to ask again.
+	for _, reason := range []string{exampleErrors["lost-contact"], exampleLosses["lost-phone"], exampleLosses["lost-session"], exampleLosses["lost-approval"], exampleLosses["lost-helper"]} {
+		trials = append(trials, trial{"given up: " + reason, promptAhead, append(up, status{phaseError, reason}, search, phone)})
+	}
 	for _, c := range trials {
 		s := drive(c.events...)
 		if s.prompt != c.want {
@@ -134,20 +146,24 @@ func TestPermission(t *testing.T) {
 		}
 		for _, l := range []locale{"en", "ko"} {
 			first, later := s.view(l, noon), s.view(l, at(10))
-			asks := map[prompt]string{promptMaybe: "If Windows asks", promptAhead: "in the Windows prompt"}[c.want]
-			if l == "ko" {
-				asks = map[prompt]string{promptMaybe: "권한을 물으면", promptAhead: "권한 창에서"}[c.want]
-			}
 			if c.want == promptNone {
-				if strings.Contains(first.note+later.note+first.path[hopLaptop].word, "Windows") || first.step != 0 {
-					t.Errorf("%s: %+v", c.name, first)
+				if strings.Contains(first.note+later.note+first.path[hopLaptop].word, "Windows") || first.step != 0 || later.call != "" ||
+					!strings.Contains(first.note, l.text("Setting up the network on this laptop", "이 노트북의 네트워크를 설정하고 있습니다")) || later.note != first.note {
+					t.Errorf("%s: %q, %q", c.name, first.note, later.note)
 				}
 				continue
 			}
+			asks := l.text("in the Windows prompt", "권한 창에서")
+			if c.want == promptMaybe {
+				asks = l.text("If Windows asks", "권한을 물으면")
+			}
 			covers := l.text("This also covers reconnecting to this phone until you disconnect.", "연결을 해제할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다.")
-			if !strings.Contains(first.note, asks) || !strings.Contains(first.note, covers) || first.step != 3 ||
-				!strings.Contains(later.note, l.text("taskbar", "작업 표시줄")) || !strings.Contains(later.note, covers) {
+			if !strings.Contains(first.note, asks) || !strings.Contains(first.note, covers) || first.step != 3 || !strings.Contains(later.note, covers) {
 				t.Errorf("%s: %q, %q", c.name, first.note, later.note)
+			}
+			// The shield flashes only for a prompt that is really there.
+			if got := strings.Contains(later.note, l.text("shield on the taskbar", "작업 표시줄에서 깜박이는 방패")); got != (c.want == promptAhead) || got != (later.call != "") {
+				t.Errorf("%s: after a while %q, %q", c.name, later.note, later.call)
 			}
 		}
 		// The next request of the phone says the same.
