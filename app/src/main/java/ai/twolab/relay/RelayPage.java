@@ -394,7 +394,7 @@ final class RelayPage {
                 : view("approved", t("Set the proxy", "프록시를 설정하세요"), secure(phone), ""))
             + view("works", t("Only the browser is connected", "브라우저만 연결됨"), secure(phone), "")
             + view("full", t("All apps allowed", "모든 앱 승인됨"), "", "");
-        String check = "<p>" + site("alt") + "</p><p>" + t("Restore the old setting when you finish.", "다 쓰면 원래 설정으로 되돌리세요.") + "</p>";
+        String check = "<p data-show=\"approved works\">" + site("alt") + "</p><p>" + t("Restore the old setting when you finish.", "다 쓰면 원래 설정으로 되돌리세요.") + "</p>";
         String steps = "<p data-os=\"macos\"><b>macOS</b> "
             + t("In System Settings under Network, Wi-Fi, Details, Proxies, turn on <b>Automatic proxy configuration</b> and paste the address.",
                 "시스템 설정의 네트워크, Wi-Fi, 세부사항, 프록시에서 <b>자동 프록시 구성</b>을 켜고 주소를 붙여넣으세요.")
@@ -406,9 +406,9 @@ final class RelayPage {
                 "설정의 네트워크, 네트워크 프록시에서 <b>자동</b>을 고르고 주소를 붙여넣으세요.")
             + "</p><p>" + t("To set " + protocols + " by hand, use server <b dir=\"ltr\">@host</b> and port <b>@port</b>.",
                 protocols + "에 직접 입력할 값은 서버 <b dir=\"ltr\">@host</b>, 포트 <b>@port</b>입니다.") + "</p>";
-        if (app) return page(false, phone, views, "", "approved works",
+        if (app) return page(false, phone, views, "", "approved works trouble nonet",
             downloads(downloads) + "<h2>" + t("Browser only", "브라우저만 연결") + "</h2>" + pacField() + steps + check);
         return page(false, phone, views, "<section id=\"setup\" data-show=\"approved\">" + pacField() + "<div id=\"mine\"></div>" + check + "</section>",
-            "approved works", steps + downloads(downloads));
+            "approved works trouble nonet", steps + downloads(downloads));
     }
 }
