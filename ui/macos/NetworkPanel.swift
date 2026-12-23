@@ -441,9 +441,11 @@ struct StatusReadout {
         return reading == .timeout ? .mark("xmark", nil) : .number(reading.number, reading.unit)
     }
 
-    // One fact per line, for VoiceOver and the tooltip.
+    // One fact per line, for VoiceOver and the tooltip. The number is here even
+    // if there is room for the symbol only.
     var summary: String {
-        (["zRelay", title, connected ? "" : note] + hops().map { $0.spoken }).filter { !$0.isEmpty }.joined(separator: "\n")
+        let measured = connected && reading != .missing ? (peer.selected ? peer.name : text("Phone", "휴대폰")) + " " + reading.label : ""
+        return (["zRelay", title, note, measured] + hops().map { $0.spoken }).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 
@@ -1107,6 +1109,10 @@ final class NetworkPanel {
         net.tailscale = .online
         var value = StatusReadout(phase: .tunnel, network: net, history: history)
         precondition(value.bar == .number("13", "ms") && value.issue == nil && value.note.isEmpty)
+        precondition(value.summary.contains(text("Phone 13 ms", "휴대폰 13 ms")), "The number has words: \(value.summary)")
+        var device = value
+        (device.peer.name, device.peer.selected, device.peer.latency) = ("nas", true, 18)
+        precondition(device.bar == .number("18", "ms") && device.summary.contains("nas 18 ms") && device.summary.contains("13 ms"), device.summary)
         precondition(value.hops().map { $0.result.full } == ["", "", ""], "A fine place shows no word, and the large number shows once")
         value.network.tailscale = .offline
         precondition(value.hops().map { $0.state } == [.good, .good, .broken] && value.issue == .tailscaleDown)

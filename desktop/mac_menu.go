@@ -348,7 +348,7 @@ func (m *monitor) watchMac(ctx context.Context, path, pin string, input <-chan s
 	waiting := ""
 	search := func() {
 		searchingSince, waiting = time.Now(), "searching"
-		emit("searching", msg("Join the Wi-Fi shown on your phone. Check Local Network access if the phone is missing.", "휴대폰에 표시된 Wi-Fi에 연결하세요. 찾지 못하면 로컬 네트워크 권한을 확인하세요."))
+		emit("searching", "")
 		m.rediscover()
 	}
 	fail := func(err error) error {

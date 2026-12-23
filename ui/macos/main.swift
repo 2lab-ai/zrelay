@@ -389,7 +389,6 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let checkItem = NSMenuItem()
     private var phase = Phase.idle
     private var detail = ""
-    private var announced = false
     private var session = Session()
     var pillChoice: (load: () -> Bool, save: (Bool) -> Void) = (
         { UserDefaults.standard.object(forKey: "pillBelowHousing") as? Bool ?? true },
@@ -837,7 +836,6 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         worker = process
         input = upstream.fileHandleForWriting
-        announced = false
         display(.searching)
 
         // Drain stdout before processing termination so the last failure survives
@@ -887,11 +885,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updateNetwork()
             return
         }
-        // A search first says that it runs. What it says next is that there is
-        // no phone, and what to check.
-        let looking = event.phase == .searching && !announced
-        announced = event.phase == .searching
-        display(event.phase, looking ? "" : event.detail)
+        display(event.phase, event.detail)
     }
 
     private func finished(_ process: Process) {
@@ -913,7 +907,6 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func send(_ line: String) {
-        announced = false
         guard let pipe = input else { return }
         do {
             try pipe.write(contentsOf: Data((line + "\n").utf8))
@@ -1220,7 +1213,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // A lost link recovers on its own: no request to act.
         let calm = text("Reconnecting", "다시 연결 중")
-        for step in ["disconnected\t", "searching\tJoin the Wi-Fi shown on your phone.", "connecting\t192.168.49.1"] {
+        for step in ["disconnected\t", "searching\t", "connecting\t192.168.49.1"] {
             handle(Event(Array(("@zrelay\t" + step).utf8))!, from: worker!)
             precondition(readout.title == calm && readout.note.isEmpty && readout.prompt == .unneeded && codeItem.isHidden &&
                          !retryItem.isHidden, "Recovery must stay calm: \(step)")
@@ -1262,9 +1255,8 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let cancel = text("Cancel", "취소"), silent = text("No reply", "응답 없음"), window = NetworkPanel(detail: true)
         display(.searching)
         for (line, title, note, filled) in [
-            ("searching\t" + text("Join the Wi-Fi shown on your phone. Check Local Network access if the phone is missing.",
-                                  "휴대폰에 표시된 Wi-Fi에 연결하세요. 찾지 못하면 로컬 네트워크 권한을 확인하세요."),
-             text("Looking for your phone", "휴대폰 찾는 중"), "", scanItem.title),
+            ("searching\t", text("Looking for your phone", "휴대폰 찾는 중"), "", scanItem.title),
+            ("searching\t", text("Looking for your phone", "휴대폰 찾는 중"), "", scanItem.title),
             ("searching\t" + missing, text("Phone not found", "휴대폰을 찾지 못함"), help, retryItem.title),
             ("approval\t" + approval, allow, match, nil),
             ("approval\t" + changed + " " + approval, allow, changed + " " + match, nil),
