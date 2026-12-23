@@ -397,7 +397,11 @@ func (w *window) selectCode() {
 	user("SendMessageW", w.entry, 0xb1, 0, ^uintptr(0)) // EM_SETSEL
 }
 
+// start runs one engine at a time. Another one would only find the first.
 func (w *window) start(clear bool) {
+	if w.stdin != nil {
+		return
+	}
 	w.leaving = time.Time{}
 	in, err := connect(string(w.l), clear, w.report)
 	w.s.begin(w.now())

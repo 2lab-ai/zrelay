@@ -267,6 +267,21 @@ func TestEndOfSession(t *testing.T) {
 	})
 }
 
+// An engine that still runs keeps its window, also when it names a problem
+// that only a new one can solve.
+func TestOneEngine(t *testing.T) {
+	openWindow(t, "en")
+	running := connected(t, "slow")
+	ui.receive(status{phaseError, exampleEnds["record-damaged"]})
+	first := ui.stdin
+	if !ui.view.offers(actForget) {
+		t.Fatal("nothing to press")
+	}
+	if ui.do(actForget); ui.stdin != first || !running() || ui.s.phase != phaseError {
+		t.Fatal("a second engine started")
+	}
+}
+
 // The window follows its text and leaves its place to the person.
 func TestDraggedDown(t *testing.T) {
 	openWindow(t, "en")
