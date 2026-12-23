@@ -17,26 +17,29 @@ typedef enum { IDLE, SEARCH, PAIR, APPROVAL, CONNECTING, TUNNEL, BROWSER,
 typedef enum { ASKS_MAYBE,   // the phone may share with a browser only
                ASKS, ASKS_NOT } Prompt;
 
-// A symbol and a word always carry the state of a hop. Color repeats it.
 typedef enum { UNKNOWN, WAITING, GOOD, ATTENTION, BROKEN } Mark;
 enum { LAPTOP, PHONE, INTERNET, HOPS };
 typedef enum { NO_ACTION, CONNECT, SUBMIT, RETRY_NOW, PAIR_AGAIN, QUIT } Action;
+typedef enum { NO_DETAILS,
+               THIS_LAPTOP,  // what finds this laptop among the devices on the phone
+               NEEDED        // what this laptop needs for a connection
+} Details;
 
 // Explains what the engine said: the place, what happened and what helps.
 typedef struct {
     const char *name;       // for checks
     Words engine[3];        // the engine sends a sentence without a code
     int hop;
-    Words word;             // the state of the hop
+    Words word;             // for a loss, at the hop
     Words title, note;      // a person has to change something
     Action action;
     gboolean retried;       // the engine tries again without the action too
-    Words again, late;      // nothing to do yet, and the same after a while
+    Words late;             // what helps if a loss lasts
     // Only a helper that has the administrator's permission leads to this. An
-    // error that is not retried means that this helper is gone. So does an
-    // error that has words for again.
+    // error that is not retried means that this helper is gone. So does one
+    // without a title, which is otherwise a loss.
     gboolean helper;
-    gboolean needs;         // something may be missing on this laptop
+    Details details;
 } Reason;
 extern const Reason reasons[];
 extern const guint reason_count;
@@ -44,9 +47,7 @@ const Reason *reason_named(const char *name);
 const Reason *reason_for(const char *sentence);
 
 typedef struct {
-    guint64 phone_us, active, pending, dns, limit, busy, lanes, up, down, tcp, udp;
-    gboolean mux;
-    char iface[16], link[16];
+    guint64 phone_us, active, pending, limit, up, down, tcp;
 } LinkStats;
 
 // All times are of one clock that never shows 0. There, 0 means never.
@@ -55,43 +56,32 @@ typedef struct {
     gint64 since;                           // start of the phase
     char *message;                          // of the engine, one clean line
     const Reason *reason;                   // of the message, if it is a known one
-    char code[15], laptop[16], phone[16];   // checked before display
+    char code[15], laptop[16];              // checked before display
     gboolean running;                       // the engine is alive
     gboolean closing;                       // the window goes with the engine
     gboolean malformed, mismatched;         // a pairing code was refused here, by the engine
     gboolean entered;                       // looking for the phone of a code just entered
-    gboolean browser;                       // the last connection was browser-only
     Prompt prompt;
     gint64 connected;                       // a connection works since then
-    gint64 lost;                            // one that worked ended then, and none has since
+    gboolean lost;                          // one that worked has ended, and none has since
     gint64 failing;                         // the engine tries in vain since then
     LinkStats stats;
-    gint64 heard, replied, traffic;         // last statistics, answer of the phone, data
+    gint64 heard, traffic;                  // last statistics, data
     guint misses;
-    gboolean rated;
-    double down, up;                        // bytes per second
 } Status;
 
 typedef struct {
     Mark mark;
-    gboolean cut;                           // the way into this hop is interrupted
-    char word[96], value[64];
-} Hop;
-
-enum { ROW_PHONE, ROW_LAPTOP, ROW_CODE, ROW_IFACE, ROW_TRANSPORT, ROW_FLOWS, ROW_OPENING,
-       ROW_TOTAL, ROW_NEEDS, ROW_MESSAGE, ROWS };
-
-typedef struct {
-    Mark mark;
     const char *title;
-    char clock[48], spoken_clock[64];       // since the start or the loss of a connection
-    char sentence[1200];
-    gboolean compare, entry;
-    Hop hops[HOPS];
+    char sentence[1024];                    // empty if nobody has to do anything
+    char reading[16];                       // response time of the phone, empty without one
+    gboolean compare, entry, path;
+    Mark hops[HOPS];
+    const char *word;                       // at the broken hop
     Action action;
     const char *action_label, *stop_label;  // NULL hides the button
     gboolean other_phone;
-    char rows[ROWS][1024];                  // empty hides the row
+    Details details;
 } View;
 
 #define SECOND G_GINT64_CONSTANT(1000000)
@@ -101,7 +91,6 @@ typedef struct {
 #define RETRY_PATIENCE (20 * SECOND)
 #define STATS_PATIENCE (9 * SECOND)     // three reports fit into this time
 #define TRAFFIC_PATIENCE (30 * SECOND)
-#define PROMPT_PATIENCE (10 * SECOND)
 // The engine needs up to 20 seconds to end a tunnel and as many for its helper.
 #define QUIT_PATIENCE (45 * SECOND)
 #define LINE_MOST 4096
