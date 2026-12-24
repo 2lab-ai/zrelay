@@ -514,6 +514,7 @@ final class MuxServer implements Closeable {
         boolean lined;
         int over;                    // see count
         CreditTuner.Flow flow;       // of a stream with uploads
+        UploadPace.Upload upload;    // of a TCP stream that had to wait in the line
 
         Stream(int id, boolean udp, InetAddress target, int port) {
             this.id = id;
@@ -617,6 +618,7 @@ final class MuxServer implements Closeable {
             }
             if (free > 0 || streams.get(id) != this) return;
             lined = true;
+            if (!udp && upload == null) upload = new UploadPace.Upload(tcp.socket());
             line.add(this);
             interests();
         }
@@ -678,7 +680,7 @@ final class MuxServer implements Closeable {
                 store(-n);
                 held -= n;
                 total += n;
-                if (n > 0) pace.left(pace.now(), n);
+                if (n > 0) pace.left(pace.now(), n, udp ? UploadPace.DATAGRAMS : upload);
                 if (!udp) credit();
                 if (b.hasRemaining()) break;
                 queue.remove();
@@ -772,6 +774,7 @@ final class MuxServer implements Closeable {
             receiveCredit = held = 0;
             count();
             if (key != null) key.cancel();
+            pace.forget(upload);
             if (tcp != null) try { tcp.close(); } catch (IOException ignored) {}
             if (socket != null) socket.remove(this);
             if (queue != null) {

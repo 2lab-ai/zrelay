@@ -552,6 +552,7 @@ public final class LocalProxy implements Closeable {
         final int wpadPort;
         final String ip;
         volatile Socket remote;
+        volatile UploadPace.Upload upload;
         volatile DatagramSocket udp;
         private volatile MuxServer carrier;
         volatile long deadline;
@@ -576,6 +577,7 @@ public final class LocalProxy implements Closeable {
         void touch() { deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(IDLE_SECONDS); }
 
         @Override public synchronized void close() {
+            pace.forget(upload); // It holds the connection open.
             if (!stopping) {
                 stopping = true;
                 if (wpadPort != 0) wpadSlots.release();
@@ -840,7 +842,7 @@ public final class LocalProxy implements Closeable {
                                 return;
                             }
                             first(null);
-                            pace.left(pace.now(), n);
+                            pace.left(pace.now(), n, UploadPace.DATAGRAMS);
                             gate.bytes(ip, n, 0);
                             touch();
                             if (gate.exhausted()) return;
@@ -942,6 +944,7 @@ public final class LocalProxy implements Closeable {
             // Nor an upload, which has to follow the speed of the mobile network.
             int beforeKernel = kernel != null && remaining < 0 && !up ? SWITCH_AT : 0;
             long uploaded = 0, latest = 0;
+            if (up) upload = new UploadPace.Upload(remote);
             try {
                 while (remaining != 0) {
                     int offset = pending == 0 ? 0 : incoming.start();
@@ -974,7 +977,7 @@ public final class LocalProxy implements Closeable {
                             pace.pass(uploaded, part);
                             uploaded += part;
                             out.write(buffer, offset + done, part);
-                            pace.left(pace.now(), part);
+                            pace.left(pace.now(), part, upload);
                         }
                         latest = System.nanoTime();
                     }
@@ -995,6 +998,7 @@ public final class LocalProxy implements Closeable {
                     }
                 }
             } finally {
+                if (up) pace.forget(upload);
                 if (large) bulk.release();
             }
         }

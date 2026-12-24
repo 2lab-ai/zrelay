@@ -7,6 +7,8 @@ trap 'rm -rf -- "$work"' EXIT
 src=app/src/main/cpp
 cc -std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$src" tests/native/echo_test.c -DZR_FAULT_TEST -Wl,--wrap=getsockname -o "$work/echo"
 "$work/echo"
+cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -I"$src" tests/native/receipt_test.c "$src/receipt.c" -o "$work/receipt"
+"$work/receipt"
 args=(-std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$src" tests/native/pump_test.c "$src/pump.c" "$src/pump_arm64.S")
 flags=(-DZR_FAULT_TEST -Wl,--wrap=splice)
 cc "${args[@]}" "${flags[@]}" -o "$work/host"
