@@ -19,10 +19,11 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 )
 
-// laptopDownloads opens connections through the packet loop. The phone sends
+// laptopDownloads opens connections through the packet loop, with packets of up to
+// mtu bytes. The phone sends
 // size bytes on each. take gets every packet for the laptop and reports whether
 // it arrives. The result is the time until the last download ends.
-func laptopDownloads(t *testing.T, connections, size int, limit time.Duration, take func(i int, packet []byte) bool) time.Duration {
+func laptopDownloads(t *testing.T, mtu uint32, connections, size int, limit time.Duration, take func(packet []byte) bool) time.Duration {
 	t.Helper()
 	if raceDetector {
 		// The TCP stack never sleeps then, and moves less than 1 MB per second.
@@ -46,7 +47,7 @@ func laptopDownloads(t *testing.T, connections, size int, limit time.Duration, t
 	}()
 	ctx, stop := context.WithCancel(context.Background())
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol}})
-	ep := channel.New(1<<14, tunnelMTU, "")
+	ep := channel.New(1<<14, mtu, "")
 	t.Cleanup(func() { stop(); s.Destroy(); ep.Close() })
 	if err := s.CreateNIC(1, ep); err != nil {
 		t.Fatal(err)
@@ -70,10 +71,10 @@ func laptopDownloads(t *testing.T, connections, size int, limit time.Duration, t
 		}
 	}()
 	go func() {
-		for i := 0; ; i++ {
+		for {
 			select {
 			case b := <-d.outbound:
-				if !take(i, b) {
+				if !take(b) {
 					continue
 				}
 				pkt := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(b)})
@@ -108,55 +109,68 @@ func laptopDownloads(t *testing.T, connections, size int, limit time.Duration, t
 	return time.Since(started)
 }
 
+// The laptop uses small packets too, after a router told it so.
+var laptopMTUs = []uint32{tunnelMTU, datagramMTU}
+
 // A laptop that is busy for a moment takes no packets. None may get lost then.
 func TestPacketBurst(t *testing.T) {
-	next := map[uint16]uint32{}
-	holes := 0
-	took := laptopDownloads(t, 32, 512<<10, time.Minute, func(i int, packet []byte) bool {
-		if i%3000 == 2000 {
-			time.Sleep(100 * time.Millisecond)
-		}
-		segment := header.TCP(header.IPv4(packet).Payload())
-		if n := uint32(len(segment.Payload())); n > 0 {
-			port, from := segment.DestinationPort(), segment.SequenceNumber()
-			if last, ok := next[port]; ok && int32(from-last) > 0 {
-				holes++
+	for _, mtu := range laptopMTUs {
+		next := map[uint16]uint32{}
+		holes, passed := 0, 0
+		took := laptopDownloads(t, mtu, 32, 512<<10, time.Minute, func(packet []byte) bool {
+			const pause = 4 << 20
+			if passed/pause != (passed+len(packet))/pause {
+				time.Sleep(100 * time.Millisecond)
 			}
-			if last, ok := next[port]; !ok || int32(from+n-last) > 0 {
-				next[port] = from + n
+			passed += len(packet)
+			segment := header.TCP(header.IPv4(packet).Payload())
+			if n := uint32(len(segment.Payload())); n > 0 {
+				port, from := segment.DestinationPort(), segment.SequenceNumber()
+				if last, ok := next[port]; ok && int32(from-last) > 0 {
+					holes++
+				}
+				if last, ok := next[port]; !ok || int32(from+n-last) > 0 {
+					next[port] = from + n
+				}
 			}
+			return true
+		})
+		t.Logf("32 downloads in %v with packets of %d bytes", took.Round(time.Millisecond), mtu)
+		if holes != 0 {
+			t.Errorf("packets are missing in %d places", holes)
 		}
-		return true
-	})
-	t.Logf("32 downloads in %v", took.Round(time.Millisecond))
-	if holes != 0 {
-		t.Errorf("packets are missing in %d places", holes)
 	}
 }
 
 // Packets that get lost together must not hold up a connection for long.
 func TestPacketLossRecovers(t *testing.T) {
-	const size, first, lost = 4 << 20, 1000, 100
-	usual := laptopDownloads(t, 1, size, time.Minute, func(int, []byte) bool { return true })
-	for _, gap := range []time.Duration{0, 50, 300} {
-		var until time.Time
-		var newest uint32
-		gone := 0
-		took := laptopDownloads(t, 1, size, 3*usual+3*time.Second, func(i int, packet []byte) bool {
-			segment := header.TCP(header.IPv4(packet).Payload())
-			fresh := i == 0 || int32(segment.SequenceNumber()-newest) > 0
-			if fresh {
-				newest = segment.SequenceNumber()
-			}
-			if i == first {
-				until = time.Now().Add(gap * time.Millisecond)
-			}
-			if i < first || (gone >= lost || !fresh) && !time.Now().Before(until) {
-				return true
-			}
-			gone++
-			return false
-		})
-		t.Logf("%v with %d lost packets in at least %d ms, usually %v", took.Round(time.Millisecond), gone, gap, usual.Round(time.Millisecond))
+	const size, first, lost = 4 << 20, 1 << 20, 128 << 10
+	for _, mtu := range laptopMTUs {
+		usual := laptopDownloads(t, mtu, 1, size, time.Minute, func([]byte) bool { return true })
+		for _, gap := range []time.Duration{0, 50, 300} {
+			var until time.Time
+			var newest uint32
+			passed, gone := 0, 0
+			took := laptopDownloads(t, mtu, 1, size, 3*usual+3*time.Second, func(packet []byte) bool {
+				segment := header.TCP(header.IPv4(packet).Payload())
+				fresh := passed == 0 || int32(segment.SequenceNumber()-newest) > 0
+				if fresh {
+					newest = segment.SequenceNumber()
+				}
+				if passed < first {
+					passed += len(packet)
+					if passed >= first {
+						until = time.Now().Add(gap * time.Millisecond)
+					}
+					return true
+				}
+				if (gone >= lost || !fresh) && !time.Now().Before(until) {
+					return true
+				}
+				gone += len(packet)
+				return false
+			})
+			t.Logf("%v with %d KB lost in at least %d ms, usually %v, packets of %d bytes", took.Round(time.Millisecond), gone>>10, gap, usual.Round(time.Millisecond), mtu)
+		}
 	}
 }

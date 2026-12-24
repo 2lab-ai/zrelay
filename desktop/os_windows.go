@@ -26,6 +26,8 @@ func browserPaths() []string {
 
 var kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
+const tunnelMTU = datagramMTU
+
 // Never load an extra system DLL from the current working directory.
 func windowsLib(name string) *syscall.LazyDLL {
 	var path [512]uint16

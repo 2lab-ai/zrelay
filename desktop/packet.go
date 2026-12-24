@@ -30,8 +30,11 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-// Include space for an outer IPv6, UDP and WireGuard header on the virtual link.
-const tunnelMTU = 1280 + 40 + 8 + 32
+// The largest packet with a datagram. It has space for a full packet of a VPN with
+// its outer IPv6, UDP and WireGuard headers. TCP ends in this stack, so the virtual
+// link itself may take larger packets, see tunnelMTU: every packet costs the laptop
+// about the same time, no matter how much it carries.
+const datagramMTU = 1280 + 40 + 8 + 32
 const packetOffset = 16 // headroom for Darwin AF and Linux virtio headers
 
 // The stack drops what does not fit in the queue to the laptop, and a TCP
@@ -293,6 +296,14 @@ func (session *packetSession) run(device tun.Device) error {
 				if kind != 6 && kind != 17 {
 					continue
 				}
+				if kind == 17 && len(b) > datagramMTU {
+					// Datagrams go on as they are, over networks with small packets.
+					// An app that looks for the largest one has to find it here.
+					if reply := packetTooBig(b); reply != nil {
+						_ = write(reply)
+						continue
+					}
+				}
 				pkt := inboundPacket(b)
 				ep.InjectInbound(protocol, pkt)
 				pkt.DecRef()
@@ -347,14 +358,14 @@ func newUDPFlow(ep tcpip.Endpoint, q *waiter.Queue) udpFlow {
 	return udpFlow{UDPConn: gonet.NewUDPConn(q, ep), endpoint: ep, queue: q}
 }
 
-// Short flows can reuse an MTU-sized frame. Erase the whole backing array
+// Short flows can reuse a frame of the usual size. Erase the whole backing array
 // before reuse and let exceptionally large, reassembled datagrams go.
 var udpFrames = sync.Pool{New: func() any {
-	return bytes.NewBuffer(make([]byte, 0, tunnelMTU))
+	return bytes.NewBuffer(make([]byte, 0, datagramMTU))
 }}
 
 func releaseUDPFrame(frame *bytes.Buffer) {
-	if frame.Cap() == tunnelMTU {
+	if frame.Cap() == datagramMTU {
 		frame.Reset()
 		clear(frame.Bytes()[:frame.Cap()])
 		udpFrames.Put(frame)
