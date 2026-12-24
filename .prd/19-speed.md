@@ -76,3 +76,18 @@ The phone offers `X-ZRelay-Window: 1` together with multiplexing. Connect answer
 ## Verification boundary
 
 The numbers come from emulated lines on one computer. They show the limit of the apps, not of a network: a mobile network with 20 MB/s stays at 20 MB/s. Not shown: a real phone. A stop of the radio or a weak signal stays slow.
+
+E10 in MB/s, on a Mac with an M1 and 3 cores, with its real virtual adapter and kernel. The phone code ran on the same computer. The middle of three runs:
+
+| Way | Round trip | Connections | Fixed 64 KB | Credit, 1360 bytes | Credit, 16 KB |
+|---|---|---|---|---|---|
+| upload | 4 ms | 1 | 12 | 70 | 340 |
+| upload | 4 ms | 4 | 55 | 63 | 537 |
+| upload | 30 ms | 1 | 1.9 | 64 | 60 |
+| upload | 30 ms | 4 | 7.5 | 62 | 131 |
+| download | 4 ms | 1 | 12 | 306 | 547 |
+| download | 4 ms | 4 | 48 | 374 | 677 |
+| download | 30 ms | 1 | 1.9 | 113 | 113 |
+| download | 30 ms | 4 | 7.4 | 338 | 428 |
+
+An app that writes 100 bytes at a time and turns off Nagle's algorithm gets a packet for each of them on a Mac. That ends at about 11 MB/s there, and at 40 MB/s with packets of 1360 bytes, because macOS joins the pieces once a connection has to wait. A mobile network that takes less than that makes it wait too.
