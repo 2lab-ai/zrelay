@@ -76,6 +76,7 @@ final class UploadPace implements Closeable {
     private static final long PATIENCE = 5 * SECOND;   // if almost nothing leaves
     private static final double MOSTLY = .8;           // so much of what left has to be known
     private static final int LOOKS = 512;              // more than 50 seconds
+    private static final int STORED = 128 * 1024;      // of one upload in the kernel, see RelayService
     private static final int FOLLOWED = 256;           // uploads with a receipt at a time
     private static final long NEARBY = 5 * MINUTE, NEARBY_MOST = 60 * MINUTE;
     private static final long RENEW = 45 * SECOND;     // less than the periods of low together
@@ -195,7 +196,7 @@ final class UploadPace implements Closeable {
         for (Iterator<Upload> i = followed.iterator(); i.hasNext(); ) {
             Upload u = i.next();
             boolean sure = confirm(u);
-            if (now - u.used < REST || sure && !u.receipt.all()) continue;
+            if (now - u.used < (sure ? REST : OLD) || sure && !u.receipt.all()) continue;
             i.remove();
             drop(u);
         }
@@ -566,7 +567,7 @@ final class UploadPace implements Closeable {
         boolean steady = drift != UNKNOWN && now - shrank > 2 * longest + HOLD / 2;
         // Such a long round trip is a line, but maybe not of these uploads. Theirs gets
         // shorter at the lowest speed, or more arrives than left.
-        if (shortest > FAR) steady &= rate <= LEAST && now - Math.max(cut, shrank) > longest + GIVE_UP && !drains(now);
+        if (shortest > FAR) steady &= rate <= LEAST && now - Math.max(cut, shrank) > longest + GIVE_UP + hidden() && !drains(now);
         start = steady ? after(begin + longest) : -1; // Everything since then left at this speed.
         long most = start < 0 ? -1 : most(now, start, shortest, longest);
         if (most >= 0) {
@@ -608,6 +609,13 @@ final class UploadPace implements Closeable {
     private boolean drains(long now) {
         int k = after(now - GIVE_UP);
         return k >= 0 && arrived - had[k] > 1.1 * (known - hadKnown[k]) + TURN;
+    }
+
+    /** How long uploads without a receipt may need at the lowest speed to send what the phone has stored. */
+    private long hidden() {
+        long n = 0;
+        for (Upload u : followed) if (u.receipt == null) n++;
+        return (long) (n * STORED / (LEAST / 2) * SECOND);
     }
 
     /** What arrived since that look is the speed of the network. */

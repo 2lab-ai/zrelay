@@ -343,6 +343,15 @@ public final class UploadPaceTest {
             c.run(6 * SECOND);
             c.check("6 seconds after the start, " + mbit + " Mbit/s, " + flows + " of 4 uploads over UDP", 8 * SECOND, 120, 600, .8);
         });
+        // Without receipts nobody sees what the phone has stored, but it may still be leaving.
+        for (int uploads : new int[]{4, 12, 40}) for (int room : new int[]{1024, 2048}) each(seed -> {
+            if (seed > 3) return;
+            Cell c = new Cell(1, uploads, seed);
+            c.blind = true;
+            c.room = room << 10;
+            c.run(240 * SECOND);
+            c.check("a slow network with a long queue, no receipts", 30 * SECOND, 200, 400, .7);
+        });
         // The way gets longer and the network slower at the same time.
         for (int flows : new int[]{0, 1, 2, 4}) for (double part : new double[]{.6, .2, .1}) for (int far : new int[]{100, 300}) each(seed -> {
             Cell c = new Cell(20, 4, seed);
