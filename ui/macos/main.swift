@@ -23,6 +23,12 @@ func installedVersion(of app: String) -> String? {
     return parts[0] + "/opt/" + rest.joined(separator: "/")
 }
 
+// Of two apps exactly one is older, also if both start at once.
+func startedBefore(_ a: (Date?, pid_t), _ b: (Date?, pid_t)) -> Bool {
+    let first = a.0 ?? .distantPast, second = b.0 ?? .distantPast
+    return first != second ? first < second : a.1 < b.1
+}
+
 // Never send arbitrary field contents to the command stream.
 func pairingCode(_ input: String) -> String? {
     guard input.utf8.count == 6, input.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
@@ -462,13 +468,14 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // An update does not end the version that runs. Two of them would compete
-    // for the phone.
-    private func endOlder(tries: Int = 50, then start: @escaping () -> Void) {
-        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-            .filter { $0.processIdentifier != getpid() && !$0.isTerminated }
-        guard !others.isEmpty, tries > 0 else { start(); return }
-        if tries == 50 { others.forEach { $0.terminate() } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.endOlder(tries: tries - 1, then: start) }
+    // for the phone, so nothing connects by itself before the older one is gone.
+    private func endOlder(asked: Bool = false, then start: @escaping () -> Void) {
+        let own = NSRunningApplication.current
+        let older = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .filter { !$0.isTerminated && startedBefore(($0.launchDate, $0.processIdentifier), (own.launchDate, own.processIdentifier)) }
+        guard !older.isEmpty else { start(); return }
+        if !asked { older.forEach { $0.terminate() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.endOlder(asked: true, then: start) }
     }
 
     // Opening the app again always leads somewhere visible, even if macOS has
@@ -870,8 +877,8 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let downstream = Pipe()
         process.executableURL = connectURL
         guard complete else {
-            display(.fatal, text("zRelay was moved or deleted. Open it again, or install it again.",
-                                 "zRelay가 옮겨졌거나 지워졌습니다. 다시 열거나 다시 설치하세요."))
+            display(.fatal, text("zRelay was moved or deleted. Quit it, then open it from its new place or install it again.",
+                                 "zRelay가 옮겨졌거나 지워졌습니다. 종료한 뒤 옮긴 곳에서 열거나 다시 설치하세요."))
             showError()
             return
         }
@@ -1545,6 +1552,10 @@ private func checkInstalledVersion() {
     precondition(installedVersion(of: "/usr/local/Cellar/zrelay/1.2.0_1/libexec/zRelay.app") == "/usr/local/opt/zrelay/libexec/zRelay.app")
     for other in ["/Applications/zRelay.app", "/Cellar/zRelay.app", "/a/Cellar/b/Cellar/zrelay/1/zRelay.app"] {
         precondition(installedVersion(of: other) == nil)
+    }
+    let now = Date()
+    for (a, b) in [((now, 5), (now, 9)), ((now, 9), (now + 1, 5)), ((nil, 9), (now, 5)), ((nil, 5), (nil, 9))] as [((Date?, pid_t), (Date?, pid_t))] {
+        precondition(startedBefore(a, b) && !startedBefore(b, a) && !startedBefore(a, a))
     }
 }
 
