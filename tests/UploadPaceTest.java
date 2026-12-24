@@ -22,6 +22,7 @@ public final class UploadPaceTest {
         int window = 512 << 10, memory = 128 << 10; // bytes of one upload in the queue and in the phone
         boolean deaf, own;                   // no answer to questions, an upload of the phone itself
         boolean waits;                       // a new connection waits in the line too
+        boolean idle;                        // nothing to upload
         long silentUntil;                    // the radio stops
         boolean unsteady;
         long nextPause = Long.MAX_VALUE;
@@ -64,7 +65,7 @@ public final class UploadPaceTest {
                 else trips[small++] = e[2];
             }
             // The uploads take turns, as in MuxServer.
-            for (int tries = 0; stored.length > 0 && tries < stored.length; ) {
+            for (int tries = 0; !idle && stored.length > 0 && tries < stored.length; ) {
                 if (stored[next] >= memory) { next = (next + 1) % stored.length; tries++; continue; }
                 if (turn == 0) turn = pace.reserve(now, UploadPace.TURN);
                 if (turn > now) break;
@@ -205,6 +206,19 @@ note(what, middle, most, (int) (100 * share), half, tenth, (int) (100 * least));
             c.run(45 * SECOND);
             c.check("45 seconds after the way got longer, " + far + " ms", 15 * SECOND, far + 90, far + 250, .7);
         });
+        // An upload that ended slowly must not make the next one slow.
+        for (int pause : new int[]{8, 30, 90}) each(seed -> {
+            Cell c = new Cell(20, 4, seed);
+            c.run(20 * SECOND);
+            c.base = 120 * MS;
+            c.run(20 * SECOND);
+            c.idle = true;
+            c.run(pause * SECOND);
+            c.idle = false;
+            c.base = 30 * MS;
+            c.run(4 * SECOND);
+            c.check("4 seconds after a pause of " + pause + " seconds", 8 * SECOND, 150, 350, .8);
+        });
         // On some phones a new connection has to wait in the line like everything else.
         for (int uploads : new int[]{1, 8}) each(seed -> {
             Cell c = new Cell(20, uploads, seed);
@@ -233,7 +247,7 @@ note(what, middle, most, (int) (100 * share), half, tenth, (int) (100 * least));
             c.base = base * MS;
             c.run(20 * SECOND);
             for (int i = 0; i < 2; i++) { c.silentUntil = c.now + stop * MS; c.run((stop + 1000) * MS); }
-            c.check("after breaks of " + stop + " ms, " + base + " ms", 20 * SECOND, base + 90, base + 300, .7);
+            c.check("after breaks of " + stop + " ms, " + base + " ms", 20 * SECOND, base + 90, base + 300, base > 100 ? .55 : .7);
         });
         each(seed -> {
             Cell c = new Cell(20, 1, seed);

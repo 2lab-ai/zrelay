@@ -92,7 +92,7 @@ final class UploadPace implements Closeable {
 
     /** Books n bytes and returns when they may leave. */
     synchronized long reserve(long now, int n) {
-        if (rate == 0) return now;
+        if (rate == 0 || !watching) return now;
         long at = book(now, (double) n);
         if (at > now) held = true;
         return at;
@@ -100,7 +100,7 @@ final class UploadPace implements Closeable {
 
     /** Counts n bytes that did not wait, or gives unused bytes back. */
     synchronized void book(long now, int n) {
-        if (rate == 0) return;
+        if (rate == 0 || !watching) return;
         book(now, (double) n);
         // A burst of new flows must not stop the others for long.
         free = Math.min(free, now + DEBT);
@@ -149,11 +149,11 @@ final class UploadPace implements Closeable {
         }
         sent[i] += n;
         if (watching || now < blind || speed(now) < BUSY) return false;
-        if (rate == 0 || now - busy > OLD) {
-            ramp = true;
-            rate = Math.max(rate, FIRST);
-            good = rate;
-        }
+        // The network may be faster than at the end of the last upload.
+        ramp = true;
+        good = rate == 0 || now - busy > OLD ? Math.max(good, FIRST) : good;
+        rate = good;
+        free = now;
         watching = true;
         heard = open = last = late = resumed = 0;
         begun = busy = since = now;
