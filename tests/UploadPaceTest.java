@@ -100,7 +100,8 @@ public final class UploadPaceTest {
             }
             // The uploads take turns, as in MuxServer.
             app = Math.min(app + appRate / 1000, 64 << 10);
-            for (int tries = 0; !idle && stored.length > 0 && tries < stored.length; ) {
+            // Without a limit datagrams never wait, but the Wi-Fi brings only so many.
+            for (int tries = 0, turns = 0; !idle && stored.length > 0 && tries < stored.length && turns < 64; turns++) {
                 if (appRate > 0 && app < UploadPace.TURN) break;
                 boolean udp = next < flows;
                 if (!udp && stored[next] - queued[next] >= memory) { next = (next + 1) % stored.length; tries++; continue; }
@@ -455,6 +456,29 @@ public final class UploadPaceTest {
             d.run(20 * SECOND);
             d.own = true;
             d.check("next to an upload of the phone", 600 * SECOND, 1000, 1000, .25);
+        });
+        // A very long line that is not from these uploads does not hold them back forever, nor does a very long way.
+        for (int flows : new int[]{0, 1, 3}) for (int mbit : new int[]{2, 4}) each(seed -> {
+            if (seed > 4) return;
+            Cell c = new Cell(mbit, 3, seed);
+            c.flows = flows;
+            c.room = mbit << 19;
+            c.run(20 * SECOND);
+            c.own = true;
+            c.run(100 * SECOND);
+            c.check("next to a long line of the phone, " + flows + " of 3 uploads over UDP", 180 * SECOND, 3800, 4500, .6);
+        });
+        for (int flows : new int[]{0, 2}) for (int from : new int[]{30, 900}) for (int far : new int[]{2100, 2500}) each(seed -> {
+            if (seed > 4) return;
+            Cell c = new Cell(20, 4, seed);
+            c.flows = flows;
+            c.window = 8 << 20;
+            c.room = 1 << 20;
+            c.base = from * MS;
+            c.run(40 * SECOND);
+            c.base = far * MS;
+            c.run(120 * SECOND);
+            c.check("a very long way, " + far + " ms, " + flows + " of 4 uploads over UDP", 40 * SECOND, far + 200, far + 600, .6);
         });
         // A thread may still count what it sent while another one ends the connection.
         Cell ended = new Cell(20, 2, 1);

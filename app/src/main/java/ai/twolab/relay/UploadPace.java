@@ -71,7 +71,7 @@ final class UploadPace implements Closeable {
     private static final long TELL = 1500 * MS;        // enough to measure what arrives
     private static final long HOLD = 800 * MS;         // enough to see who holds the uploads up
     private static final long GIVE_UP = 30 * SECOND;   // if nobody confirms the uploads
-    private static final long FAR = 2 * SECOND;        // no network without a line takes longer
+    private static final long FAR = 2 * SECOND;        // hardly a network without a line takes longer
     private static final long UNKNOWN = Long.MIN_VALUE;
     private static final long PATIENCE = 5 * SECOND;   // if almost nothing leaves
     private static final double MOSTLY = .8;           // so much of what left has to be known
@@ -563,7 +563,10 @@ final class UploadPace implements Closeable {
             shrank = now;
             return;
         }
-        boolean steady = drift != UNKNOWN && shortest <= FAR && now - shrank > 2 * longest + HOLD / 2;
+        boolean steady = drift != UNKNOWN && now - shrank > 2 * longest + HOLD / 2;
+        // Such a long round trip is a line, but maybe not of these uploads. Theirs gets
+        // shorter at the lowest speed, or more arrives than left.
+        if (shortest > FAR) steady &= rate <= LEAST && now - Math.max(cut, shrank) > longest + GIVE_UP && !drains(now);
         start = steady ? after(begin + longest) : -1; // Everything since then left at this speed.
         long most = start < 0 ? -1 : most(now, start, shortest, longest);
         if (most >= 0) {
@@ -590,13 +593,21 @@ final class UploadPace implements Closeable {
         int then = before(cut);
         long sure = then < 0 ? 0 : known - hadKnown[then];
         boolean receipts = sure > 0 && sure >= MOSTLY * (left - hadLeft[then]);
-        if (now - Math.max(cut, shrank) < Math.min(longest, SECOND) + (receipts ? TELL + SECOND : HOLD)) return;
+        // One step has to show first. In a very long line that takes too long.
+        long seen = Math.min(longest, Math.max(SECOND, 2 * base(now)));
+        if (now - Math.max(cut, shrank) < seen + (receipts ? TELL + SECOND : HOLD)) return;
         if (steady && now - since > GIVE_UP && (storing == 0 || now - storing < TELL)) farther(now);
         else if (rate > LEAST) {
             good = .85 * rate;
             halved = true;
             slow(now, wait);
         }
+    }
+
+    /** Whether uploads that the phone had stored leave. */
+    private boolean drains(long now) {
+        int k = after(now - GIVE_UP);
+        return k >= 0 && arrived - had[k] > 1.1 * (known - hadKnown[k]) + TURN;
     }
 
     /** What arrived since that look is the speed of the network. */

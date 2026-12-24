@@ -32,9 +32,9 @@ The phone sets the pace, because the line is there and all uploads meet there: t
    - The kernel knows how much of each TCP upload the other end confirmed, and whether some of it did not even leave ([UploadReceipt](../app/src/main/java/ai/twolab/relay/UploadReceipt.java), `TCP_INFO`). What arrived is compared with what left one round trip earlier.
      - **It is a line** if the network holds the uploads up although the pace would let them go, if the answers come later and later, or if more arrives than left. Then what arrived in 1.5 seconds is the speed of the network.
      - **The way got longer** if everything arrived for 1.5 seconds and the line did not get shorter below the speed of the network. The longer round trip is the new normal and the speed comes back. At that speed everything has to arrive for one more second. Otherwise it was a line.
-     - A round trip of more than 2 seconds is always a line, and so is one that got shorter a moment ago.
+     - A round trip that got shorter a moment ago is a line. One of more than 2 seconds counts as a line too, until it stays the same for 30 seconds at the lowest speed while no more arrives than leaves. Then it is not a line of these uploads, but for example of the phone itself.
    - Nobody confirms UDP, but the phone has no old datagrams. If the line does not even get shorter at 80 KB per second, it is none.
-   - Each step goes down to 42 percent, after 0.8 seconds and a round trip of at most one second. If receipts can still tell, it takes 1.7 seconds more. A line that gets shorter is left alone.
+   - Each step goes down to 42 percent, after 0.8 seconds and a round trip of at most one second, or of twice the normal one if that is longer. If receipts can still tell, it takes 1.7 seconds more. A line that gets shorter is left alone.
    - Without receipts, the time in which a line went away tells how fast the network is. A longer round trip that nobody can confirm is the new normal after 30 seconds.
    - A pause of the uploads or of the radio does not count. The comparison starts again after it.
    - At most 256 uploads are followed, only while the phone watches, and as long as they send or have old data. The phone lets go of a connection before it ends.
@@ -76,6 +76,6 @@ The mobile network in the tests is emulated.
 
 If the round trip gets at least 60 ms longer without a line, uploads slow down until it is certain. The round trip went from 30 to 100, 300 or 600 ms, 100 runs each. Uploads used 70 percent of the network again within 5 seconds over TCP, within 12 seconds with UDP, and within 32 seconds without receipts. Downloads and small messages are not affected.
 
-If the network gets slower at once, a line exists until everything that the phone had stored has left. With a queue of 1 MB, small messages were fast again after 7 seconds at 8 Mbit/s and after 20 seconds at 2 Mbit/s over TCP, in the middle of 100 runs. A network below about 0.7 Mbit/s is slower than the lowest limit, so its line stays.
+If the network gets slower at once, a line exists until everything that the phone had stored has left. With a queue of 1 MB, small messages were fast again after 7 seconds at 8 Mbit/s and after 20 seconds at 2 Mbit/s over TCP, in the middle of 100 runs. A network below about 0.7 Mbit/s is slower than the lowest limit, so its line stays. Up to 0.9 Mbit/s it can stay too. If the network gets slower and the way longer at once, a line of uploads without receipts can come back once.
 
 Not shown: the pace on a real phone and carrier, whether a new connection passes the line there, how much of a real network the uploads get over minutes, and the radio while the screen is off. An upload that is not limited always wins: next to one of the phone itself the laptop gets about a third of the network. Interruptions of the radio stay.
