@@ -613,7 +613,7 @@ public final class RelayService extends Service {
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,language,options.maxSessions,
                         options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo,
                         options.allApps() ? muxConnector : null);
-                listener.setPace(new UploadPace(this::uploadQuestions));
+                listener.setPace(new UploadPace(this::uploadQuestions, UploadReceipt::of));
                 if(options.discovery)listener.startWpad(80);
                 final LocalProxy server=listener;
                 ui.post(()->{

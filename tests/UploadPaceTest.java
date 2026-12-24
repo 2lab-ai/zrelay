@@ -14,7 +14,7 @@ public final class UploadPaceTest {
      * That network has one queue for everything: an upload fills it as far as its
      * window goes, and whoever comes later waits.
      */
-    private static final class Cell {
+    private static final class Cell implements UploadPace.Receipts {
         final Random random;
         long now = 1000 * SECOND;
         double rate, base = 30 * MS, near;   // near: somebody on the way who opens connections
@@ -27,7 +27,12 @@ public final class UploadPaceTest {
         boolean unsteady;
         long nextPause = Long.MAX_VALUE;
 
-        final UploadPace pace = new UploadPace(null, () -> now);
+        final UploadPace pace = new UploadPace(null, this, () -> now);
+        final UploadPace.Upload[] uploads;
+        final java.util.Map<java.net.Socket, Integer> sockets = new java.util.IdentityHashMap<>();
+        final long[] confirmed;              // what the servers have, as the phone knows it
+        int receipts;                        // open ones
+        boolean udp, blind;                  // uploads over UDP, no receipts
         final int[] stored, queued;          // of every upload
         final ArrayDeque<int[]> queue = new ArrayDeque<>(); // {upload or kind, bytes, index of a small message}
         final PriorityQueue<long[]> later = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));
@@ -38,14 +43,32 @@ public final class UploadPaceTest {
         long[] trips = new long[1 << 16];
         int small;
 
-        static final int QUESTION = -1, SMALL = -2, OWN = -3, ANSWER = -4, OPENED = -5;
+        static final int QUESTION = -1, SMALL = -2, OWN = -3, ANSWER = -4, OPENED = -5, CONFIRMED = -10;
 
         Cell(double mbit, int uploads, long seed) {
             rate = mbit * MBIT;
             room = rate / 2;
             stored = new int[uploads];
             queued = new int[uploads];
+            confirmed = new long[uploads];
+            this.uploads = new UploadPace.Upload[uploads];
+            for (int i = 0; i < uploads; i++) {
+                java.net.Socket s = new java.net.Socket();
+                sockets.put(s, i);
+                this.uploads[i] = new UploadPace.Upload(s);
+            }
             random = new Random(seed);
+        }
+
+        @Override public UploadPace.Receipt of(java.net.Socket upload) {
+            if (blind) return null;
+            int i = sockets.get(upload);
+            receipts++;
+            return new UploadPace.Receipt() {
+                public long bytes() { return confirmed[i]; }
+                public boolean all() { return stored[i] == 0; }
+                public void close() { receipts--; }
+            };
         }
 
         void put(int who, int bytes, long at) {
@@ -61,19 +84,23 @@ public final class UploadPaceTest {
             for (long[] e; (e = later.peek()) != null && e[0] <= now; ) {
                 later.remove();
                 if (e[1] == ANSWER) pace.answer(e[2], e[0]);
+                else if (e[1] <= CONFIRMED) confirmed[(int) (CONFIRMED - e[1])] += e[2];
                 else if (e[1] == OPENED) { pace.opened(e[2]); connections++; }
                 else trips[small++] = e[2];
             }
             // The uploads take turns, as in MuxServer.
             for (int tries = 0; !idle && stored.length > 0 && tries < stored.length; ) {
-                if (stored[next] >= memory) { next = (next + 1) % stored.length; tries++; continue; }
+                if (!udp && stored[next] >= memory) { next = (next + 1) % stored.length; tries++; continue; }
                 if (turn == 0) turn = pace.reserve(now, UploadPace.TURN);
                 if (turn > now) break;
                 turn = 0;
-                stored[next] += UploadPace.TURN;
+                // Nobody stores datagrams. What does not fit is lost.
+                if (!udp) stored[next] += UploadPace.TURN;
+                else for (int i = 0; i < UploadPace.TURN / 1400 && waiting < room; i++) { stored[next] += 1400; queued[next] += 1400; put(next, 1400, now); }
+                int from = next;
                 next = (next + 1) % stored.length;
                 tries = 0;
-                if (pace.count(now, UploadPace.TURN)) { watching = true; nextRound = now; opened = 0; }
+                if (pace.count(now, UploadPace.TURN, udp ? UploadPace.DATAGRAMS : uploads[from])) { watching = true; nextRound = now; opened = 0; }
             }
             if (watching && now >= nextRound) {
                 watching = pace.steer(now);
@@ -115,7 +142,7 @@ public final class UploadPaceTest {
                 budget -= d[1];
                 waiting -= d[1];
                 long at = (long) d[2] << 32 | d[3] & 0xffffffffL;
-                if (d[0] >= 0) { stored[d[0]] -= d[1]; queued[d[0]] -= d[1]; sent += d[1]; }
+                if (d[0] >= 0) { stored[d[0]] -= d[1]; queued[d[0]] -= d[1]; sent += d[1]; later.add(new long[]{now + (long) base, CONFIRMED - d[0], d[1]}); }
                 else if (d[0] == QUESTION && !deaf) later.add(new long[]{now + (long) base, ANSWER, at});
                 else if (d[0] == SMALL) later.add(new long[]{now + (long) base, SMALL, now + (long) base - at});
             }
@@ -171,7 +198,7 @@ note(what, middle, most, (int) (100 * share), half, tenth, (int) (100 * least));
             Cell c = new Cell(mbit, uploads, seed);
             c.room = 1 << 20;
             c.memory = 256 << 10;
-            for (int i = 0; i < uploads; i++) c.stored[i] = 256 << 10;
+            for (int i = 0; i < uploads; i++) { c.stored[i] = 256 << 10; c.pace.count(c.now, 1, c.uploads[i]); }
             c.run(60 * SECOND);
             c.check(mbit + " Mbit/s, " + uploads + " uploads from before", 30 * SECOND, 200, 300, .8);
         });
@@ -198,13 +225,47 @@ note(what, middle, most, (int) (100 * share), half, tenth, (int) (100 * least));
             c.run(50 * SECOND);
             c.check("far away for another reason, " + uploads + " uploads", 20 * SECOND, 320, 400, .8);
         });
-        // A longer way looks like a line at first. It takes the pace up to 45 seconds to find out.
-        for (int far : new int[]{100, 300}) each(seed -> {
+        // A longer way looks like a line at first. What arrives tells the difference.
+        for (int far : new int[]{100, 300}) for (boolean udp : new boolean[]{false, true}) each(seed -> {
             Cell c = new Cell(20, 4, seed);
+            c.udp = udp;
             c.run(20 * SECOND);
             c.base = far * MS;
+            int wait = udp ? 10 : 6;
+            c.run(wait * SECOND);
+            c.check(wait + " seconds after the way got longer, " + far + " ms" + (udp ? ", UDP" : ""), 10 * SECOND, far + 110, far + 300, .7);
+        });
+        // Nobody can tell on a phone without receipts, so it takes up to 45 seconds there.
+        for (int uploads : new int[]{1, 8}) each(seed -> {
+            Cell c = new Cell(20, uploads, seed);
+            c.blind = true;
+            c.run(10 * SECOND);
+            c.check("no receipts, " + uploads + " uploads", 20 * SECOND, 90, 160, .85);
+            c.rate = 4 * MBIT;
+            c.room = c.rate / 2;
+            c.run(25 * SECOND);
+            c.check("no receipts, 4 Mbit/s, " + uploads + " uploads", 15 * SECOND, 150, 350, .7);
+            c.base = 120 * MS;
             c.run(45 * SECOND);
-            c.check("45 seconds after the way got longer, " + far + " ms", 15 * SECOND, far + 90, far + 250, .7);
+            c.check("no receipts, 45 seconds after the way got longer, " + uploads + " uploads", 15 * SECOND, 250, 400, .7);
+        });
+        // Datagrams do not wait for the network, and the ones that find it full are lost.
+        for (int mbit : new int[]{4, 20, 60}) for (int uploads : new int[]{1, 6}) each(seed -> {
+            Cell c = new Cell(mbit, uploads, seed);
+            c.udp = true;
+            c.run(15 * SECOND);
+            c.check(mbit + " Mbit/s, " + uploads + " uploads over UDP", 20 * SECOND, 100, 180, .75);
+        });
+        each(seed -> {
+            Cell c = new Cell(20, 4, seed);
+            c.udp = true;
+            c.run(10 * SECOND);
+            for (int mbit : new int[]{6, 40, 4, 20}) {
+                c.rate = mbit * MBIT;
+                c.room = c.rate / 2;
+                c.run(15 * SECOND);
+                c.check("the network changes to " + mbit + " Mbit/s, UDP", 15 * SECOND, 100, 350, .65);
+            }
         });
         // An upload that ended slowly must not make the next one slow.
         for (int pause : new int[]{8, 30, 90}) each(seed -> {
@@ -277,8 +338,35 @@ note(what, middle, most, (int) (100 * share), half, tenth, (int) (100 * least));
             d.own = true;
             d.check("next to an upload of the phone", 600 * SECOND, 1000, 1000, .25);
         });
-        UploadPace p = new UploadPace(null, () -> 0);
-        for (long t = SECOND; t < 60 * SECOND; t += 100 * MS) if (p.count(t, 5000)) throw new AssertionError("Watched without need");
+        // A thread may still count what it sent while another one ends the connection.
+        Cell ended = new Cell(20, 2, 1);
+        ended.run(5 * SECOND);
+        if (ended.receipts != 2) throw new AssertionError(ended.receipts + " receipts for 2 uploads");
+        for (UploadPace.Upload u : ended.uploads) {
+            ended.pace.forget(u);
+            ended.pace.count(ended.now, 1000, u);
+        }
+        UploadPace.Upload unused = new UploadPace.Upload(ended.sockets.keySet().iterator().next());
+        ended.pace.forget(unused);
+        ended.pace.count(ended.now, 1000, unused);
+        if (ended.receipts != 0) throw new AssertionError(ended.receipts + " receipts for ended uploads");
+        // A watch that ends without answers may still clean up while the next one runs.
+        long[] clock = {1000 * SECOND};
+        UploadPace two = new UploadPace(null, null, () -> clock[0]);
+        two.count(clock[0], 1 << 20, null);
+        two.opened(30 * MS);
+        two.ask(clock[0]);
+        two.answer(clock[0], clock[0] += 30 * MS);
+        int first = two.current();
+        while (two.steer(clock[0])) { clock[0] += 100 * MS; two.count(clock[0], 1 << 16, null); }
+        clock[0] += 100 * MS;
+        if (!two.count(clock[0], 1 << 20, null) || two.limit() == 0) throw new AssertionError("No second watch");
+        two.ended(clock[0], first);
+        if (two.limit() == 0 || two.count(clock[0], 1 << 20, null)) throw new AssertionError("The first watch ended the second one");
+        two.ended(clock[0], two.current());
+        if (two.limit() != 0) throw new AssertionError("A limit without a watch");
+        UploadPace p = new UploadPace(null, null, () -> 0);
+        for (long t = SECOND; t < 60 * SECOND; t += 100 * MS) if (p.count(t, 5000, null)) throw new AssertionError("Watched without need");
         if (p.reserve(60 * SECOND, 1 << 20) != 60 * SECOND || p.limit() != 0) throw new AssertionError("Limited without need");
         report();
         System.out.println("Upload pace PASS: small messages stay fast next to uploads on slow, fast, changing and unsteady networks");

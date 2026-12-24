@@ -498,6 +498,62 @@ public final class MuxServerTest {
         System.out.println("Credit PASS: it leaves at once on a quiet connection");
     }
 
+    /** Whoever looks at a connection must not keep it open. */
+    private static void receipts(Inet4Address loop) throws Exception {
+        Gate gate = new Gate() { @Override public boolean allowed(String ip) { return approved; } };
+        gate.approved = true;
+        AtomicInteger open = new AtomicInteger(), all = new AtomicInteger();
+        UploadPace pace = new UploadPace(() -> { throw new IOException("No server"); }, socket -> {
+            if (socket == null || socket.isClosed()) throw new AssertionError("Too late");
+            open.incrementAndGet();
+            all.incrementAndGet();
+            return new UploadPace.Receipt() {
+                public long bytes() { return 0; }
+                public boolean all() { return true; }
+                public void close() { open.decrementAndGet(); }
+            };
+        });
+        try (UdpLab lab = new UdpLab(loop); ServerSocket origin = new ServerSocket(0, 4, loop);
+             LocalProxy proxy = new LocalProxy(loop, 0, new SessionMeter(gate, 64), (h,p) -> new Socket(loop, origin.getLocalPort()),
+                     false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, lab)) {
+            proxy.setPace(pace);
+            lab.server = (InetSocketAddress) origin.getLocalSocketAddress();
+            for (boolean shared : new boolean[]{true, false}) for (boolean revoke : new boolean[]{false, true}) {
+                gate.approved = true;
+                int before = all.get();
+                try (Socket c = request(proxy.port(), shared ? get(proxy.port(), "/mux").replace("GET ", "ZMUX ")
+                        : "CONNECT 1.1.1.1:443 HTTP/1.1\r\nHost: 1.1.1.1:443\r\n\r\n")) {
+                    header(c, 200);
+                    if (shared) {
+                        send(c, 1, 1, TARGET);
+                        receive(c, 3, 1, 0);
+                    }
+                    try (Socket site = origin.accept()) {
+                        site.setSoTimeout(3000);
+                        for (int i = 0; i < 24; i++) {
+                            if (shared) send(c, 4, 1, new byte[16384]);
+                            else c.getOutputStream().write(new byte[16384]);
+                            new DataInputStream(site.getInputStream()).readFully(new byte[16384]);
+                            if (shared) for (int left = 16384; left > 0; ) left -= ByteBuffer.wrap(receive(c, 8, 1, 4)).getInt();
+                        }
+                        if (all.get() == before) throw new AssertionError("Nobody looked");
+                        long ended = System.nanoTime();
+                        if (revoke) {
+                            gate.approved = false;
+                            proxy.disconnect(IP);
+                        } else if (shared) send(c, 6, 1);
+                        else c.close();
+                        try { while (site.getInputStream().read() >= 0) { } } catch (SocketException reset) { }
+                        long took = (System.nanoTime() - ended) / 1_000_000;
+                        for (int i = 0; open.get() != 0 && i < 100; i++) Thread.sleep(5);
+                        if (took > 500 || open.get() != 0) throw new AssertionError(shared + " " + revoke + ": " + took + " ms, " + open.get() + " open");
+                    }
+                }
+            }
+        }
+        System.out.println("Receipts PASS: a connection ends at once, also when its approval does");
+    }
+
     public static void main(String[] args) throws Exception {
         // macOS can give a socket for both IP versions the port of an IPv4 socket
         // on this computer. The replies then go to the other one.
@@ -508,6 +564,7 @@ public final class MuxServerTest {
         crowdedUDP(loop);
         smallPieces(loop);
         creditLeaves(loop);
+        receipts(loop);
         Gate gate = new Gate();
         SessionMeter meter = new SessionMeter(gate, 1);
         try (ServerSocket endpoint = new ServerSocket(0, 32, loop)) {

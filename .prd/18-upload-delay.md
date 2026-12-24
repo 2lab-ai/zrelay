@@ -27,12 +27,16 @@ The phone sets the pace, because the line is there and all uploads meet there: t
 
 1. It counts what goes to the mobile network. From 64 KB in one second on, it asks `1.1.1.1:53` over TCP for the start of authority of the DNS root, up to ten times a second. The time between two questions is random, 100 to 150 ms: in step with the pieces of a slow upload every question would wait for one, and look like a line. It ends 5 seconds after the upload. The phone sends the questions itself, so the Wi-Fi is not part of the answer time. Their connection uses the same network as the uploads and is opened at most once a second.
 2. A line exists if the shortest of the last six answers is at least 60 ms above the shortest of the last minute. One late answer is the radio. If the connection for the questions opened at least 60 ms faster than the shortest answer, that time is the normal round trip instead: that first packet passes the line, so the normal round trip is known even if uploads filled the network before the watch began. The connection is new every 45 seconds.
-3. With a line, the speed goes to half of the highest speed that formed no line, for a moment only, and back to it as soon as the line is gone. The next cut needs an answer since the last one. Without a line it grows in small steps, and faster the longer none forms.
+3. With a line, the speed goes to half of what the network carried away in the last second, for a moment only, and back to all of it as soon as the line is gone. Without a line it grows in small steps, and faster the longer none forms.
+   - If the line stays, the way itself may have got longer, for example with another cell. The kernel knows how much of each TCP upload the other end confirmed ([UploadReceipt](../app/src/main/java/ai/twolab/relay/UploadReceipt.java), `TCP_INFO`). Over 1.5 seconds: as much arrives as leaves → the longer round trip is the new normal, and the speed comes back. Another amount arrives → the phone still sends old data, or the network got slower, and that amount is the speed of the network. After the speed came back, one more second has to confirm it.
+   - Nobody confirms UDP, but the phone has no old datagrams. So the speed goes down by half every 0.8 seconds. If the line does not even get shorter at 80 KB per second, it is none.
+   - Without either, a line that stays for 30 seconds is the new normal.
+   - At most 256 uploads are followed, only while the phone watches, and as long as they send or have old data. A connection ends at once, whoever follows it.
 4. All uploads share one clock. The first 16 KB of a stream do not wait for it, nor the first 16 KB of a proxy connection after a quiet second. After that the streams of a laptop take turns of 16 KB. What passed the clock counts, up to one second.
 5. A datagram waits 60 ms on the phone at most, or 200 ms without a limit. At least one stays. A UDP flow with a connection of its own takes the same turns, and loses what comes before its turn. 16 KB in a second never wait.
 6. Credit leaves the phone at once. The laptop may wait for it, and then nothing else happens on the connection.
 7. No answer for 400 ms means that the radio stopped. Answers that come together afterwards say nothing about the speed, so nothing is concluded from the next 1.4 seconds.
-8. Errors: no connection for the questions within 3 seconds, or no first answer within 10 seconds → no limit, and the next watch after a minute, later up to 16 minutes. No further answer for 10 seconds → no limit, and a new watch. A line that stays for 30 seconds → its round trip is the new normal, because the reason is somewhere else. For 5 minutes, later up to an hour, the time to open a connection does not count then, because somebody nearer than the server may open it. The speed never goes below 80 KB per second, which is enough to keep watching.
+8. Errors: no connection for the questions within 3 seconds, or no first answer within 10 seconds → no limit, and the next watch after a minute, later up to 16 minutes. No further answer for 10 seconds → no limit, and a new watch. If a longer round trip became the new normal although a connection opened fast, then for 5 minutes, later up to an hour, the time to open a connection does not count, because somebody nearer than the server may open it. The speed never goes below 80 KB per second, which is enough to keep watching.
 9. Uploads never use the kernel pipe of [bulk transfer](07-kernel-relay.md). It moves an unknown number of bytes at once.
 
 Connect has no limit of its own. An app without this pace, on the phone, has none either: both have to be up to date.
@@ -56,12 +60,13 @@ The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and
 | D4 | a small message next to uploads takes over 400 ms | `TestJavaPace`: Connect, the phone code and real sockets with a mobile network of 20 Mbit/s behind them. TCP and UDP uploads, with and without the pace |
 | D5 | 40 of 40 times up to 279 ms late | `MuxServerTest`: credit for data that waited for its turn, on a quiet connection |
 | D6 | the flow ends and its newest datagrams get lost, a TCP connection with 256 small pieces ends | a phone that cannot send for a while |
-| D7 | **Connected** above **Timed out** | the history of the screen above |
+| D7 | 35 to 45 seconds with 1 to 3 percent of the network | `UploadPaceTest`: 6 seconds after the way got 70 or 270 ms longer, and 10 seconds for UDP. A phone without receipts. `receipt_test.c`: the value of the kernel with a reader that stops. `MuxServerTest`: a connection that is followed ends at once |
+| D8 | **Connected** above **Timed out** | the history of the screen above |
 
 ## Verification boundary
 
 The mobile network in the tests is emulated.
 
-One case stays slow for a while. If the round trip gets at least 60 ms longer without a line, for example with another cell, that looks like a line. Uploads then slow down, to 80 KB per second after about 13 seconds, and are back after 35 to 45 seconds. Downloads and small messages are not affected. Giving up sooner than after 30 seconds is no solution: with 20 seconds, 12 uploads on a network with 1.5 Mbit/s keep a line of 400 ms for good. The answer times alone cannot tell the two cases apart. What the network really carried away can, and the kernel knows it for each connection.
+If the round trip gets at least 60 ms longer without a line, uploads slow down for a few seconds until it is certain. Downloads and small messages are not affected.
 
 Not shown: the pace on a real phone and carrier, whether a new connection passes the line there, how much of a real network the uploads get over minutes, and the radio while the screen is off. An upload that is not limited always wins: next to one of the phone itself the laptop gets about a third of the network. Interruptions of the radio stay.
