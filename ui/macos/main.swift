@@ -12,6 +12,23 @@ func text(_ en: String, _ ko: String) -> String { korean ? ko : en }
 // is always asked for it. The link status reports what it could set up.
 func connectArguments() -> [String] { ["-ui", "-lang", language, "-mac-primary"] }
 
+// Homebrew keeps each version in a folder of its own and deletes the old one
+// even while it runs. Its link to the installed version stays.
+func installedVersion(of app: String) -> String? {
+    let parts = app.components(separatedBy: "/Cellar/")
+    guard parts.count == 2 else { return nil }
+    var rest = parts[1].components(separatedBy: "/")
+    guard rest.count > 2 else { return nil }
+    rest.remove(at: 1)
+    return parts[0] + "/opt/" + rest.joined(separator: "/")
+}
+
+// Of two apps exactly one is older, also if both start at once.
+func startedBefore(_ a: (Date?, pid_t), _ b: (Date?, pid_t)) -> Bool {
+    let first = a.0 ?? .distantPast, second = b.0 ?? .distantPast
+    return first != second ? first < second : a.1 < b.1
+}
+
 // Never send arbitrary field contents to the command stream.
 func pairingCode(_ input: String) -> String? {
     guard input.utf8.count == 6, input.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
@@ -398,6 +415,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var input: FileHandle?
     private var diagnostic: CheckCancellation?
     private var quitting = false
+    private var moving = false
     private var asking = false
     private var scanner: QRScanner?
     private var pendingQR: WiFiQR?
@@ -443,13 +461,27 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The Mac app contains Connect. Start discovery immediately so a phone
         // approval can lead directly to the existing administrator-gated route
         // setup without a second helper installation or menu click.
-        toggle()
+        endOlder { [weak self] in
+            guard let self = self, self.worker == nil, !self.quitting else { return }
+            self.toggle()
+        }
+    }
+
+    // An update does not end the version that runs. Two of them would compete
+    // for the phone, so nothing connects by itself before the older one is gone.
+    private func endOlder(asked: Bool = false, then start: @escaping () -> Void) {
+        let own = NSRunningApplication.current
+        let older = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .filter { !$0.isTerminated && startedBefore(($0.launchDate, $0.processIdentifier), (own.launchDate, own.processIdentifier)) }
+        guard !older.isEmpty else { start(); return }
+        if !asked { older.forEach { $0.terminate() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.endOlder(asked: true, then: start) }
     }
 
     // Opening the app again always leads somewhere visible, even if macOS has
     // no room for the menu bar item.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        presentDetails(self)
+        if !openInstalledVersion() { presentDetails(self) }
         return true
     }
 
@@ -812,14 +844,41 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
+    private var connectURL: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/zRelay-Connect") }
+    private var complete: Bool { FileManager.default.isExecutableFile(atPath: connectURL.path) }
+
+    // After an update this app is gone from the disk and can only make room for
+    // the new one, which connects by itself.
+    private func openInstalledVersion() -> Bool {
+        guard !moving else { return true }
+        guard worker == nil, !complete, let path = installedVersion(of: Bundle.main.bundlePath),
+              FileManager.default.fileExists(atPath: path) else { return false }
+        moving = true
+        let options = NSWorkspace.OpenConfiguration()
+        options.createsNewApplicationInstance = true
+        let app = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        NSWorkspace.shared.openApplication(at: app, configuration: options) { [weak self] _, failure in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.moving = false
+                guard let failure = failure else { NSApp.terminate(nil); return }
+                self.display(.fatal, failure.localizedDescription)
+                self.showError()
+            }
+        }
+        return true
+    }
+
     @objc private func toggle() {
         guard worker == nil else { disconnect(); return }
+        guard !openInstalledVersion() else { return }
         let process = Process()
         let upstream = Pipe()
         let downstream = Pipe()
-        process.executableURL = Bundle.main.url(forResource: "zRelay-Connect", withExtension: nil)
-        guard process.executableURL != nil else {
-            display(.fatal, text("Missing zRelay-Connect in the app.", "앱에 zRelay-Connect가 없습니다."))
+        process.executableURL = connectURL
+        guard complete else {
+            display(.fatal, text("zRelay was moved or deleted. Quit it, then open it from its new place or install it again.",
+                                 "zRelay가 옮겨졌거나 지워졌습니다. 종료한 뒤 옮긴 곳에서 열거나 다시 설치하세요."))
             showError()
             return
         }
@@ -1488,6 +1547,18 @@ func checkBarPlacement() {
     precondition(pillFrame(housing: housing, content: 60).width < housing.width)
 }
 
+private func checkInstalledVersion() {
+    precondition(installedVersion(of: "/opt/homebrew/Cellar/zrelay/1.2.0/libexec/zRelay.app") == "/opt/homebrew/opt/zrelay/libexec/zRelay.app")
+    precondition(installedVersion(of: "/usr/local/Cellar/zrelay/1.2.0_1/libexec/zRelay.app") == "/usr/local/opt/zrelay/libexec/zRelay.app")
+    for other in ["/Applications/zRelay.app", "/Cellar/zRelay.app", "/a/Cellar/b/Cellar/zrelay/1/zRelay.app"] {
+        precondition(installedVersion(of: other) == nil)
+    }
+    let now = Date()
+    for (a, b) in [((now, 5), (now, 9)), ((now, 9), (now + 1, 5)), ((nil, 9), (now, 5)), ((nil, 5), (nil, 9))] as [((Date?, pid_t), (Date?, pid_t))] {
+        precondition(startedBefore(a, b) && !startedBefore(b, a) && !startedBefore(a, a))
+    }
+}
+
 signal(SIGPIPE, SIG_IGN)
 MainActor.assumeIsolated {
     let app = NSApplication.shared
@@ -1498,6 +1569,7 @@ MainActor.assumeIsolated {
     if CommandLine.arguments.dropFirst().first == "--self-test" {
         checkProtocol()
         checkSession()
+        checkInstalledVersion()
         checkBarPlacement()
         checkWiFiQR()
         NetworkPanel.selfTest()
