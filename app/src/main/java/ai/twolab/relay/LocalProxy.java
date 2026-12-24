@@ -223,6 +223,7 @@ public final class LocalProxy implements Closeable {
     }
 
     private final ConcurrentHashMap<String, Progress> counts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CreditTuner> tuners = new ConcurrentHashMap<>();
 
     /** Applies from the next reply on. Connections, approvals and counters stay as they are. */
     void speak(boolean korean) { if (page.korean != korean) page = page(korean); }
@@ -283,6 +284,7 @@ public final class LocalProxy implements Closeable {
     private final String[] carriers;
     private final MuxServer.Connector mux;
     private final String muxHeaders;
+    private volatile UploadPace pace = new UploadPace(null);
     private final byte[] established;
     private static final byte[] WEB_ESTABLISHED = latin("HTTP/1.1 200 Connection Established\r\n\r\n");
     // At most 4 MiB in large copy buffers. A busy relay still moves data in 8 KiB chunks.
@@ -355,7 +357,7 @@ public final class LocalProxy implements Closeable {
         if (capacity.streams < MIN_SESSIONS || (mux != null && capacity.carriers == 0))
             throw new IOException("Too few file descriptors for relay and local status");
         carriers = new String[capacity.carriers];
-        muxHeaders = "X-ZRelay-Mux: 1\r\nX-ZRelay-UDP-Source: 1\r\n"
+        muxHeaders = "X-ZRelay-Mux: 1\r\nX-ZRelay-UDP-Source: 1\r\nX-ZRelay-Window: 1\r\n"
                 + "X-ZRelay-Capacity: " + capacity.streams + "\r\n";
         pipes = new Semaphore(capacity.pipes);
         forwards = new Semaphore(capacity.streams);
@@ -445,6 +447,9 @@ public final class LocalProxy implements Closeable {
 
     public boolean isListening() { return !server.isClosed() && listener.isAlive(); }
 
+    /** Set it before the first client connects. Without it uploads have no limit. */
+    void setPace(UploadPace pace) { this.pace = pace; }
+
     public void setDiscoveryResponder(DiscoveryResponder responder) { discovery = responder; }
 
     // On the private Wi-Fi interface only. Android can reserve TCP 80 or deny
@@ -506,10 +511,12 @@ public final class LocalProxy implements Closeable {
     /** The caller revokes permission in Gate first, then closes that peer's active sockets. */
     public void disconnect(String ip) {
         counts.remove(ip);
+        tuners.remove(ip);
         for (Session s : sessions) if (s.ip.equals(ip)) s.close();
     }
 
     @Override public void close() {
+        pace.close();
         discovery = null;
         mac = null;
         Thread wpad;
@@ -533,6 +540,7 @@ public final class LocalProxy implements Closeable {
             timer.shutdownNow();
         }
         counts.clear();
+        tuners.clear();
     }
 
     private static void quietly(Closeable c) {
@@ -827,6 +835,8 @@ public final class LocalProxy implements Closeable {
                                 return;
                             }
                             first(null);
+                            pace.book(pace.now(), n);
+                            pace.left(pace.now(), n);
                             gate.bytes(ip, n, 0);
                             touch();
                             if (gate.exhausted()) return;
@@ -924,7 +934,9 @@ public final class LocalProxy implements Closeable {
             if (incoming != null) in = incoming.socketInput();
             boolean large = false;
             // Never splice a bounded HTTP request body or bytes beyond Content-Length.
-            int beforeKernel = kernel != null && remaining < 0 ? SWITCH_AT : 0;
+            // Nor an upload, which has to follow the speed of the mobile network.
+            int beforeKernel = kernel != null && remaining < 0 && !up ? SWITCH_AT : 0;
+            long uploaded = 0;
             try {
                 while (remaining != 0) {
                     int offset = pending == 0 ? 0 : incoming.start();
@@ -943,7 +955,11 @@ public final class LocalProxy implements Closeable {
                     // arrives, before write() returns on this thread. Publish the
                     // attempt first, but account for bytes only after success.
                     if (!up) committed = true;
-                    else first(place);
+                    else {
+                        first(place);
+                        pace.pass(uploaded, n);
+                        uploaded += n;
+                    }
                     out.write(buffer, offset, n);
                     if (!up) reply();
                     touch();
@@ -1043,7 +1059,8 @@ public final class LocalProxy implements Closeable {
                 committed = true;
                 client.getOutputStream().write(latin("HTTP/1.1 200 OK\r\n" + muxHeaders + "\r\n"));
                 touch();
-                carrier = new MuxServer(client, mux, gate, ip, forwards, progress, this::touch);
+                carrier = new MuxServer(client, mux, gate, ip, forwards, progress, pace,
+                        tuners.computeIfAbsent(ip, k -> new CreditTuner()), this::touch);
                 carrier.run(in.buffer(), in.start(), in.pending());
             } finally {
                 synchronized (carriers) { carriers[slot] = null; }

@@ -25,13 +25,14 @@ type muxStream struct {
 	writeMu                  sync.Mutex
 	ready, readFIN, writeFIN bool
 	send, recv               int
+	over                     int // see countLocked
+	flow                     creditFlow
 	queue                    [][]byte
 	bytes                    int
 	changed                  chan struct{}
 	readBy, writeBy          time.Time
 	asked                    time.Time // TCP open or first DNS query
 	dns                      bool      // waiting for the first DNS reply
-	ahead                    bool      // never waits behind other data
 	err                      error
 }
 
@@ -66,8 +67,8 @@ func (s *muxStream) expireLocked() {
 	if !s.udp {
 		return
 	}
-	now, age := s.c.client.now(), s.c.client.upload.age()
-	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > age {
+	now := s.c.client.now()
+	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > muxDatagramAge {
 		s.popLocked()
 	}
 }
@@ -149,7 +150,8 @@ func (s *muxStream) retireLocked(err error, reset bool) {
 	c.client.live.Add(-1)
 	c.buffered -= s.bytes
 	s.queue = nil
-	s.bytes = 0
+	s.bytes, s.recv = 0, 0
+	s.countLocked()
 	c.unclaimLocked(s.from)
 	// After an orderly close the rest is still delivered. After a reset
 	// nobody reads it.
@@ -191,7 +193,11 @@ func (s *muxStream) frameLocked(typ byte, b []byte) bool {
 			return false
 		}
 		inc := binary.BigEndian.Uint32(b)
-		if inc == 0 || inc > uint32(muxCredit-s.send) {
+		most := muxCredit
+		if s.c.large {
+			most = muxCreditMost
+		}
+		if inc == 0 || inc > uint32(most-s.send) {
 			return false
 		}
 		s.send += int(inc)
@@ -204,11 +210,16 @@ func (s *muxStream) frameLocked(typ byte, b []byte) bool {
 				return false
 			}
 			s.recv -= len(b)
+			if s.c.large {
+				if ask := s.c.client.credit.arrive(s.c.client.now(), len(b), &s.flow); ask != 0 {
+					s.c.queueLocked(muxAsk, ask, nil)
+				}
+			}
 		} else if s.dns && !s.asked.IsZero() {
 			s.dns = false
 			s.answeredLocked()
 		}
-		if s.c.buffered+len(b) > muxQueueBytes || s.udp && len(s.queue) >= 16 {
+		if s.c.buffered+len(b) > muxStoreBytes || s.udp && len(s.queue) >= 16 {
 			// Never stop reading an entire carrier for a stalled consumer.
 			if !s.udp {
 				s.retireLocked(errMuxReset, true)
@@ -266,10 +277,7 @@ func (s *muxStream) readPacket(limit int) ([]byte, error) {
 	c.buffered -= len(b)
 	s.bytes -= len(b)
 	if !s.udp {
-		s.recv += len(b)
-		var credit [4]byte
-		binary.BigEndian.PutUint32(credit[:], uint32(len(b)))
-		c.queueLocked(muxWindow, s.id, credit[:])
+		s.creditLocked()
 	}
 	return b, nil
 }
@@ -312,7 +320,7 @@ func (s *muxStream) Write(p []byte) (int, error) {
 			if !s.admitLocked(muxHeader + len(p)) {
 				return len(p), nil // Lost, as on any crowded link.
 			}
-		} else if full := !s.ahead && c.fullLocked(); full || s.send == 0 {
+		} else if full := c.fullLocked(); full || s.send == 0 {
 			if err := s.waitLocked(c.client.ctx, full, s.writeBy); err != nil {
 				return written, err
 			}

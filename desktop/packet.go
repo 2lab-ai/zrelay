@@ -34,6 +34,26 @@ import (
 const tunnelMTU = 1280 + 40 + 8 + 32
 const packetOffset = 16 // headroom for Darwin AF and Linux virtio headers
 
+// The stack drops what does not fit in the queue to the laptop, and a TCP
+// connection that lost packets is slow for a while. So the queue has room for the
+// data of many connections, and one connection may have only a part of it on the
+// way. Their round trip is within the laptop, so that is no limit for their speed.
+const (
+	packetQueue = 16384
+	localWindow = 256 << 10
+)
+
+func tuneTCP(s *stack.Stack) tcpip.Error {
+	window := tcpip.TCPSendBufferSizeRangeOption{Min: tcp.MinBufferSize, Default: localWindow, Max: localWindow}
+	if err := s.SetTransportProtocolOption(tcp.ProtocolNumber, &window); err != nil {
+		return err
+	}
+	// After a timeout, RACK in this stack sends about two packets for each further
+	// timeout until all lost ones are replaced. SACK alone does not.
+	recovery := tcpip.TCPRecovery(0)
+	return s.SetTransportProtocolOption(tcp.ProtocolNumber, &recovery)
+}
+
 // MakeWithData copies into gVisor-owned storage. The next device read can
 // overwrite b as soon as this returns, even if the stack retains the packet.
 func inboundPacket(b []byte) *stack.PacketBuffer {
@@ -71,7 +91,7 @@ func newPacketSession(ctx context.Context, r relay) *packetSession {
 	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool(), paths: new(pathLog)}
 	if r.muxCapacity != 0 {
 		s.mux = newMuxClient(ctx, r, r.muxCapacity)
-		s.mux.paths, s.mux.steady = s.paths, true
+		s.mux.paths = s.paths
 		s.flows.limit = s.mux.limit
 		s.flows.multiplex = true
 	}
@@ -90,11 +110,11 @@ func (session *packetSession) run(device tun.Device) error {
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
-	ep := channel.New(512, tunnelMTU, "")
+	ep := channel.New(packetQueue, tunnelMTU, "")
 	defer ep.Close()
 	defer s.Destroy()
 	defer cancel()
-	for _, problem := range []tcpip.Error{s.CreateNIC(1, ep), s.SetPromiscuousMode(1, true), s.SetSpoofing(1, true)} {
+	for _, problem := range []tcpip.Error{tuneTCP(s), s.CreateNIC(1, ep), s.SetPromiscuousMode(1, true), s.SetSpoofing(1, true)} {
 		if problem != nil {
 			return fmt.Errorf("TUN: %s", problem)
 		}

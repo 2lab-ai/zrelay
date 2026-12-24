@@ -613,6 +613,7 @@ public final class RelayService extends Service {
                 listener=new LocalProxy(ep.ip,options.port,budget,this::dial,options.http,options.https,language,options.maxSessions,
                         options.splice && budget.unmetered() ? KernelRelay.available() : null,connectDownloads(),options.extended,this::datagram,this::echo,
                         options.allApps() ? muxConnector : null);
+                listener.setPace(new UploadPace(this::uploadQuestions));
                 if(options.discovery)listener.startWpad(80);
                 final LocalProxy server=listener;
                 ui.post(()->{
@@ -734,6 +735,23 @@ public final class RelayService extends Service {
             return new MuxServer.UdpRoute(n, new InetSocketAddress(address, port), n::bindSocket);
         }
     };
+
+    /** The tunnel uses the same DNS server. Its answers tell how long uploads fill the mobile network. */
+    private SocketChannel uploadQuestions() throws IOException {
+        Network n=cm.getActiveNetwork();
+        if(n==null)throw new DialFailure(Problem.OFFLINE);
+        SocketChannel c=SocketChannel.open();
+        try{
+            n.bindSocket(c.socket());
+            c.socket().setTcpNoDelay(true);
+            c.configureBlocking(false);
+            c.connect(new InetSocketAddress(InetAddress.getByAddress(new byte[]{1,1,1,1}),53));
+            return c;
+        }catch(IOException|RuntimeException failed){
+            c.close();
+            throw failed;
+        }
+    }
 
     private Socket dial(String host,int port) throws IOException{
         if(stopped.get()||port<1||port>65535

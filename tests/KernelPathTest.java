@@ -78,12 +78,13 @@ public final class KernelPathTest {
                 dst.setSoTimeout(4000);
                 expect(client,OK.getBytes(StandardCharsets.US_ASCII));
                 if (cancel) {
-                    client.getOutputStream().write(a,700,65536-700);
-                    check(blocked.await(3, TimeUnit.SECONDS));
                     if (mode == Mode.CANCEL_AFTER_FIN) {
-                        dst.shutdownOutput();
-                        check(client.getInputStream().read()==-1);
+                        client.shutdownOutput();
+                        expect(dst,Arrays.copyOf(a,700));
+                        check(dst.getInputStream().read()==-1);
                     }
+                    dst.getOutputStream().write(b,0,65536);
+                    check(blocked.await(3, TimeUnit.SECONDS));
                     approved.set(false);
                     proxy.disconnect("127.0.0.1");
                     check(cancelled.await(1,TimeUnit.SECONDS));
@@ -107,11 +108,11 @@ public final class KernelPathTest {
                     check(dst.getInputStream().read()==-1);
                     check(up.get()==a.length && down.get()==b.length);
                     check(proxy.kernelBytes()==moved.get());
-                    if (mode == Mode.NORMAL || mode == Mode.SERVER_FIN) check(moved.get() > 0 && opened.get() == 2);
+                    if (mode == Mode.NORMAL || mode == Mode.SERVER_FIN) check(moved.get() > 0 && moved.get() <= b.length && opened.get() == 1); // Uploads keep the pace.
                     else check(moved.get() == 0);
                     if (mode == Mode.QUOTA || mode == Mode.DISABLED) check(opened.get()==0);
                     boolean fallback = mode == Mode.DRAIN || mode == Mode.UNSUPPORTED || mode == Mode.NO_FDS;
-                    check(proxy.fallbacks()==(fallback ? 2 : 0));
+                    check(proxy.fallbacks()==(fallback ? 1 : 0));
                 }
                 for (int i=0; i<100 && closed.get()<opened.get(); i++) Thread.sleep(5);
                 check(closed.get()==opened.get());
