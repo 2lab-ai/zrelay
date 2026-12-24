@@ -73,6 +73,8 @@ final class MuxServer implements Closeable {
     }
 
     private static final int MAX_PENDING = 16 * 1024 * 1024;
+    private static final int MAX_STORED = 64 * 1024 * 1024; // of all carriers together
+    private static final int SMALL = 4096;                  // pieces up to this size share one buffer
     private static final int MAX_QUEUE = 16384;
     private static final int MAX_CONNECTING = 2048;
     private static final int MAX_WAITING_UDP = 256; // datagrams of one stream
@@ -152,8 +154,10 @@ final class MuxServer implements Closeable {
                     continue;
                 }
                 blockedAt = 0;
-                link.interestOps(SelectionKey.OP_READ | (output.isEmpty() ? 0 : SelectionKey.OP_WRITE));
                 long wait = serve();
+                // The laptop may wait for the credit, and then nothing wakes the selector.
+                flush();
+                link.interestOps(SelectionKey.OP_READ | (output.isEmpty() ? 0 : SelectionKey.OP_WRITE));
                 if (buffered || wait == 0) selector.selectNow();
                 else selector.select(Math.min(250, Math.max(1, wait / 1_000_000)));
                 if (selector.selectedKeys().remove(link)) {
@@ -197,6 +201,11 @@ final class MuxServer implements Closeable {
     }
 
     private boolean full() { return outgoing >= 1024 * 1024 || output.size() >= 4096; }
+
+    private void store(int n) {
+        pending += n;
+        pace.stored.addAndGet(n);
+    }
 
     private void send(ByteBuffer b) {
         b.flip();
@@ -555,13 +564,20 @@ final class MuxServer implements Closeable {
             if (udp && queue.size() >= MAX_WAITING_UDP) {
                 dropOldest();
             }
-            if (queued >= MAX_QUEUE || pending + n > MAX_PENDING || queue.size() >= MAX_WAITING_TCP) return udp;
-            ByteBuffer copy = ByteBuffer.allocate(n);
+            if (queued >= MAX_QUEUE || pending + n > MAX_PENDING || pace.stored.get() + n > MAX_STORED
+                    || queue.size() >= MAX_WAITING_TCP) return udp;
+            ByteBuffer last = udp ? null : queue.peekLast();
+            if (last != null && last.remaining() + n <= SMALL) queue.removeLast();
+            else {
+                last = null;
+                queued++;
+            }
+            ByteBuffer copy = ByteBuffer.allocate(n + (last == null ? 0 : last.remaining()));
+            if (last != null) copy.put(last);
             copy.put(body);
             copy.flip();
             queue.add(copy);
-            queued++;
-            pending += n;
+            store(n);
             held += n;
             if (udp) {
                 if (since == null) since = new ArrayDeque<>(2);
@@ -585,7 +601,7 @@ final class MuxServer implements Closeable {
             int n = queue.remove().remaining();
             since.remove();
             queued--;
-            pending -= n;
+            store(-n);
             held -= n;
         }
 
@@ -656,7 +672,7 @@ final class MuxServer implements Closeable {
                 }
                 if (n > 0) gate.bytes(ip, n, 0);
                 touch();
-                pending -= n;
+                store(-n);
                 held -= n;
                 total += n;
                 if (n > 0) pace.left(pace.now(), n);
@@ -757,7 +773,7 @@ final class MuxServer implements Closeable {
             if (socket != null) socket.remove(this);
             if (queue != null) {
                 queued -= queue.size();
-                for (ByteBuffer b : queue) pending -= b.remaining();
+                for (ByteBuffer b : queue) store(-b.remaining());
             }
             permits.release();
         }

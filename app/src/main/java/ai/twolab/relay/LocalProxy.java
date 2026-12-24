@@ -940,7 +940,7 @@ public final class LocalProxy implements Closeable {
             // Never splice a bounded HTTP request body or bytes beyond Content-Length.
             // Nor an upload, which has to follow the speed of the mobile network.
             int beforeKernel = kernel != null && remaining < 0 && !up ? SWITCH_AT : 0;
-            long uploaded = 0;
+            long uploaded = 0, latest = 0;
             try {
                 while (remaining != 0) {
                     int offset = pending == 0 ? 0 : incoming.start();
@@ -964,6 +964,10 @@ public final class LocalProxy implements Closeable {
                         reply();
                     } else {
                         first(place);
+                        // A connection that was quiet does not have to wait for its next request.
+                        long now = System.nanoTime();
+                        if (now - latest > TimeUnit.SECONDS.toNanos(1)) uploaded = 0;
+                        latest = now;
                         // A large piece at once would be a line of its own.
                         for (int done = 0, part; done < n; done += part) {
                             part = Math.min(n - done, UploadPace.TURN);

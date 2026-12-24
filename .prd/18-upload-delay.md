@@ -28,17 +28,18 @@ The phone sets the pace, because the line is there and all uploads meet there: t
 1. It counts what goes to the mobile network. From 64 KB in one second on, it asks `1.1.1.1:53` over TCP for the start of authority of the DNS root, up to ten times a second. The time between two questions is random, 100 to 150 ms: in step with the pieces of a slow upload every question would wait for one, and look like a line. It ends 5 seconds after the upload. The phone sends the questions itself, so the Wi-Fi is not part of the answer time. Their connection uses the same network as the uploads and is opened at most once a second.
 2. A line exists if the shortest of the last six answers is at least 60 ms above the shortest of the last minute. One late answer is the radio. If the connection for the questions opened at least 60 ms faster than the shortest answer, that time is the normal round trip instead: that first packet passes the line, so the normal round trip is known even if uploads filled the network before the watch began. The connection is new every 45 seconds.
 3. With a line, the speed goes to half of the highest speed that formed no line, for a moment only, and back to it as soon as the line is gone. The next cut needs an answer since the last one. Without a line it grows in small steps, and faster the longer none forms.
-4. All uploads share one clock. The first 16 KB of a stream do not wait for it. After that the streams of a laptop take turns of 16 KB. What passed the clock counts, up to one second.
+4. All uploads share one clock. The first 16 KB of a stream do not wait for it, nor the first 16 KB of a proxy connection after a quiet second. After that the streams of a laptop take turns of 16 KB. What passed the clock counts, up to one second.
 5. A datagram waits 60 ms on the phone at most, or 200 ms without a limit. At least one stays.
-6. No answer for 400 ms means that the radio stopped. Answers that come together afterwards say nothing about the speed, so nothing is concluded from the next 1.4 seconds.
-7. Errors: no connection for the questions within 3 seconds, or no first answer within 10 seconds → no limit, and the next watch after a minute, later up to 16 minutes. No further answer for 10 seconds → no limit, and a new watch. A line that stays for 30 seconds → its round trip is the new normal, because the reason is somewhere else. For 5 minutes, later up to an hour, the time to open a connection does not count then, because somebody nearer than the server may open it. The speed never goes below 80 KB per second, which is enough to keep watching.
-8. Uploads never use the kernel pipe of [bulk transfer](07-kernel-relay.md). It moves an unknown number of bytes at once.
+6. Credit leaves the phone at once. The laptop may wait for it, and then nothing else happens on the connection.
+7. No answer for 400 ms means that the radio stopped. Answers that come together afterwards say nothing about the speed, so nothing is concluded from the next 1.4 seconds.
+8. Errors: no connection for the questions within 3 seconds, or no first answer within 10 seconds → no limit, and the next watch after a minute, later up to 16 minutes. No further answer for 10 seconds → no limit, and a new watch. A line that stays for 30 seconds → its round trip is the new normal, because the reason is somewhere else. For 5 minutes, later up to an hour, the time to open a connection does not count then, because somebody nearer than the server may open it. The speed never goes below 80 KB per second, which is enough to keep watching.
+9. Uploads never use the kernel pipe of [bulk transfer](07-kernel-relay.md). It moves an unknown number of bytes at once.
 
 Connect has no limit of its own. An app without this pace, on the phone, has none either: both have to be up to date.
 
 ### T58 · The phone cannot send a datagram
 
-The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and its source port stay. A TCP upload stores at most 128 KB that the phone has not sent, in up to 4096 pieces.
+The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and its source port stay. The kernel stores at most 128 KB of a TCP upload that it has not sent. The app stores what the laptop has [credit](19-speed.md) for, at most 64 MB for all laptops. Pieces up to 4 KB share a buffer, so an app with many small writes does not lose its connection.
 
 ### T59 · The Mac window
 
@@ -53,8 +54,9 @@ The phone keeps 256 datagrams per flow and gives up the oldest one. The flow and
 | D2 | same | the network changes its speed, stops now and then, stops for 0.7 to 8 seconds, or gets slow for another reason; uploads that run already, with up to 1 MB in line; a network that opens connections itself; a satellite; 1.5 Mbit/s with 40 uploads; an upload of the phone itself, which does not hold back |
 | D3 | same | no answers, a server that goes away, and no question for a laptop that uploads little |
 | D4 | a small message next to uploads takes over 400 ms | `TestJavaPace`: Connect, the phone code and real sockets with a mobile network of 20 Mbit/s behind them. TCP and UDP uploads, with and without the pace |
-| D5 | the flow ends and its newest datagrams get lost, a TCP connection with 256 small pieces ends | a phone that cannot send for a while |
-| D6 | **Connected** above **Timed out** | the history of the screen above |
+| D5 | 40 of 40 times up to 279 ms late | `MuxServerTest`: credit for data that waited for its turn, on a quiet connection |
+| D6 | the flow ends and its newest datagrams get lost, a TCP connection with 256 small pieces ends | a phone that cannot send for a while |
+| D7 | **Connected** above **Timed out** | the history of the screen above |
 
 ## Verification boundary
 

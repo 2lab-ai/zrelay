@@ -9,6 +9,7 @@ import java.nio.channels.SocketChannel;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
 /**
@@ -48,6 +49,9 @@ final class UploadPace implements Closeable {
     private static final long OLD = MINUTE;            // what is known about the speed
     private static final long BLIND = MINUTE, BLIND_MOST = 16 * MINUTE;
     private static final long AGE = 60 * MS, AGE_FREE = 200 * MS; // of a datagram that waits
+
+    /** What the shared connections of all laptops have stored here. */
+    final AtomicInteger stored = new AtomicInteger();
 
     private final Line line;
     private final LongSupplier clock;
