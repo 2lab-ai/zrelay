@@ -59,13 +59,14 @@ func TestUTUNReadsWhatWaits(t *testing.T) {
 			send(bytes.Repeat([]byte{byte(i)}, i+1)...)
 		}
 	}
-	packets(0, 100)
+	packets(0, 2*utunPackets+3)
 	send() // without a packet
 	read(utunPackets)
-	read(100 - utunPackets)
+	read(utunPackets)
+	read(3)
 	go func() {
 		time.Sleep(50 * time.Millisecond)
-		packets(100, 101)
+		packets(2*utunPackets+3, 2*utunPackets+4)
 	}()
 	read(1) // waits for it
 	go func() {

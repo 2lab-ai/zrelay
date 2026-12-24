@@ -18,7 +18,9 @@ A stream in the shared Wi-Fi connections may send 64 KB before the other side co
 | 30 ms | 2.2 MB/s |
 | 130 ms, a phone that saves power | 0.5 MB/s |
 
-The processor is not the limit. Copying a megabyte takes 1 to 3 ms on each side of the test host, so assembly for the copy loop would change nothing here. Kernel pipes with an ARM64 loop stay for downloads of phones that use the proxy.
+Copying is not the limit. A megabyte takes 1 to 3 ms on each side of the test host, so assembly for the copy loop would change nothing here. Kernel pipes with an ARM64 loop stay for downloads of phones that use the proxy.
+
+Once a stream may send enough, the way between the kernel of the laptop and Connect is the limit. A megabyte is about 770 packets. macOS keeps one packet for the reader of a virtual adapter, and the next one leaves only after a read (`utun_max_pending_packets` in `bsd/net/if_utun.c` of XNU). Four uploads at once were no faster than with 64 KB of credit. Connect also wrote each packet to the laptop alone.
 
 A larger fixed window is no solution. On a slow Wi-Fi it only makes the line longer that every small message waits in: 23 ms became 793 ms.
 
@@ -46,6 +48,13 @@ The phone offers `X-ZRelay-Window: 1` together with multiplexing. Connect answer
 2. One connection has at most 256 KB on the way to an app of the laptop. That round trip stays within the laptop, so it does not limit the speed.
 3. The stack finds lost packets by selective acknowledgment only, not by their time (RACK). In the version that Connect uses, RACK does not count lost packets as gone, so after a timeout it sends about two at a time.
 
+### T63 · Several packets at a time
+
+1. On macOS up to 16 packets may wait for Connect (`UTUN_OPT_MAX_PENDING_PACKETS`), and it reads all that wait. Without the option there is one at a time, as before. With 64 or 128, uploads were not faster and small messages later.
+2. All packets that wait for the laptop go out in one write. Linux joins those of a connection to one large packet.
+3. Nobody waits for more packets to come. A pause before a read makes everything slower.
+4. The virtual adapter keeps 1360 bytes per packet. Larger ones would be faster, but wg-quick takes the size from the adapter with the default route, so WireGuard would send datagrams that the phone has to split, and some networks drop the parts.
+
 ## Contract tests
 
 | ID | RED on the previous source | Checks |
@@ -59,6 +68,8 @@ The phone offers `X-ZRelay-Window: 1` together with multiplexing. Connect answer
 | E7 | — | `scripts/test-transport.sh`: Connect with the phone code over real sockets |
 | E8 | hundreds of packets get lost | `TestPacketBurst`: 32 downloads of a laptop that takes no packets for 100 ms now and then. No packet is missing |
 | E9 | no end within 8 seconds | `TestPacketLossRecovers`: 100 packets, 50 ms and 300 ms of packets get lost. The download ends within 3 seconds more than three times the usual time |
+| E10 | 46 MB/s for one upload and 43 for four on a Mac | real adapters and kernels of macOS and Linux with an emulated Wi-Fi, see below |
+| E11 | one packet at a time | `TestPacketWritesTogether`, and `TestUTUNReadsWhatWaits` with a pair of sockets for the adapter |
 
 ## Verification boundary
 

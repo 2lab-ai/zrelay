@@ -11,10 +11,9 @@ import (
 
 // By default macOS hands over one packet at a time: the next one leaves the
 // adapter only after a read. For a fast upload that is a round trip between the
-// kernel and Connect per packet. So more of them may wait for the read. The kernel
-// has 512 KB for them, which is several times as much as they need.
+// kernel and Connect per packet. So more of them may wait for the read.
 const (
-	utunPackets           = 64
+	utunPackets           = 16
 	sysprotoControl       = 2  // sys/sys_domain.h
 	utunMaxPendingPackets = 16 // net/if_utun.h
 )
