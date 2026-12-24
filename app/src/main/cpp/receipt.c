@@ -17,7 +17,7 @@ int64_t zr_confirmed(int socket) {
     if (getsockopt(socket, IPPROTO_TCP, TCP_INFO, &info, &size) != 0 ||
             (size_t)size < offsetof(struct tcp_info, tcpi_notsent_bytes) + sizeof(info.tcpi_notsent_bytes))
         return -1;
-    return (int64_t)(info.tcpi_bytes_acked << 1) |
+    return (int64_t)(info.tcpi_bytes_acked << 2) | (info.tcpi_notsent_bytes != 0 ? 2 : 0) |
            (info.tcpi_unacked != 0 || info.tcpi_notsent_bytes != 0);
 }
 

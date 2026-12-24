@@ -6,18 +6,22 @@ import java.net.Socket;
 
 /** What the kernel knows about a TCP upload. The connection stays with its owner. */
 final class UploadReceipt implements UploadPace.Receipt {
-    /** Twice the bytes that the other end confirmed, plus one if some are missing. Less than zero if that is unknown. */
+    /**
+     * Four times the bytes that the other end confirmed, plus one if some are missing,
+     * plus two if some did not even leave. Less than zero if that is unknown.
+     */
     private static native long confirmed(int socket);
 
     private static final boolean AVAILABLE = load();
     private final ParcelFileDescriptor socket;
-    private boolean all;
+    private boolean all, waits;
 
     private UploadReceipt(ParcelFileDescriptor socket) { this.socket = socket; }
 
     private static boolean load() {
         try {
             System.loadLibrary("zrelay");
+            confirmed(-1); // Fails here if the library has no such function.
             return true;
         } catch (LinkageError | SecurityException unavailable) {
             return false;
@@ -39,10 +43,13 @@ final class UploadReceipt implements UploadPace.Receipt {
         long n = confirmed(socket.getFd());
         if (n < 0) return -1;
         all = (n & 1) == 0;
-        return n >> 1;
+        waits = (n & 2) != 0;
+        return n >> 2;
     }
 
     @Override public boolean all() { return all; }
+
+    @Override public boolean waits() { return waits; }
 
     @Override public void close() {
         try { socket.close(); } catch (IOException ignored) { }

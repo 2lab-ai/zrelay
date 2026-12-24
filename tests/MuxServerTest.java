@@ -502,14 +502,15 @@ public final class MuxServerTest {
     private static void receipts(Inet4Address loop) throws Exception {
         Gate gate = new Gate() { @Override public boolean allowed(String ip) { return approved; } };
         gate.approved = true;
-        AtomicInteger open = new AtomicInteger(), all = new AtomicInteger();
+        AtomicInteger open = new AtomicInteger(), all = new AtomicInteger(), late = new AtomicInteger();
         UploadPace pace = new UploadPace(() -> { throw new IOException("No server"); }, socket -> {
-            if (socket == null || socket.isClosed()) throw new AssertionError("Too late");
+            if (socket == null || socket.isClosed()) late.incrementAndGet();
             open.incrementAndGet();
             all.incrementAndGet();
             return new UploadPace.Receipt() {
                 public long bytes() { return 0; }
                 public boolean all() { return true; }
+                public boolean waits() { return false; }
                 public void close() { open.decrementAndGet(); }
             };
         });
@@ -551,6 +552,7 @@ public final class MuxServerTest {
                 }
             }
         }
+        if (late.get() != 0) throw new AssertionError("Looked at " + late.get() + " connections after their end");
         System.out.println("Receipts PASS: a connection ends at once, also when its approval does");
     }
 

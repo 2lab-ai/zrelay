@@ -34,7 +34,7 @@ int main(void) {
     for (ssize_t n; (n = write(c, data, sizeof(data))) > 0; ) wrote += n;
     pause_ms(200);
     int64_t first = zr_confirmed(c);
-    CHECK(first > 0 && (first & 1) && (first >> 1) < wrote);
+    CHECK(first > 0 && (first & 3) == 3 && (first >> 2) < wrote);
 
     CHECK(!fcntl(s, F_SETFL, O_NONBLOCK));
     for (int i = 0; got < wrote && i < 5000; i++) {
@@ -44,12 +44,12 @@ int main(void) {
     pause_ms(200);
     int64_t last = zr_confirmed(c);
     /* The kernel may count the first packet of the connection. */
-    CHECK(got == wrote && !(last & 1) && (last >> 1) - wrote <= 1 && (last >> 1) >= wrote);
+    CHECK(got == wrote && !(last & 3) && (last >> 2) - wrote <= 1 && (last >> 2) >= wrote);
 
     /* A copy sees the same, and a closed socket nothing. */
     int copy = dup(c);
     CHECK(zr_confirmed(copy) == last && !close(copy) && zr_confirmed(copy) == -1);
     CHECK(zr_confirmed(0) == -1);
-    printf("Receipt PASS: %ld bytes, %lld confirmed while the reader stopped\n", wrote, (long long)(first >> 1));
+    printf("Receipt PASS: %ld bytes, %lld confirmed while the reader stopped\n", wrote, (long long)(first >> 2));
     return 0;
 }

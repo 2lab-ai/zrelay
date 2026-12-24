@@ -34,6 +34,8 @@ final class UploadPace implements Closeable {
         long bytes();
         /** Whether everything was confirmed when bytes was called last. */
         boolean all();
+        /** Whether something had not even left the phone then. */
+        boolean waits();
         @Override void close();
     }
 
@@ -45,7 +47,7 @@ final class UploadPace implements Closeable {
         private final Socket socket;
         private Receipt receipt;
         private long confirmed, used;
-        private boolean ended;
+        private boolean ended, unknown; // unknown: the kernel does not say what arrived
         Upload(Socket socket) { this.socket = socket; }
     }
 
@@ -69,7 +71,9 @@ final class UploadPace implements Closeable {
     private static final long TELL = 1500 * MS;        // enough to tell a longer way from a line
     private static final long TELL_DATAGRAMS = 800 * MS; // for each step down
     private static final long GIVE_UP = 30 * SECOND;   // if nobody confirms the uploads
+    private static final long PATIENCE = 5 * SECOND;   // if almost nothing leaves
     private static final double MOSTLY = .8;           // so much of what left has to be known
+    private static final int LOOKS = 64;               // more than 6 seconds
     private static final int FOLLOWED = 256;           // uploads with a receipt at a time
     private static final long NEARBY = 5 * MINUTE, NEARBY_MOST = 60 * MINUTE;
     private static final long RENEW = 45 * SECOND;     // less than the periods of low together
@@ -92,6 +96,7 @@ final class UploadPace implements Closeable {
 
     private double rate;                               // bytes per second, zero without a limit
     private long free;                                 // when all that was sent has left at that rate
+    private long unused;                               // time in which nothing left because nobody sent
     private boolean held;                              // somebody waited for the rate since the last look
     private final long[] slot = new long[SLOTS];
     private final int[] sent = new int[SLOTS];         // bytes in the last second
@@ -114,12 +119,14 @@ final class UploadPace implements Closeable {
     private final Set<Upload> followed = new LinkedHashSet<>(); // that sent lately, or whose data the phone still has
     private long arrived;                              // bytes of the followed uploads that the other end confirmed
     private long left, known, datagrams;               // what left, of that from followed uploads, and over UDP
-    private long wasLeft, wasKnown, wasDatagrams;      // at the start of this measurement
-    private final long[] at = new long[32], had = new long[32], hadLeft = new long[32], hadKnown = new long[32], hadDatagrams = new long[32]; // at each of the last looks
+    // At each of the last looks: the time, and what had arrived and left until then.
+    private final long[] at = new long[LOOKS], had = new long[LOOKS], hadLeft = new long[LOOKS], hadKnown = new long[LOOKS], hadDatagrams = new long[LOOKS], hadUnused = new long[LOOKS];
     private int looks;
-    private long measured;                             // start of this measurement
-    private long from;                                 // arrived at that time
+    private long cut;                                  // when the speed changed for a test
     private double full;                               // the speed before the cut
+    private boolean guess;                             // or a guess from what arrived
+    private boolean halved;                            // good is just a speed at which the line stayed
+    private long storing;                              // since then uploads have something that does not leave
     private long still;                                // the last look during a break
     private long trusted;                              // the round trip before it got longer, until that is certain
 
@@ -162,9 +169,13 @@ final class UploadPace implements Closeable {
 
     /** Only a line needs receipts, so nobody has one while no upload is running. */
     private void follow(Upload u) {
-        if (u.receipt != null || receipts == null || closed || (u.receipt = receipts.of(u.socket)) == null) return;
-        u.confirmed = u.receipt.bytes();
-        if (u.confirmed < 0) drop(u);
+        if (u.receipt != null || u.unknown || receipts == null || closed) return;
+        u.receipt = receipts.of(u.socket);
+        u.confirmed = u.receipt == null ? -1 : u.receipt.bytes();
+        if (u.confirmed < 0) {
+            u.unknown = true;
+            drop(u);
+        }
     }
 
     private boolean confirm(Upload u) {
@@ -218,6 +229,7 @@ final class UploadPace implements Closeable {
 
     private long book(long now, double n) {
         long at = Math.max(free, now - SLACK);
+        unused += at - free;
         free = at + (long) (n / rate * SECOND);
         return at;
     }
@@ -310,10 +322,12 @@ final class UploadPace implements Closeable {
         good = rate == 0 || now - busy > OLD ? Math.max(good, FIRST) : good;
         rate = good;
         free = now;
+        unused = 0;
+        looks = 0;
         watching = true;
         watches++;
         for (Upload f : followed) follow(f);
-        heard = open = last = late = resumed = still = trusted = 0;
+        heard = open = last = late = resumed = still = trusted = storing = 0;
         begun = busy = since = now;
         lined = held = false;
         forget();
@@ -424,92 +438,148 @@ final class UploadPace implements Closeable {
     private void slow(long now, long wait) {
         good = Math.max(good, LEAST);
         rate = Math.max(good * .5, LEAST);
-        measured = 0;
+        cut = now;
         settle = now + base(now) + wait + SLACK + TICK / 2; // What left before has arrived then.
     }
 
+    /** The last look before that time, or -1 if nobody remembers. */
+    private int before(long time) {
+        for (int i = looks - 1; i >= Math.max(looks - LOOKS, 0); i--) if (at[i % LOOKS] <= time) return i % LOOKS;
+        return -1;
+    }
+
+    /** The first look after that time, or -1 before there is one. */
+    private int after(long time) {
+        int found = -1;
+        for (int i = looks - 1; i >= Math.max(looks - LOOKS, 0) && at[i % LOOKS] >= time; i--) found = i % LOOKS;
+        return found;
+    }
+
+    /** The shortest or the longest of the last round trips, with those that are still on their way. */
+    private long lately(long now, boolean longest) {
+        long found = longest ? 0 : Long.MAX_VALUE;
+        for (int i = ASKED - 1, n = 8; i >= 0 && n > 0 && askedAt[i] != 0; i--) {
+            if (took[i] != 0) n--;
+            long time = took[i] != 0 ? took[i] : longest ? now - askedAt[i] : Long.MAX_VALUE;
+            found = longest ? Math.max(found, time) : Math.min(found, time);
+        }
+        return found;
+    }
+
+    // Whatever leaves is confirmed one round trip later. So the bytes that arrived
+    // between two moments are compared with those that left one round trip earlier.
+    // Answers take a little longer now and then: "surely" counts only what had the
+    // time to arrive, "at most" counts everything that may have arrived.
+
     /** At full speed everything has to arrive too. Otherwise it was a line after all. */
     private void verify(long now) {
-        if (now < settle) return;
-        if (measured == 0 || !calm(measured)) {
-            measure(now);
-            return;
-        }
-        if (now - measured < SECOND || left - wasLeft < TURN) return;
-        long before = trusted, sure = known - wasKnown;
+        if (!calm(cut)) cut = now;
+        long shortest = lately(now, false), end = now - lately(now, true) - SLACK - TICK / 2;
+        int first = after(cut), last = before(end), start = shortest == Long.MAX_VALUE ? -1 : before(cut + shortest);
+        if (now - cut > PATIENCE) trusted = 0; // Too little to tell. The round trip without uploads is known by now.
+        if (first < 0 || last < 0 || start < 0 || at[last] - at[first] < SECOND) return;
+        long surely = hadKnown[last] - hadKnown[first], came = arrived - had[start];
+        boolean stored = storing != 0 && storing <= at[first]; // Datagrams take all the turns then.
+        if (surely < 4 * TURN && !stored) return;
+        long usual = trusted;
         trusted = 0;
-        if (sure < MOSTLY * (left - wasLeft) || arrived - from > .75 * sure) return;
+        // At half of a speed that was measured, a line gets shorter for certain. Before
+        // that, uploads that the network holds up are a sign of one. A slow server
+        // holds them up too, so this counts only once.
+        if (surely < 4 * TURN || surely < MOSTLY * (hadLeft[last] - hadLeft[first])) {
+            if (guess || !stored) return;
+        } else if (came > .8 * surely && (guess || !stuck(now))) return;
         java.util.Arrays.fill(low, 0);
-        low[(int) (period % low.length)] = before;
+        low[(int) (period % low.length)] = usual;
         lined = true;
         ramp = false;
         since = now;
-        good = full = (arrived - from) * (double) SECOND / (now - measured);
+        good = full = Math.max(Math.max(came * (double) SECOND / (now - at[start]), carried(now, speed(now))), LEAST);
+        guess = true;
+        halved = false;
         slow(now, Math.max(queued(now, 6), 0));
-    }
-
-    private void measure(long now) {
-        measured = now;
-        from = arrived;
-        wasLeft = left;
-        wasKnown = known;
-        wasDatagrams = datagrams;
     }
 
     /** The line is still there at a lower speed, so it may not be the line of these uploads. */
     private void doubt(long now, long wait) {
-        if (now < settle) return;
-        if (measured == 0 || !calm(measured)) {
-            if (calm(now - 2 * base(now))) measure(now);
-            return;
-        }
-        long took = now - measured;
-        if (took < TELL_DATAGRAMS || heard < measured) return;
-        long all = left - wasLeft, sure = known - wasKnown, udp = datagrams - wasDatagrams;
-        if (all < TURN) return;
-        if (sure >= MOSTLY * all) {
-            if (took < TELL) return;
-            double most = (arrived - from) * (double) SECOND / took;
-            if (most > .8 * rate && most < 1.25 * rate) {
+        // What was stored during a break leaves first.
+        long shortest = lately(now, false), longest = lately(now, true) + SLACK + TICK / 2;
+        long broken = Math.max(still, resumed);
+        int start = after(Math.max(cut, broken == 0 ? 0 : broken + 2 * base(now)) + longest);
+        if (start < 0 || shortest == Long.MAX_VALUE) return;
+        long time = now - at[start];
+        int from = before(at[start] - longest), to = after(now - shortest);
+        if (to < 0) to = (looks - 1) % LOOKS;
+        if (time < TELL_DATAGRAMS || from < 0) return;
+        long all = hadLeft[to] - hadLeft[from], most = hadKnown[to] - hadKnown[from], udp = hadDatagrams[to] - hadDatagrams[from];
+        long came = arrived - had[start];
+        boolean old = came > 1.25 * most + TURN; // The phone still sends what it had stored.
+        if (all < TURN && !old) return;
+        if (old || most >= MOSTLY * all) {
+            if (time < TELL) return;
+            int first = after(at[start] - shortest), last = before(now - longest);
+            long surely = first < 0 || last < 0 ? 0 : hadKnown[last] - hadKnown[first];
+            boolean less = came < .8 * surely - TURN || stuck(now);
+            if (!less && !old) {
+                // While round trips differ a lot, a line may be getting shorter.
+                if (surely < .7 * most && now - since <= GIVE_UP) return;
                 // All that leaves arrives, and it is not faster at half the speed. So
                 // the way got longer.
                 farther(now);
                 return;
             }
-            // The phone still sends old data, or the network cannot even carry this much.
-            good = full = Math.max(most, LEAST);
-        } else if (sure + udp >= MOSTLY * all) {
+            // That much is what the network carries away.
+            if (most >= MOSTLY * all) {
+                good = full = Math.max(Math.max(came * (double) SECOND / time, carried(now, 0)), LEAST);
+                guess = true;
+                halved = false;
+            } else if (now - since <= GIVE_UP) return;
+        } else if (most + udp >= MOSTLY * all) {
             // A line of datagrams gets shorter at some speed. The phone has no old ones.
             if (rate <= LEAST) {
                 farther(now);
                 return;
             }
-            good = rate;
+            good = .85 * rate;
+            halved = true;
         } else {
-            if (took < TELL) return;
+            if (time < TELL) return;
             if (now - since > GIVE_UP) {
                 farther(now);
                 return;
             }
             good *= .7;
+            halved = true;
         }
         slow(now, wait);
+    }
+
+    /** Whether an upload has something that did not leave the phone. */
+    private boolean stores() {
+        for (Upload u : followed) if (u.receipt != null && u.receipt.waits()) return true;
+        return false;
+    }
+
+    /** Whether the network, not the pace, holds the uploads up. */
+    private boolean stuck(long now) {
+        int from = before(now - TELL_DATAGRAMS), to = (looks - 1) % LOOKS;
+        return storing != 0 && from >= 0 && at[from] >= storing && hadUnused[to] - hadUnused[from] > (at[to] - at[from]) / 20;
     }
 
     /** Takes the round trip as it is now for one without a line. */
     private void farther(long now) {
         trusted = base(now);
-        settle = now + 2 * trusted + LONG;
-        measured = 0;
+        cut = now;
         if (open != 0 && lowest() - open >= LONG) {
             near = Math.min(Math.max(2 * near, NEARBY), NEARBY_MOST);
             nearby = now + near;
         }
         java.util.Arrays.fill(low, 0);
+        open = 0; // It belongs to the shorter way.
         lined = false;
+        ramp = guess;
         since = now;
-        good = full;
-        rate = good;
+        rate = good = Math.max(full, LEAST);
     }
 
     /** Sets the speed. It returns false if there is nothing to watch. */
@@ -521,9 +591,12 @@ final class UploadPace implements Closeable {
         had[looks % at.length] = arrived;
         hadLeft[looks % at.length] = left;
         hadKnown[looks % at.length] = known;
-        hadDatagrams[looks++ % at.length] = datagrams;
+        hadDatagrams[looks % at.length] = datagrams;
+        hadUnused[looks++ % at.length] = unused + Math.max(now - SLACK - free, 0);
         boolean waited = held;
         held = false;
+        if (!stores()) storing = 0;
+        else if (storing == 0) storing = now;
         if (waited || speed >= BUSY) busy = now;
         else if (now - busy > REST) return watching = false;
         // Without answers there is nothing to go by. After a break in the network
@@ -541,13 +614,14 @@ final class UploadPace implements Closeable {
         long wait = queued(now, 6);
         // What the phone stored during a break leaves first.
         if (resumed != 0 && now - resumed < BREAK) return true;
-        if (wait >= LONG) {
+        if (wait >= LONG || lined && wait >= SHORT && now - cut > 2 * TELL) {
             if (lined) doubt(now, wait);
             else {
                 lined = true;
                 ramp = false;
                 since = now;
                 full = good;
+                guess = halved = false;
                 // While there is a line, the network carries away just what it can.
                 double most = carried(now, speed);
                 // Shortly after a break the speed tells nothing about the network.
@@ -565,7 +639,8 @@ final class UploadPace implements Closeable {
             ramp = now - since > 2 * SETTLE;
             lined = false;
             since = now;
-            rate = good;
+            if (halved) good = rate;
+            else rate = good;
             if (now > nearby) near = 0;
         } else if (waited && told(grown)) {
             good = Math.max(good, speed);
