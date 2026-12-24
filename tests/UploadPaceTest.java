@@ -334,6 +334,14 @@ public final class UploadPaceTest {
                 c.check("a slow network with a long queue, " + kinds[k], 20 * SECOND, 200, 400, .7);
             });
         }
+        // The first line of a new upload tells how fast the network is, so no time is lost afterwards.
+        for (int flows : new int[]{0, 1, 2, 4}) for (int mbit : new int[]{4, 8}) each(seed -> {
+            Cell c = new Cell(mbit, 4, seed);
+            c.flows = flows;
+            c.room = 1300 << 10;
+            c.run(6 * SECOND);
+            c.check("6 seconds after the start, " + mbit + " Mbit/s, " + flows + " of 4 uploads over UDP", 8 * SECOND, 120, 600, .8);
+        });
         // The way gets longer and the network slower at the same time.
         for (int flows : new int[]{0, 1, 2, 4}) for (double part : new double[]{.6, .2, .1}) for (int far : new int[]{100, 300}) each(seed -> {
             Cell c = new Cell(20, 4, seed);

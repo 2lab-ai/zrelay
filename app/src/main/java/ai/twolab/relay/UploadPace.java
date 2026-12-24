@@ -130,7 +130,6 @@ final class UploadPace implements Closeable {
     private boolean measured;                          // good is what arrived
     private boolean halved;                            // good is just a speed at which the line stayed
     private long shrank;                               // when the line got shorter the last time
-    private long peak;                                 // the longest wait since the cut
     private long mark, fell;                           // the shortest answer so far, and when it got shorter
     private long storing;                              // since then uploads have something that does not leave
     private long still;                                // the last look during a break
@@ -471,7 +470,6 @@ final class UploadPace implements Closeable {
         good = Math.max(good, LEAST);
         rate = Math.max(good * .5, LEAST);
         cut = now;
-        peak = wait;
         settle = now + base(now) + wait + SLACK + TICK / 2; // What left before has arrived then.
     }
 
@@ -623,6 +621,24 @@ final class UploadPace implements Closeable {
         return UNKNOWN;
     }
 
+    /**
+     * The speed of the network, if the line that was there at the last cut got
+     * empty since then, or zero. It got shorter by what the network carried away
+     * beyond the speed of the uploads.
+     */
+    private double drained(long now) {
+        long base = base(now), wait = -1;
+        for (int i = 0; i < ASKED; i++) {
+            if (took[i] == 0 || askedAt[i] < cut) continue;
+            if (wait < 0) wait = took[i] - base;
+            else if (took[i] - base < SHORT) {
+                double part = (double) wait / (askedAt[i] - cut);
+                return wait < LONG || part > .95 ? 0 : rate / (1 - part);
+            }
+        }
+        return 0;
+    }
+
     /** Whether an upload has something that did not leave the phone. */
     private boolean stores() {
         for (Upload u : followed) if (u.receipt != null && u.receipt.waits()) return true;
@@ -682,7 +698,6 @@ final class UploadPace implements Closeable {
             return watching = false;
         }
         long wait = queued(now, 6);
-        peak = Math.max(peak, wait);
         // What the phone stored during a break leaves first.
         if (resumed != 0 && now - resumed < BREAK) return true;
         if (wait >= LONG || lined && wait >= SHORT && now - cut > 2 * TELL) {
@@ -710,12 +725,10 @@ final class UploadPace implements Closeable {
             // After more than one cut the speed is a guess, so look for it again.
             ramp = now - since > 2 * SETTLE;
             if (halved || ramp && !measured) {
-                // The time in which the line went away tells how fast the network is.
-                double time = now - cut;
-                if (time > 1.2 * peak) {
-                    good = Math.max(rate, Math.min(good, rate * time / (time - peak)));
-                    ramp = false;
-                } else if (halved) good = rate;
+                double network = drained(now);
+                // Uploads that were stored make it look slower than it is.
+                ramp = network == 0;
+                good = network == 0 ? rate : Math.max(rate, Math.min(full, network));
             }
             lined = false;
             since = now;
