@@ -72,12 +72,14 @@ final class MuxServer implements Closeable {
         }
     }
 
-    private static final int MAX_PENDING = 4 * 1024 * 1024;
+    private static final int MAX_PENDING = 16 * 1024 * 1024;
+    private static final int MAX_STORED = 64 * 1024 * 1024; // of all carriers together
+    private static final int SMALL = 4096;                  // pieces up to this size share one buffer
     private static final int MAX_QUEUE = 16384;
     private static final int MAX_CONNECTING = 2048;
     private static final int MAX_WAITING_UDP = 256; // datagrams of one stream
     private static final int MAX_WAITING_TCP = 4096; // pieces of one stream, next to its credit in bytes
-    private static final int MAX_DATAGRAMS = 64; // sent in one turn
+    private static final int MAX_SERVED = 1024 * 1024; // sent from the line before the others get a look
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
 
     private final SocketChannel carrier;
@@ -88,6 +90,14 @@ final class MuxServer implements Closeable {
     private final Semaphore permits;
     private final LocalProxy.Progress progress;
     private final Runnable activity;
+    private final UploadPace pace;
+    // Streams that sent their first part and wait for their next turn.
+    private final ArrayDeque<Stream> line = new ArrayDeque<>();
+    private long turn;  // of this carrier, zero if it booked none
+    private int paid;   // bytes that it may still send
+    private final CreditTuner tuner;
+    private boolean large;
+    private int spent;  // see Stream.count
     private final Map<Integer, Stream> streams = new HashMap<>();
     private final Map<UdpSource, UdpSocket> sources = new HashMap<>();
     private final ByteBuffer input = ByteBuffer.allocate(128 * 1024);
@@ -99,7 +109,8 @@ final class MuxServer implements Closeable {
     private volatile boolean closing;
 
     MuxServer(Socket socket, Connector connector, LocalProxy.Gate gate, String ip,
-              Semaphore permits, LocalProxy.Progress progress, Runnable activity) throws IOException {
+              Semaphore permits, LocalProxy.Progress progress, UploadPace pace,
+              CreditTuner tuner, Runnable activity) throws IOException {
         this.carrier = socket.getChannel();
         if (carrier == null) throw new IOException("No carrier channel");
         this.connector = connector;
@@ -107,6 +118,8 @@ final class MuxServer implements Closeable {
         this.ip = ip;
         this.permits = permits;
         this.progress = progress;
+        this.pace = pace;
+        this.tuner = tuner;
         this.activity = activity;
         selector = Selector.open();
     }
@@ -141,9 +154,12 @@ final class MuxServer implements Closeable {
                     continue;
                 }
                 blockedAt = 0;
+                long wait = serve();
+                // The laptop may wait for the credit, and then nothing wakes the selector.
+                flush();
                 link.interestOps(SelectionKey.OP_READ | (output.isEmpty() ? 0 : SelectionKey.OP_WRITE));
-                if (buffered) selector.selectNow();
-                else selector.select(250);
+                if (buffered || wait == 0) selector.selectNow();
+                else selector.select(Math.min(250, Math.max(1, wait / 1_000_000)));
                 if (selector.selectedKeys().remove(link)) {
                     if (!link.isValid()) return;
                     if (link.isWritable()) flush();
@@ -165,7 +181,7 @@ final class MuxServer implements Closeable {
                     Stream s = (Stream) key.attachment();
                     try {
                         if (key.isConnectable() && s.tcp.finishConnect()) s.ready();
-                        if (key.isValid() && key.isWritable()) s.write();
+                        if (key.isValid() && key.isWritable()) s.push();
                         if (key.isValid() && key.isReadable() && !gate.exhausted()) s.read();
                     } catch (IOException | RuntimeException failed) {
                         s.fail(failed);
@@ -173,6 +189,7 @@ final class MuxServer implements Closeable {
                 }
             }
         } finally {
+            if (large) tuner.leave();
             closing = true;
             for (Stream s : streams.values()) s.dispose();
             streams.clear();
@@ -184,6 +201,11 @@ final class MuxServer implements Closeable {
     }
 
     private boolean full() { return outgoing >= 1024 * 1024 || output.size() >= 4096; }
+
+    private void store(int n) {
+        pending += n;
+        pace.stored.addAndGet(n);
+    }
 
     private void send(ByteBuffer b) {
         b.flip();
@@ -233,6 +255,9 @@ final class MuxServer implements Closeable {
                 continue;
             }
             Stream s = streams.get(id);
+            if (type == LARGE) { if (!large) tuner.join(); large = true; continue; }
+            if (type == ASK) { signal(ANSWER, id); continue; }
+            if (type == ANSWER) { tuner.answer(System.nanoTime(), id); continue; }
             if (s == null) {
                 if (id > lastID) throw new IOException("Unknown stream ID");
                 continue; // A reset can race data and acknowledgments in flight.
@@ -241,7 +266,7 @@ final class MuxServer implements Closeable {
             if (!s.connected) throw new IOException("Stream not ready");
             if (type == WINDOW) {
                 int n = body.getInt();
-                if (s.udp || n <= 0 || n > CREDIT - s.sendCredit)
+                if (s.udp || n <= 0 || n > (large ? CREDIT_MOST : CREDIT) - s.sendCredit)
                     throw new IOException("Invalid credit");
                 s.sendCredit += n;
                 s.interests();
@@ -253,8 +278,7 @@ final class MuxServer implements Closeable {
             try {
                 if (type == FIN) s.fin = true;
                 else if (!s.add(body)) { s.end(RESET); continue; }
-                if (s.udp && !s.socket.writers.isEmpty()) s.interests();
-                else s.write();
+                s.push();
             } catch (IOException | RuntimeException failed) {
                 s.fail(failed);
             }
@@ -344,6 +368,43 @@ final class MuxServer implements Closeable {
         return false;
     }
 
+    /**
+     * Uploads take turns, in the line of this carrier and with the other carriers.
+     * It returns the time until the next turn, a long time if nobody waits.
+     */
+    private long serve() {
+        for (int served = 0; !line.isEmpty() && active() && !gate.exhausted(); ) {
+            if (full()) return SECOND;
+            if (served >= MAX_SERVED) return 0;
+            long now = pace.now();
+            if (paid <= 0) {
+                if (turn == 0) turn = pace.reserve(now, UploadPace.TURN);
+                if (turn > now) return turn - now;
+                turn = 0;
+                paid += UploadPace.TURN;
+            }
+            Stream s = line.remove();
+            s.lined = false;
+            if (s.queue == null || s.queue.isEmpty()) s.free = UploadPace.TURN; // It does not need its turn.
+            int n = 0;
+            try { n = s.write(UploadPace.TURN); }
+            catch (IOException | RuntimeException failed) { s.fail(failed); }
+            paid -= n;
+            served += n;
+            // A stream that its own socket holds up comes back once that has room.
+            if (n > 0 && streams.get(s.id) == s) {
+                s.lined = true;
+                line.add(s);
+                s.interests();
+            }
+        }
+        if (line.isEmpty() && (turn != 0 || paid != 0)) {
+            pace.book(pace.now(), -paid - (turn != 0 ? UploadPace.TURN : 0));
+            turn = paid = 0;
+        }
+        return SECOND;
+    }
+
     private void expire() {
         long now = System.nanoTime();
         nextSweep = now + SECOND;
@@ -386,16 +447,15 @@ final class MuxServer implements Closeable {
         }
 
         void process() {
-            // Rotate the blocked streams without traversing idle peers. One turn
-            // is short, so replies on the same socket and other streams go on.
-            for (int turn = 0; turn < MAX_DATAGRAMS && key.isValid() && key.isWritable() && !writers.isEmpty(); turn++) {
+            // Rotate the blocked streams without traversing idle peers.
+            for (int left = writers.size(); left > 0 && key.isValid() && key.isWritable() && !writers.isEmpty(); left--) {
                 Iterator<Stream> it = writers.iterator();
                 Stream s = it.next();
                 it.remove();
                 int waiting = s.queue.size();
-                try { s.write(); }
+                try { s.push(); }
                 catch (IOException | RuntimeException failed) { s.fail(failed); }
-                if (s.queue.size() == waiting) break; // The network takes no more.
+                if (s.queue.size() == waiting && !s.lined) break; // The network takes no more.
             }
             if (!key.isValid() || !key.isReadable() || gate.exhausted() || !active()) return;
             scratch.clear();
@@ -448,6 +508,12 @@ final class MuxServer implements Closeable {
         SelectionKey key;
         int receiveCredit = CREDIT, sendCredit = CREDIT;
         ArrayDeque<ByteBuffer> queue;
+        ArrayDeque<Long> since;      // of the datagrams in the queue
+        int held;                    // bytes in the queue
+        int free = UploadPace.TURN;  // what it may send before it has to wait in the line
+        boolean lined;
+        int over;                    // see count
+        CreditTuner.Flow flow;       // of a stream with uploads
 
         Stream(int id, boolean udp, InetAddress target, int port) {
             this.id = id;
@@ -477,9 +543,10 @@ final class MuxServer implements Closeable {
         }
 
         void interests() {
-            boolean writing = queue != null && !queue.isEmpty();
+            boolean writing = !lined && queue != null && !queue.isEmpty();
             if (udp) {
                 if (writing) socket.writers.add(this);
+                else socket.writers.remove(this);
                 socket.interests();
                 return;
             }
@@ -495,34 +562,107 @@ final class MuxServer implements Closeable {
             int n = body.remaining();
             if (queue == null) queue = new ArrayDeque<>(2);
             if (udp && queue.size() >= MAX_WAITING_UDP) {
-                queued--;
-                pending -= queue.remove().remaining();
+                dropOldest();
             }
-            if (queued >= MAX_QUEUE || pending + n > MAX_PENDING || queue.size() >= MAX_WAITING_TCP) return udp;
-            ByteBuffer copy = ByteBuffer.allocate(n);
-            copy.put(body);
-            copy.flip();
-            queue.add(copy);
-            queued++;
-            pending += n;
-            if (!udp) receiveCredit -= n;
+            if (queued >= MAX_QUEUE || pending + n > MAX_PENDING || pace.stored.get() + n > MAX_STORED
+                    || queue.size() >= MAX_WAITING_TCP) return udp;
+            ByteBuffer last = udp ? null : queue.peekLast();
+            if (last != null && last.capacity() - last.limit() >= n) {
+                int start = last.position(), end = last.limit();
+                last.limit(end + n).position(end);
+                last.put(body).position(start);
+            } else {
+                boolean join = last != null && last.remaining() + n <= SMALL;
+                ByteBuffer copy = ByteBuffer.allocate(join ? SMALL : n);
+                if (join) copy.put(queue.removeLast());
+                else queued++;
+                copy.put(body).flip();
+                queue.add(copy);
+            }
+            store(n);
+            held += n;
+            if (udp) {
+                if (since == null) since = new ArrayDeque<>(2);
+                since.add(pace.now());
+            } else {
+                receiveCredit -= n;
+                if (large) {
+                    int ask = tuner.arrive(System.nanoTime(), n, flow());
+                    if (ask != 0) signal(ASK, ask);
+                }
+            }
             return true;
         }
 
-        void write() throws IOException {
-            while (queue != null && !queue.isEmpty() && !full() && active() && !gate.exhausted()) {
+        private CreditTuner.Flow flow() {
+            if (flow == null) flow = new CreditTuner.Flow();
+            return flow;
+        }
+
+        private void dropOldest() {
+            int n = queue.remove().remaining();
+            since.remove();
+            queued--;
+            store(-n);
+            held -= n;
+        }
+
+        /** Sends the first part at once, so nothing small waits. The rest waits in the line. */
+        void push() throws IOException {
+            if (lined) return;
+            if (free > 0) {
+                int n = write(free);
+                free -= n;
+                pace.book(pace.now(), n);
+            }
+            if (free > 0 || streams.get(id) != this) return;
+            lined = true;
+            line.add(this);
+            interests();
+        }
+
+        /** Returns credit for what left. In a large window several pieces share one frame. */
+        private void credit() {
+            int window = CREDIT;
+            if (large) {
+                count();
+                // Streams at rest keep their credit, so leave some for the next one.
+                window = Math.min(tuner.window(System.nanoTime(), flow()), CREDIT + (CreditTuner.SPARE - spent + over) / 4);
+                if (pace.stored.get() > MAX_STORED / 2) window = Math.min(window, CREDIT);
+            }
+            int n = window - receiveCredit - held;
+            if (n <= 0 || large && n < window / 4) return;
+            receiveCredit += n;
+            count();
+            ByteBuffer credit = frame(WINDOW, id, 4);
+            credit.putInt(n);
+            MuxServer.this.send(credit);
+        }
+
+        /** Keeps the sum of what the streams may still send or have stored here beyond CREDIT. */
+        private void count() {
+            int now = Math.max(receiveCredit + held - CREDIT, 0);
+            spent += now - over;
+            over = now;
+        }
+
+        /** Sends about as much as that, and returns how much. */
+        int write(int most) throws IOException {
+            int total = 0;
+            while (total < most && queue != null && !queue.isEmpty() && !full() && active() && !gate.exhausted()) {
+                if (udp) while (queue.size() > 1 && pace.now() - since.element() > pace.age()) dropOldest();
                 ByteBuffer b = queue.element();
                 int before = b.remaining();
-                if (udp && !gate.reservePacket(before)) { end(RESET); return; }
+                if (udp && !gate.reservePacket(before)) { end(RESET); return total; }
                 int quota = udp ? before : gate.reserve(before);
-                if (!udp && quota <= 0) { end(RESET); return; }
-                int n = 0;
+                if (!udp && quota <= 0) { end(RESET); return total; }
+                int n = 0, end = b.limit();
                 try {
-                    if (!active()) return;
+                    if (!active()) return total;
                     b.limit(b.position() + quota);
                     n = udp ? socket.binder.send(socket.channel, b, peer) : tcp.write(b);
                 } finally {
-                    b.limit(b.capacity());
+                    b.limit(end);
                     if (quota > n) gate.refundPacket(quota - n);
                 }
                 if (n == 0 && before != 0) break;
@@ -535,24 +675,23 @@ final class MuxServer implements Closeable {
                 }
                 if (n > 0) gate.bytes(ip, n, 0);
                 touch();
-                pending -= n;
-                if (!udp) {
-                    receiveCredit += n;
-                    ByteBuffer credit = frame(WINDOW, id, 4);
-                    credit.putInt(n);
-                    send(credit);
-                }
+                store(-n);
+                held -= n;
+                total += n;
+                if (n > 0) pace.left(pace.now(), n);
+                if (!udp) credit();
                 if (b.hasRemaining()) break;
                 queue.remove();
+                if (udp) since.remove();
                 queued--;
-                if (udp) break;
             }
             if (fin && !wroteFin && (queue == null || queue.isEmpty())) {
                 tcp.shutdownOutput();
                 wroteFin = true;
-                if (readFin) { end(0); return; }
+                if (readFin) { end(0); return total; }
             }
             interests();
+            return total;
         }
 
         void read() throws IOException {
@@ -629,12 +768,15 @@ final class MuxServer implements Closeable {
 
         void dispose() {
             if (connecting) MuxServer.this.connecting--;
+            if (lined) line.remove(this);
+            receiveCredit = held = 0;
+            count();
             if (key != null) key.cancel();
             if (tcp != null) try { tcp.close(); } catch (IOException ignored) {}
             if (socket != null) socket.remove(this);
             if (queue != null) {
                 queued -= queue.size();
-                for (ByteBuffer b : queue) pending -= b.remaining();
+                for (ByteBuffer b : queue) store(-b.remaining());
             }
             permits.release();
         }

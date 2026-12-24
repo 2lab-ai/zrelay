@@ -6,5 +6,5 @@ dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 src=app/src/main/java/ai/twolab/relay
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -proc:none -d "$dir" \
-    "$src"/{ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,NetworkPolicy,Upstream,RelayPage,SessionMeter}.java bench/linux/UdpBench.java
+    "$src"/{ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,NetworkPolicy,Upstream,RelayPage,SessionMeter,UploadPace,CreditTuner}.java bench/linux/UdpBench.java
 timeout 60s java -Xmx96m -cp "$dir" ai.twolab.relay.UdpBench

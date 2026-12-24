@@ -460,6 +460,44 @@ public final class MuxServerTest {
         System.out.println("Small pieces PASS: 1500 waiting pieces of one connection arrive");
     }
 
+    /** The laptop may be waiting for credit, so nothing else wakes the phone to send it. */
+    private static void creditLeaves(Inet4Address loop) throws Exception {
+        Gate gate = new Gate();
+        gate.approved = true;
+        try (UdpLab lab = new UdpLab(loop); ServerSocket origin = new ServerSocket(0, 1, loop);
+             LocalProxy proxy = new LocalProxy(loop, 0, new SessionMeter(gate, 64), (h,p) -> { throw new AssertionError("Direct"); },
+                     false, true, false, 16, null, ConnectDownloads.NONE, true, null, null, lab);
+             Socket c = request(proxy.port(), get(proxy.port(), "/mux").replace("GET ", "ZMUX "))) {
+            lab.server = (InetSocketAddress) origin.getLocalSocketAddress();
+            header(c, 200);
+            send(c, 1, 1, TARGET);
+            receive(c, 3, 1, 0);
+            try (Socket site = origin.accept()) {
+                Thread reader = new Thread(() -> {
+                    try { while (site.getInputStream().read(new byte[65536]) >= 0) { } } catch (IOException closed) { }
+                });
+                reader.setDaemon(true);
+                reader.start();
+                int late = 0;
+                long longest = 0;
+                for (int i = 0; i < 40; i++) {
+                    long before = System.nanoTime();
+                    // The second piece has to wait for its turn.
+                    ByteBuffer two = ByteBuffer.allocate(2 * (7 + 16384));
+                    for (int k = 0; k < 2; k++) two.put((byte)4).putInt(1).putShort((short)16384).position((k + 1) * (7 + 16384));
+                    c.getOutputStream().write(two.array());
+                    for (int left = 2 * 16384; left > 0; ) left -= ByteBuffer.wrap(receive(c, 8, 1, 4)).getInt();
+                    long took = (System.nanoTime() - before) / 1_000_000;
+                    longest = Math.max(longest, took);
+                    if (took > 100) late++;
+                }
+                System.out.println("  credit came late " + late + " of 40 times, " + longest + " ms at most");
+                if (late > 2) throw new AssertionError("The phone keeps the credit");
+            }
+        }
+        System.out.println("Credit PASS: it leaves at once on a quiet connection");
+    }
+
     public static void main(String[] args) throws Exception {
         // macOS can give a socket for both IP versions the port of an IPv4 socket
         // on this computer. The replies then go to the other one.
@@ -469,6 +507,7 @@ public final class MuxServerTest {
         sharedUDP(loop);
         crowdedUDP(loop);
         smallPieces(loop);
+        creditLeaves(loop);
         Gate gate = new Gate();
         SessionMeter meter = new SessionMeter(gate, 1);
         try (ServerSocket endpoint = new ServerSocket(0, 32, loop)) {

@@ -21,7 +21,7 @@ dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 src=app/src/main/java/ai/twolab/relay
 native=app/src/main/cpp
-sources=("$src"/{ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,NetworkPolicy,Upstream,RelayPage}.java bench/RelayBench.java bench/linux/KernelRelay.java)
+sources=("$src"/{ConnectDownloads,LocalProxy,MuxProtocol,MuxServer,UploadPace,CreditTuner,NetworkPolicy,Upstream,RelayPage}.java bench/RelayBench.java bench/linux/KernelRelay.java)
 java -version
 uname -srmo
 sha256sum "${sources[@]}" "$native"/{bridge.c,pump.c,pump.h,sigpipe.h,pump_arm64.S} bench/linux/host.c

@@ -30,6 +30,9 @@ const (
 	muxBusy
 	muxWindow
 	muxOpenUDPSource
+	muxLarge  // the laptop takes more credit than muxCredit
+	muxAsk    // answered at once, by either side
+	muxAnswer // with the same ID
 )
 
 const (
@@ -39,9 +42,11 @@ const (
 	muxFlowsPerLane = 32
 	muxHeader       = 7
 	muxTCPFrame     = 16384
-	muxTurn         = muxHeader + muxTCPFrame // what a carrier may send from the back at a time
-	muxCredit       = 65536
-	muxQueueBytes   = 16 << 20 // per carrier, allocated only as data arrives
+	muxCredit       = 65536    // of a new stream, and of every stream without muxLarge
+	muxCreditMost   = 4 << 20  // of a fast stream
+	muxSpare        = 32 << 20 // credit of all streams of a carrier beyond muxCredit for each
+	muxQueueBytes   = 16 << 20 // to the phone per carrier, allocated only as data arrives
+	muxStoreBytes   = 48 << 20 // from the phone per carrier
 	muxQueueFrames  = 2048
 	muxDataFrames   = muxQueueFrames - muxMaxOpening // the rest is for opens
 	muxShareFrames  = 256                            // UDP and TCP leave each other this much
@@ -81,6 +86,12 @@ func offersUDPSource(h http.Header) bool {
 	return len(v) == 1 && v[0] == "1"
 }
 
+// A phone that offers more credit also accepts it.
+func offersLargeWindow(h http.Header) bool {
+	v := h.Values("X-ZRelay-Window")
+	return len(v) == 1 && v[0] == "1"
+}
+
 type muxClient struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -94,10 +105,9 @@ type muxClient struct {
 	lanes   [muxCarriers]muxLane
 	udpLane *muxCarrier // most recent choice, for diagnostics
 	sources [2][]uint16
+	credit  creditTuner
 	paths   *pathLog      // connection times, nil outside a packet session
 	timeout time.Duration // of one open, zero selects muxOpenTimeout
-	steady  bool          // keep uploads below the speed of the mobile network
-	upload  uploadPace
 }
 
 type muxLane struct {
@@ -307,6 +317,13 @@ func (m *muxClient) dial() (*muxCarrier, error) {
 		return nil, err
 	}
 	c := &muxCarrier{client: m, udpSource: m.relay.udpSource && offersUDPSource(res.Header), conn: conn, stopHook: stop, room: unsentGate(conn), streams: make(map[uint32]*muxStream), wake: make(chan struct{}, 1), done: make(chan struct{})}
+	if offersLargeWindow(res.Header) {
+		c.large = true
+		m.credit.join()
+		c.mu.Lock()
+		c.queueLocked(muxLarge, 1, nil)
+		c.mu.Unlock()
+	}
 	ok = true
 	go c.readLoop(in)
 	go c.writeLoop()
@@ -460,7 +477,7 @@ func (m *muxClient) openStream(ctx context.Context, dest string, udp bool, sourc
 // needed while the client is idle. All stream state is guarded by mu.
 type muxCarrier struct {
 	client           *muxClient
-	udpSource        bool
+	udpSource, large bool
 	conn             net.Conn
 	stopHook         func() bool
 	mu               sync.Mutex
@@ -474,6 +491,7 @@ type muxCarrier struct {
 	windows          map[uint32][]byte
 	space            chan struct{}
 	queued, buffered int // bytes
+	spent            int // of muxSpare
 	frames           int
 	tcp, udp         muxLoad // the data among them
 	done             chan struct{}
@@ -496,6 +514,9 @@ func (c *muxCarrier) stop(err error) {
 		}
 		c.stopHook()
 		c.conn.Close()
+		if c.large {
+			c.client.credit.leave()
+		}
 	}
 	c.mu.Unlock()
 }
@@ -552,7 +573,7 @@ func (c *muxCarrier) queueLocked(typ byte, id uint32, p []byte) {
 	c.frames++
 	// Data keeps its order within a stream, and FIN follows the data. All
 	// other frames may overtake it.
-	if s := c.streams[id]; s != nil && !s.ahead && (typ == muxData || typ == muxFin && len(s.out) > 0) {
+	if s := c.streams[id]; s != nil && (typ == muxData || typ == muxFin && len(s.out) > 0) {
 		s.out = append(s.out, muxFrame{frame, c.client.now()})
 		s.waiting += len(frame)
 		load := s.loadLocked()
@@ -585,9 +606,7 @@ func (c *muxCarrier) forgetLocked(b []byte) {
 // DNS query passes any bulk transfer. It then joins the others at the back,
 // even with nothing left to send, so no number of small flows can shut out a
 // large one. This is the scheduler of fq_codel (RFC 8290) without its hashing.
-// Only the streams at the back have to wait until the phone can send more. It
-// reports whether the frame came from there.
-func (c *muxCarrier) takeLocked(back bool) ([]byte, bool) {
+func (c *muxCarrier) takeLocked() []byte {
 	if len(c.urgent) > 0 {
 		b := c.urgent[0]
 		c.urgent[0] = nil
@@ -596,15 +615,15 @@ func (c *muxCarrier) takeLocked(back bool) ([]byte, bool) {
 			delete(c.windows, binary.BigEndian.Uint32(b[1:]))
 		}
 		c.forgetLocked(b)
-		return b, false
+		return b
 	}
 	for {
-		list, waited := &c.fresh, false
+		list := &c.fresh
 		if len(*list) == 0 {
-			list, waited = &c.waiting, true
+			list = &c.waiting
 		}
-		if len(*list) == 0 || waited && !back {
-			return nil, false
+		if len(*list) == 0 {
+			return nil
 		}
 		s := (*list)[0]
 		if s.share > 0 {
@@ -612,7 +631,7 @@ func (c *muxCarrier) takeLocked(back bool) ([]byte, bool) {
 			if len(s.out) > 0 {
 				b := s.popLocked()
 				s.share -= len(b)
-				return b, waited
+				return b
 			}
 		}
 		(*list)[0] = nil
@@ -621,7 +640,7 @@ func (c *muxCarrier) takeLocked(back bool) ([]byte, bool) {
 		case s.share <= 0:
 			s.share += muxTCPFrame
 			c.waiting = append(c.waiting, s)
-		case !waited:
+		case list == &c.fresh && len(c.waiting) > 0:
 			c.waiting = append(c.waiting, s)
 		default:
 			s.listed = false
@@ -659,9 +678,7 @@ type muxWriter struct {
 	c     *muxCarrier
 	out   *bufio.Writer
 	pace  sendPace
-	batch int       // bytes taken from the queue since the last flush
-	turn  time.Time // when this carrier may send from the back again, if booked
-	paid  int       // bytes it may still send from there
+	batch int // bytes taken from the queue since the last flush
 }
 
 func (c *muxCarrier) writer() *muxWriter {
@@ -679,24 +696,18 @@ func (c *muxCarrier) writeLoop() {
 			return
 		}
 		if !more {
-			var turn <-chan time.Time
-			if !w.turn.IsZero() {
-				turn = time.After(w.turn.Sub(c.client.now()))
-			}
 			select {
 			case <-c.done:
 				return
 			case <-c.wake:
-			case <-turn:
 			}
 		}
 	}
 }
 
 // step takes one frame and sends the batch once it is large enough or nothing
-// may follow. It reports false when there is nothing to do yet. A stream can
-// lose its frames between two steps, so an empty queue does not mean that all
-// is sent.
+// is left. It reports false when there is nothing to do. A stream can lose its
+// frames between two steps, so an empty queue does not mean that all is sent.
 func (w *muxWriter) step() (more bool, err error) {
 	c := w.c
 	c.mu.Lock()
@@ -705,7 +716,6 @@ func (w *muxWriter) step() (more bool, err error) {
 		return false, c.err
 	}
 	if c.frames == 0 && w.batch == 0 {
-		w.restLocked()
 		c.mu.Unlock()
 		return false, nil
 	}
@@ -716,13 +726,10 @@ func (w *muxWriter) step() (more bool, err error) {
 		}
 	}
 	c.mu.Lock()
-	b := w.nextLocked()
+	b := c.takeLocked()
 	w.batch += len(b)
-	idle := b == nil || c.frames == 0
+	idle := c.frames == 0
 	c.mu.Unlock()
-	if w.batch == 0 {
-		return false, nil
-	}
 	if _, err := w.out.Write(b); err != nil {
 		return false, err
 	}
@@ -730,58 +737,10 @@ func (w *muxWriter) step() (more bool, err error) {
 		if err := w.out.Flush(); err != nil {
 			return false, err
 		}
-		now := c.client.now()
-		w.pace.sent(now, w.batch, idle)
-		if c.client.steady && c.client.upload.left(now, w.batch) {
-			go c.client.watchUpload()
-		}
+		w.pace.sent(c.client.now(), w.batch, idle)
 		w.batch = 0
 	}
-	return b != nil, nil
-}
-
-// nextLocked takes a frame, from the back only in turn with the other carriers.
-func (w *muxWriter) nextLocked() []byte {
-	c, now := w.c, w.c.client.now()
-	pace := &c.client.upload
-	b, back := c.takeLocked(w.paid > 0)
-	if b == nil && c.frames > 0 && w.paid <= 0 {
-		if w.turn.IsZero() {
-			w.turn = pace.reserve(now, muxTurn)
-		}
-		if w.turn.After(now) {
-			return nil
-		}
-		w.turn = time.Time{}
-		w.paid += muxTurn
-		b, back = c.takeLocked(true)
-	}
-	if back {
-		w.paid -= len(b)
-	} else if b != nil {
-		pace.book(now, len(b))
-	}
-	return b
-}
-
-// restLocked gives back what this carrier booked and does not need.
-func (w *muxWriter) restLocked() {
-	c, now := w.c, w.c.client.now()
-	pace := &c.client.upload
-	unused := w.paid
-	if !w.turn.IsZero() {
-		unused += muxTurn
-	}
-	if unused != 0 {
-		pace.book(now, -unused)
-	}
-	w.turn, w.paid = time.Time{}, 0
-	if pace.clear(now) {
-		for i, s := range c.waiting {
-			s.listed, c.waiting[i] = false, nil
-		}
-		c.waiting = c.waiting[:0]
-	}
+	return true, nil
 }
 
 func (c *muxCarrier) readLoop(in *bufio.Reader) {
@@ -792,7 +751,7 @@ func (c *muxCarrier) readLoop(in *bufio.Reader) {
 			return
 		}
 		typ, id, n := header[0], binary.BigEndian.Uint32(header[1:]), int(binary.BigEndian.Uint16(header[5:]))
-		if id == 0 || typ < muxReady || typ > muxWindow || typ == muxData && n > maxDatagram || typ == muxWindow && n != 4 || typ != muxData && typ != muxWindow && n != 0 {
+		if id == 0 || typ < muxReady || typ > muxWindow && (!c.large || typ != muxAsk && typ != muxAnswer) || typ == muxData && n > maxDatagram || typ == muxWindow && n != 4 || typ != muxData && typ != muxWindow && n != 0 {
 			c.stop(errMuxProtocol)
 			return
 		}
@@ -800,6 +759,18 @@ func (c *muxCarrier) readLoop(in *bufio.Reader) {
 		if _, err := io.ReadFull(in, b); err != nil {
 			c.stop(err)
 			return
+		}
+		if typ >= muxAsk {
+			if typ == muxAnswer {
+				c.client.credit.answer(c.client.now(), id)
+				continue
+			}
+			c.mu.Lock()
+			if c.frames < 2*muxQueueFrames { // The phone asks again.
+				c.queueLocked(muxAnswer, id, nil)
+			}
+			c.mu.Unlock()
+			continue
 		}
 		c.mu.Lock()
 		s := c.streams[id]

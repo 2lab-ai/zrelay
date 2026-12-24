@@ -8,7 +8,11 @@ final class MuxProtocol {
     static final int OPEN_TCP = 1, OPEN_UDP = 2, READY = 3, DATA = 4;
     static final int FIN = 5, RESET = 6, BUSY = 7, WINDOW = 8;
     static final int OPEN_UDP_SOURCE = 9;
-    static final int HEADER = 7, TCP_SIZE = 16384, UDP_SIZE = 65507, CREDIT = 65536;
+    static final int LARGE = 10;            // The laptop takes more credit than CREDIT.
+    static final int ASK = 11, ANSWER = 12; // Either side answers at once with the same ID.
+    static final int HEADER = 7, TCP_SIZE = 16384, UDP_SIZE = 65507;
+    static final int CREDIT = 65536;           // of a new stream, and of every stream without LARGE
+    static final int CREDIT_MOST = 4 << 20;    // of a fast stream
 
     private MuxProtocol() {}
 
@@ -34,6 +38,9 @@ final class MuxProtocol {
                 break;
             case FIN:
             case RESET:
+            case LARGE:
+            case ASK:
+            case ANSWER:
                 if (length == 0) return;
                 break;
             case WINDOW:

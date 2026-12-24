@@ -7,6 +7,7 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.StandardSocketOptions;
 import java.nio.channels.SocketChannel;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -23,7 +24,7 @@ public final class MuxFixture {
             public boolean allowed(String peer) { return local(peer) && approved.get(); }
             public boolean full(String peer) { return active(peer); }
             public void bytes(String peer, long up, long down) {}
-        }, 64);
+        }, Integer.getInteger("limit", 64));
         MuxServer.Connector connector = new MuxServer.Connector() {
             private InetSocketAddress target(InetAddress address, int port) throws IOException {
                 if (!"1.1.1.1".equals(address.getHostAddress()) || port < 1 || port > args.length)
@@ -35,6 +36,7 @@ public final class MuxFixture {
                 InetSocketAddress dst = target(address, port);
                 SocketChannel c = SocketChannel.open();
                 try {
+                    c.setOption(StandardSocketOptions.SO_SNDBUF, 128 * 1024);
                     c.configureBlocking(false);
                     c.connect(dst);
                     return c;
@@ -53,11 +55,24 @@ public final class MuxFixture {
                 throw new IOException("Unexpected direct destination");
             return new Socket(loop, Integer.parseInt(args[0]));
         };
+        LocalProxy.DatagramDialer datagrams = (host, port) -> {
+            InetSocketAddress dst = new InetSocketAddress(loop, Integer.parseInt(args[port - 1]));
+            return new LocalProxy.UdpEndpoint(new java.net.DatagramSocket(), dst);
+        };
         try (LocalProxy proxy = new LocalProxy(loop, 0, meter, direct, false, true, false,
-                     LocalProxy.DEFAULT_SESSIONS, null, ConnectDownloads.NONE, true, null, null, connector);
+                     LocalProxy.DEFAULT_SESSIONS, null, ConnectDownloads.NONE, true, datagrams, null, connector);
              LocalProxy plain = new LocalProxy(loop, 0, meter, direct, false, true, false,
                      128, null, ConnectDownloads.NONE, true, null, null);
              BufferedReader commands = new BufferedReader(new InputStreamReader(System.in, "UTF-8"))) {
+            // The Go test plays the DNS server too.
+            int dns = Integer.getInteger("dns", 0);
+            if (dns != 0) proxy.setPace(new UploadPace(() -> {
+                SocketChannel c = SocketChannel.open();
+                c.socket().setTcpNoDelay(true);
+                c.configureBlocking(false);
+                c.connect(new InetSocketAddress(loop, dns));
+                return c;
+            }));
             System.out.println(proxy.port() + " " + plain.port());
             for (String cmd; (cmd = commands.readLine()) != null; ) {
                 switch (cmd) {
