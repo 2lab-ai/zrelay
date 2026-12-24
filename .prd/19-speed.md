@@ -22,7 +22,7 @@ The processor is not the limit. Copying a megabyte takes 1 to 3 ms on each side 
 
 A larger fixed window is no solution. On a slow Wi-Fi it only makes the line longer that every small message waits in: 23 ms became 793 ms.
 
-A download can also stand still for good. Connect hands packets to the laptop through a queue of 512, and what does not fit is dropped. One connection may have several thousand packets on the way, so a laptop that is busy for a moment is enough. The TCP stack in Connect then replaces about two lost packets per timeout. With 32 downloads at once, up to 16 stood still.
+A download can also stand still for good. Connect hands packets to the laptop through a queue of 512, and what does not fit is dropped. One connection may have several thousand packets on the way, so a laptop that is busy for a moment is enough. The TCP stack in Connect then replaces about two lost packets per timeout. With 32 downloads at once, up to 7 stood still, and up to 16 once each had more than 64 KB on the way.
 
 ## Contract
 
