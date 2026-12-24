@@ -667,15 +667,19 @@ final class UploadPace implements Closeable {
 
     /**
      * Whether the line was gone already at the last step down. On a long way that
-     * shows only a round trip later, so the step can come first.
+     * shows only a round trip later, so the step can come first. Only the questions
+     * from before the step tell: an answer can be late for many reasons, but never
+     * early, and the step itself makes the later ones faster.
      */
     private boolean needless(long now) {
-        long base = base(now), first = Long.MAX_VALUE;
-        for (int i = 0, n = 0; i < ASKED && n < 3; i++) if (took[i] != 0 && askedAt[i] >= cut) {
-            first = Math.min(first, took[i] - base);
+        long base = base(now), found = Long.MAX_VALUE;
+        for (int i = ASKED - 1, n = 0; i >= 0 && n < 3; i--) {
+            if (took[i] == 0 || askedAt[i] >= cut) continue;
+            if (cut - askedAt[i] > 5 * TICK) break;
+            found = Math.min(found, took[i] - base);
             n++;
         }
-        return first < SHORT;
+        return found < SHORT;
     }
 
     /** Whether an upload has something that did not leave the phone. */
