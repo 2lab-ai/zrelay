@@ -58,7 +58,7 @@ final class UploadPace implements Closeable {
     static final int TURN = 16 * 1024;                 // what a stream sends at a time
     private static final long TICK = 100 * MS;         // between two questions at least
     private static final int SLOTS = 10;               // one second
-    private static final int ASKED = 30;
+    private static final int ASKED = 256;              // more than 25 seconds, because a line can be that long
     private static final long PERIOD = 10 * SECOND;
     private static final int BUSY = 64 * 1024;         // bytes in one second. Less than this forms no line.
     private static final double FIRST = 1024 * 1024;   // bytes per second
@@ -68,12 +68,14 @@ final class UploadPace implements Closeable {
     private static final long SLACK = 5 * MS;          // a timer may be this late
     private static final long DEBT = SECOND;           // sent ahead of the line
     private static final long SETTLE = 1500 * MS;
-    private static final long TELL = 1500 * MS;        // enough to tell a longer way from a line
-    private static final long TELL_DATAGRAMS = 800 * MS; // for each step down
+    private static final long TELL = 1500 * MS;        // enough to measure what arrives
+    private static final long HOLD = 800 * MS;         // enough to see who holds the uploads up
     private static final long GIVE_UP = 30 * SECOND;   // if nobody confirms the uploads
+    private static final long FAR = 2 * SECOND;        // no network without a line takes longer
+    private static final long UNKNOWN = Long.MIN_VALUE;
     private static final long PATIENCE = 5 * SECOND;   // if almost nothing leaves
     private static final double MOSTLY = .8;           // so much of what left has to be known
-    private static final int LOOKS = 64;               // more than 6 seconds
+    private static final int LOOKS = 512;              // more than 50 seconds
     private static final int FOLLOWED = 256;           // uploads with a receipt at a time
     private static final long NEARBY = 5 * MINUTE, NEARBY_MOST = 60 * MINUTE;
     private static final long RENEW = 45 * SECOND;     // less than the periods of low together
@@ -125,7 +127,11 @@ final class UploadPace implements Closeable {
     private long cut;                                  // when the speed changed for a test
     private double full;                               // the speed before the cut
     private boolean guess;                             // or a guess from what arrived
+    private boolean measured;                          // good is what arrived
     private boolean halved;                            // good is just a speed at which the line stayed
+    private long shrank;                               // when the line got shorter the last time
+    private long peak;                                 // the longest wait since the cut
+    private long mark, fell;                           // the shortest answer so far, and when it got shorter
     private long storing;                              // since then uploads have something that does not leave
     private long still;                                // the last look during a break
     private long trusted;                              // the round trip before it got longer, until that is certain
@@ -197,8 +203,9 @@ final class UploadPace implements Closeable {
     }
 
     private void use(long now, Upload u, int n) {
+        if (u != null && u.ended) return;
         left += n;
-        if (u == null || u.ended) return;
+        if (u == null) return;
         if (u == DATAGRAMS) {
             datagrams += n;
             return;
@@ -294,6 +301,12 @@ final class UploadPace implements Closeable {
         watch.start();
     }
 
+    /** Whether receipts tell what arrived in about the last second. */
+    private boolean known(long now) {
+        int k = before(now - SECOND);
+        return k >= 0 && known - hadKnown[k] >= MOSTLY * (left - hadLeft[k]);
+    }
+
     /** What the network carried away in about the last second, in bytes per second. */
     private double carried(long now, double speed) {
         for (int i = Math.max(looks - at.length, 0); i < looks; i++) {
@@ -327,7 +340,7 @@ final class UploadPace implements Closeable {
         watching = true;
         watches++;
         for (Upload f : followed) follow(f);
-        heard = open = last = late = resumed = still = trusted = storing = 0;
+        heard = open = last = late = resumed = still = trusted = storing = mark = fell = shrank = 0;
         begun = busy = since = now;
         lined = held = false;
         forget();
@@ -344,6 +357,17 @@ final class UploadPace implements Closeable {
     private void forget() {
         java.util.Arrays.fill(askedAt, 0);
         java.util.Arrays.fill(took, 0);
+    }
+
+    /** Drops the questions that nobody will answer any more. */
+    private void drop() {
+        int to = ASKED;
+        for (int i = ASKED - 1; i >= 0; i--) if (took[i] != 0) {
+            askedAt[--to] = askedAt[i];
+            took[to] = took[i];
+        }
+        java.util.Arrays.fill(askedAt, 0, to, 0);
+        java.util.Arrays.fill(took, 0, to, 0);
     }
 
     synchronized void ask(long now) {
@@ -370,6 +394,11 @@ final class UploadPace implements Closeable {
         period = p;
         int i = (int) (p % low.length);
         if (low[i] == 0 || time < low[i]) low[i] = time;
+        if (mark == 0) mark = time;
+        else if (time < mark - 2 * SLACK) {
+            mark = time;
+            fell = now;
+        }
     }
 
     private void remove(long asked) {
@@ -382,11 +411,14 @@ final class UploadPace implements Closeable {
     }
 
     /** Nobody answers what was asked on the last connection. That must not look like a line. */
-    synchronized void lost() { forget(); }
+    synchronized void lost() { drop(); }
+
+    /** Whether a new connection may replace the one in use. In a long line it would get no answer for a while. */
+    synchronized boolean renews() { return !lined; }
 
     /** Takes the time to open the connection for the questions. */
     synchronized void opened(long time) {
-        forget();
+        drop();
         open = Math.max(time, 1);
     }
 
@@ -439,6 +471,7 @@ final class UploadPace implements Closeable {
         good = Math.max(good, LEAST);
         rate = Math.max(good * .5, LEAST);
         cut = now;
+        peak = wait;
         settle = now + base(now) + wait + SLACK + TICK / 2; // What left before has arrived then.
     }
 
@@ -497,61 +530,97 @@ final class UploadPace implements Closeable {
         good = full = Math.max(Math.max(came * (double) SECOND / (now - at[start]), carried(now, speed(now))), LEAST);
         guess = true;
         halved = false;
+        measured = known(now);
         slow(now, Math.max(queued(now, 6), 0));
     }
 
-    /** The line is still there at a lower speed, so it may not be the line of these uploads. */
+    /** The most of the followed uploads that can have arrived since that look, or -1 if nobody remembers. */
+    private long most(long now, int start, long shortest, long longest) {
+        int from = before(at[start] - longest), to = shortest == Long.MAX_VALUE ? -1 : after(now - shortest);
+        return from < 0 || to < 0 ? -1 : hadKnown[to] - hadKnown[from];
+    }
+
+    /**
+     * The line is still there at a lower speed. Either the network is even slower,
+     * or it is no line and the way got longer. As long as neither is certain, the
+     * speed goes down step by step, because a line must not stay.
+     */
     private void doubt(long now, long wait) {
+        long shortest = lately(now, false), longest = lately(now, true) + SLACK + TICK / 2, drift = drift();
         // What was stored during a break leaves first.
-        long shortest = lately(now, false), longest = lately(now, true) + SLACK + TICK / 2;
-        long broken = Math.max(still, resumed);
-        int start = after(Math.max(cut, broken == 0 ? 0 : broken + 2 * base(now)) + longest);
-        if (start < 0 || shortest == Long.MAX_VALUE) return;
-        long time = now - at[start];
-        int from = before(at[start] - longest), to = after(now - shortest);
-        if (to < 0) to = (looks - 1) % LOOKS;
-        if (time < TELL_DATAGRAMS || from < 0) return;
-        long all = hadLeft[to] - hadLeft[from], most = hadKnown[to] - hadKnown[from], udp = hadDatagrams[to] - hadDatagrams[from];
-        long came = arrived - had[start];
-        boolean old = came > 1.25 * most + TURN; // The phone still sends what it had stored.
-        if (all < TURN && !old) return;
-        if (old || most >= MOSTLY * all) {
-            if (time < TELL) return;
-            int first = after(at[start] - shortest), last = before(now - longest);
+        long begin = Math.max(cut, Math.max(still, resumed));
+        int start = after(begin);
+        if (start >= 0 && now - at[start] >= TELL) {
+            long all = left - hadLeft[start], sure = known - hadKnown[start], came = arrived - had[start], most = most(now, start, shortest, longest);
+            // While there is a line, what arrives is the speed of the network. There is one if
+            // it holds the uploads up, if it gets longer, or if more arrives than left.
+            boolean certain = stuck(now) || drift >= LONG && came < .9 * sure || most >= 0 && came > 1.1 * most + TURN;
+            if (certain && Math.max(sure, came) >= MOSTLY * all) {
+                measured(now, wait, start);
+                return;
+            }
+        }
+        // A line gets shorter below the speed of the network. That may take a while.
+        if (drift != UNKNOWN && drift <= -SHORT) {
+            shrank = now;
+            return;
+        }
+        boolean steady = drift != UNKNOWN && shortest <= FAR && now - shrank > 2 * longest + HOLD / 2;
+        start = steady ? after(begin + longest) : -1; // Everything since then left at this speed.
+        long most = start < 0 ? -1 : most(now, start, shortest, longest);
+        if (most >= 0) {
+            int from = before(at[start] - longest), to = after(now - shortest), first = after(at[start] - shortest), last = before(now - longest);
+            long all = hadLeft[to] - hadLeft[from], udp = hadDatagrams[to] - hadDatagrams[from], came = arrived - had[start];
             long surely = first < 0 || last < 0 ? 0 : hadKnown[last] - hadKnown[first];
-            boolean less = came < .8 * surely - TURN || stuck(now);
-            if (!less && !old) {
-                // While round trips differ a lot, a line may be getting shorter.
-                if (surely < .7 * most && now - since <= GIVE_UP) return;
-                // All that leaves arrives, and it is not faster at half the speed. So
-                // the way got longer.
+            boolean told = now - at[start] >= TELL, old = came > 1.1 * most + TURN; // The phone still sends what it had stored.
+            if (told && old && most >= MOSTLY * all) {
+                measured(now, wait, start);
+                return;
+            }
+            // All that leaves arrives, and the line does not get shorter. So it is none.
+            if (told && !old && most >= MOSTLY * all && surely >= Math.max(.7 * most, 8 * TURN) && came >= .8 * surely - TURN) {
                 farther(now);
                 return;
             }
-            // That much is what the network carries away.
-            if (most >= MOSTLY * all) {
-                good = full = Math.max(Math.max(came * (double) SECOND / time, carried(now, 0)), LEAST);
-                guess = true;
-                halved = false;
-            } else if (now - since <= GIVE_UP) return;
-        } else if (most + udp >= MOSTLY * all) {
-            // A line of datagrams gets shorter at some speed. The phone has no old ones.
-            if (rate <= LEAST) {
+            // Nobody confirms datagrams, but a line of them gets shorter at some speed.
+            if ((told || most == 0 && now - at[start] >= HOLD) && !old && rate <= LEAST && udp > 0 && most + udp >= MOSTLY * all) {
                 farther(now);
                 return;
             }
+        }
+        // With receipts it takes a little longer until something is certain.
+        int then = before(cut);
+        long sure = then < 0 ? 0 : known - hadKnown[then];
+        boolean receipts = sure > 0 && sure >= MOSTLY * (left - hadLeft[then]);
+        if (now - Math.max(cut, shrank) < Math.min(longest, SECOND) + (receipts ? TELL + SECOND : HOLD)) return;
+        if (steady && now - since > GIVE_UP && (storing == 0 || now - storing < TELL)) farther(now);
+        else if (rate > LEAST) {
             good = .85 * rate;
             halved = true;
-        } else {
-            if (time < TELL) return;
-            if (now - since > GIVE_UP) {
-                farther(now);
-                return;
-            }
-            good *= .7;
-            halved = true;
+            slow(now, wait);
         }
+    }
+
+    /** What arrived since that look is the speed of the network. */
+    private void measured(long now, long wait, int start) {
+        good = full = Math.max((arrived - had[start]) * (double) SECOND / (now - at[start]), LEAST);
+        guess = measured = true;
+        halved = false;
         slow(now, wait);
+    }
+
+    /** How much later the last answers came than those a second before. */
+    private long drift() {
+        long newest = 0, before = Long.MAX_VALUE, lately = Long.MAX_VALUE;
+        for (int i = ASKED - 1, n = 0; i >= 0; i--) {
+            if (took[i] == 0) continue;
+            if (n == 0) newest = askedAt[i];
+            if (n < 3) lately = Math.min(lately, took[i]);
+            else if (n == 3 && newest - askedAt[i] < SECOND) continue;
+            else before = Math.min(before, took[i]);
+            if (++n == 6) return lately - before;
+        }
+        return UNKNOWN;
     }
 
     /** Whether an upload has something that did not leave the phone. */
@@ -562,7 +631,7 @@ final class UploadPace implements Closeable {
 
     /** Whether the network, not the pace, holds the uploads up. */
     private boolean stuck(long now) {
-        int from = before(now - TELL_DATAGRAMS), to = (looks - 1) % LOOKS;
+        int from = before(now - HOLD), to = (looks - 1) % LOOKS;
         return storing != 0 && from >= 0 && at[from] >= storing && hadUnused[to] - hadUnused[from] > (at[to] - at[from]) / 20;
     }
 
@@ -575,6 +644,7 @@ final class UploadPace implements Closeable {
             nearby = now + near;
         }
         java.util.Arrays.fill(low, 0);
+        mark = 0;
         open = 0; // It belongs to the shorter way.
         lined = false;
         ramp = guess;
@@ -612,6 +682,7 @@ final class UploadPace implements Closeable {
             return watching = false;
         }
         long wait = queued(now, 6);
+        peak = Math.max(peak, wait);
         // What the phone stored during a break leaves first.
         if (resumed != 0 && now - resumed < BREAK) return true;
         if (wait >= LONG || lined && wait >= SHORT && now - cut > 2 * TELL) {
@@ -622,6 +693,7 @@ final class UploadPace implements Closeable {
                 since = now;
                 full = good;
                 guess = halved = false;
+                measured = known(now);
                 // While there is a line, the network carries away just what it can.
                 double most = carried(now, speed);
                 // Shortly after a break the speed tells nothing about the network.
@@ -631,16 +703,23 @@ final class UploadPace implements Closeable {
             return true;
         }
         if (trusted != 0) verify(now);
-        if (lined && now < settle) return true;
+        if (lined && (now < settle || fell != 0 && now - fell < SECOND / 2)) return true;
         wait = queued(now, 3);
         if (wait < 0 || wait >= SHORT) return true;
         if (lined) {
             // After more than one cut the speed is a guess, so look for it again.
             ramp = now - since > 2 * SETTLE;
+            if (halved || ramp && !measured) {
+                // The time in which the line went away tells how fast the network is.
+                double time = now - cut;
+                if (time > 1.2 * peak) {
+                    good = Math.max(rate, Math.min(good, rate * time / (time - peak)));
+                    ramp = false;
+                } else if (halved) good = rate;
+            }
             lined = false;
             since = now;
-            if (halved) good = rate;
-            else rate = good;
+            rate = good;
             if (now > nearby) near = 0;
         } else if (waited && told(grown)) {
             good = Math.max(good, speed);
@@ -691,7 +770,7 @@ final class UploadPace implements Closeable {
             long now = now();
             // A new connection now and then tells again how long the round trip is without a line.
             if (next != null && now - dialed > QUIET) next = drop(next);
-            if (next == null && now - dialed > (server == null ? SECOND : RENEW)) dial(now);
+            if (next == null && now - dialed > (server == null ? SECOND : RENEW) && (server == null || renews())) dial(now);
             if (server != null) ask(now);
             // On a slow network a piece of an upload takes as long as this. In step with
             // the pieces every question would wait for one, and look like a line.

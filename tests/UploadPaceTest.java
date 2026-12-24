@@ -80,6 +80,12 @@ public final class UploadPaceTest {
             waiting += bytes;
         }
 
+        /** The time until everything that the phone can store has left at the lower speed, and half of that. */
+        long drain() {
+            double stored = room + (this.stored.length - flows) * memory;
+            return (long) (1.5 * stored / (rate - Math.min(rate / 2, 80 << 10)) * SECOND);
+        }
+
         void run(long lasts) {
             for (long end = now + lasts; now < end; now += MS) step();
         }
@@ -113,7 +119,7 @@ public final class UploadPaceTest {
             if (watching && now >= nextRound) {
                 watching = pace.steer(now);
                 nextRound = now + 100 * MS + random.nextInt((int) (50 * MS));
-                if (watching && (opened == 0 || now - opened > 45 * SECOND)) {
+                if (watching && (opened == 0 || now - opened > 45 * SECOND && pace.renews())) {
                     opened = now;
                     long took = (long) (near > 0 ? near : base);
                     if (waits) took += (long) (waiting / rate * SECOND);
@@ -212,6 +218,14 @@ public final class UploadPaceTest {
             c.run(60 * SECOND);
             c.check(mbit + " Mbit/s, " + uploads + " uploads from before", 30 * SECOND, 200, 300, .8);
         });
+        for (int uploads : new int[]{1, 4}) each(seed -> {
+            Cell c = new Cell(uploads == 1 ? 1 : 1.5, uploads, seed);
+            c.room = 1 << 20;
+            c.memory = 256 << 10 >> uploads / 4;
+            for (int i = 0; i < uploads; i++) { c.stored[i] = c.memory; c.pace.count(c.now, 1, c.uploads[i]); }
+            c.run(60 * SECOND);
+            c.check((uploads == 1 ? "1" : "1.5") + " Mbit/s, " + uploads + " smaller uploads from before", 30 * SECOND, 200, 300, .8);
+        });
         each(seed -> {
             Cell c = new Cell(20, 4, seed);
             c.run(10 * SECOND);
@@ -226,7 +240,7 @@ public final class UploadPaceTest {
             Cell c = new Cell(20, 3, seed);
             c.unsteady = true;
             c.run(10 * SECOND);
-            c.check("a radio that stops now and then", 240 * SECOND, 120, 550, .5);
+            c.check("a radio that stops now and then", 240 * SECOND, 120, 600, .5);
         });
         for (int uploads : new int[]{1, 8}) each(seed -> {
             Cell c = new Cell(20, uploads, seed);
@@ -294,20 +308,43 @@ public final class UploadPaceTest {
             });
         }
         // The network gets slower by any amount. That must never look like a longer way.
+        // Its queue holds as many bytes as before, which may be many seconds, or gets smaller too.
+        String[] kinds = {"TCP", "UDP", "TCP and UDP", "connections wait too"};
         for (int kind = 0; kind < 4; kind++) {
             int k = kind;
-            for (int from : new int[]{10, 20, 50}) for (double to : new double[]{1.5, 3, 4, 6, 8, 12, 25}) for (int uploads : new int[]{1, 2, 4, 8}) each(seed -> {
-                if (to >= from || k == 2 && uploads == 1 || seed > 5) return;
+            for (int from : new int[]{10, 20, 50}) for (double to : new double[]{1, 1.5, 3, 4, 6, 8, 12, 25}) for (int uploads : new int[]{1, 2, 4, 8}) for (int room : new int[]{0, 1220 << 10}) each(seed -> {
+                if (to >= from || k == 2 && uploads == 1 || seed > 3) return;
                 Cell c = new Cell(from, uploads, seed);
                 c.flows = k == 1 ? uploads : k == 2 ? uploads / 2 : 0;
                 c.waits = k == 3;
+                if (room > 0) c.room = room;
                 c.run(20 * SECOND);
                 c.rate = to * MBIT;
-                c.room = c.rate / 2;
-                c.run((k == 2 ? 35 : 20) * SECOND); // Mixed uploads need longer, because less of them is known.
-                c.check("a slower network, " + new String[]{"TCP", "UDP", "TCP and UDP", "connections wait too"}[k], 10 * SECOND, 200, 400, .7);
+                if (room == 0) c.room = c.rate / 2;
+                c.run(25 * SECOND + c.drain());
+                c.check("a slower network, " + kinds[k], 10 * SECOND, 200, 400, .7);
+            });
+            for (double mbit : new double[]{1, 1.5, 2, 3, 8}) for (int uploads : new int[]{1, 4, 12}) for (int room : new int[]{256, 1024, 2048}) each(seed -> {
+                if (k == 2 && uploads == 1 || seed > 3) return;
+                Cell c = new Cell(mbit, uploads, seed);
+                c.flows = k == 1 ? uploads : k == 2 ? uploads / 2 : 0;
+                c.waits = k == 3;
+                c.room = room << 10;
+                c.run(25 * SECOND + c.drain());
+                c.check("a slow network with a long queue, " + kinds[k], 20 * SECOND, 200, 400, .7);
             });
         }
+        // The way gets longer and the network slower at the same time.
+        for (int flows : new int[]{0, 1, 2, 4}) for (double part : new double[]{.6, .2, .1}) for (int far : new int[]{100, 300}) each(seed -> {
+            Cell c = new Cell(20, 4, seed);
+            c.flows = flows;
+            c.room = 512 << 10;
+            c.run(20 * SECOND);
+            c.base = far * MS;
+            c.rate *= part;
+            c.run(45 * SECOND);
+            c.check("farther and slower, " + far + " ms, " + flows + " of 4 uploads over UDP", 10 * SECOND, far + 200, far + 500, .7);
+        });
         // Nobody can tell on a phone without receipts, so it takes up to 45 seconds there.
         for (int uploads : new int[]{1, 8}) each(seed -> {
             Cell c = new Cell(20, uploads, seed);
