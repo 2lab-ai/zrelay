@@ -68,7 +68,7 @@ func (s *muxStream) expireLocked() {
 		return
 	}
 	now := s.c.client.now()
-	for len(s.out) > 1 && s.waiting > datagramMTU && now.Sub(s.out[0].at) > muxDatagramAge {
+	for len(s.out) > 1 && s.waiting > tunnelMTU && now.Sub(s.out[0].at) > muxDatagramAge {
 		s.popLocked()
 	}
 }
@@ -87,12 +87,12 @@ func (s *muxStream) admitLocked(n int) bool {
 	s.expireLocked()
 	c := s.c
 	half := c.tcp.frames+c.udp.frames >= muxQueueFrames/2 || c.tcp.bytes+c.udp.bytes >= muxQueueBytes/2
-	if len(s.out) >= muxDatagrams || half && len(s.out) > 1 && s.waiting > datagramMTU {
+	if len(s.out) >= muxDatagrams || half && len(s.out) > 1 && s.waiting > tunnelMTU {
 		s.popLocked()
 	}
 	for c.noRoomLocked(c.udp, n) {
 		longest := c.longestLocked()
-		if longest == nil || longest.waiting <= datagramMTU && c.client.now().Sub(longest.out[0].at) <= muxDatagramAge {
+		if longest == nil || longest.waiting <= tunnelMTU && c.client.now().Sub(longest.out[0].at) <= muxDatagramAge {
 			return false
 		}
 		longest.popLocked()

@@ -31,9 +31,6 @@ func openPage(url string) error         { return exec.Command("/usr/bin/open", u
 
 const networksetup = "/usr/sbin/networksetup"
 
-// As large as on the loopback device of macOS.
-const tunnelMTU = 16384
-
 func gatewayCandidates(parent context.Context) gatewayTable {
 	return wifiGateways(parent, false)
 }

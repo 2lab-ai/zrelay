@@ -2,8 +2,6 @@
 
 package main
 
-const tunnelMTU = 16384
-
 func openPage(url string) error { return unsupportedSystem }
 func osDriver() proxyDriver     { return noSystem{} }
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -264,8 +263,8 @@ func TestPacketWireGuardMTU(t *testing.T) {
 				t.Fatal(err)
 			}
 			reply := d.receive(t)
-			if len(reply) != len(wire) || len(reply) > datagramMTU {
-				t.Fatalf("want a single %d-byte packet, received %d bytes, more than %d", len(wire), len(reply), datagramMTU)
+			if len(reply) != len(wire) || len(reply) > tunnelMTU {
+				t.Fatalf("want a single %d-byte packet, received %d bytes with MTU %d", len(wire), len(reply), tunnelMTU)
 			}
 			udp := header.UDP(reply[len(reply)-len(packet):])
 			if udp.SourcePort() != 41641 || udp.DestinationPort() != 41641 || int(udp.Length()) != len(packet) || !bytes.Equal(udp.Payload(), payload) {
@@ -275,85 +274,65 @@ func TestPacketWireGuardMTU(t *testing.T) {
 	}
 }
 
-// TCP may use larger packets than a datagram. An app that must not split its
-// datagrams has to learn the size that fits, all others arrive whole.
-func TestPacketDatagramSize(t *testing.T) {
-	const v4, v6 = "1.1.1.1", "2606:4700:4700::1111"
-	datagram := func(dst string, size int, whole bool) []byte {
-		head := 28
-		if dst == v6 {
-			head = 48
+// Linux takes several packets at a time and answers with a number of bytes.
+type batchTUN struct {
+	*memoryTUN
+	writes chan int
+}
+
+func (*batchTUN) BatchSize() int { return 8 }
+func (d *batchTUN) Write(bufs [][]byte, offset int) (int, error) {
+	total := 0
+	for _, b := range bufs {
+		if _, err := d.memoryTUN.Write([][]byte{b}, offset); err != nil {
+			return total, err
 		}
-		packet := append(make([]byte, 8), bytes.Repeat([]byte{7}, size-head)...)
-		header.UDP(packet).Encode(&header.UDPFields{SrcPort: 52600, DstPort: 443, Length: uint16(len(packet))})
-		b := laptopPacket(dst, 17, packet, 6)
-		if whole {
-			ip := header.IPv4(b)
-			ip.SetFlagsFragmentOffset(header.IPv4FlagDontFragment, 0)
-			ip.SetChecksum(0)
-			ip.SetChecksum(^ip.CalculateChecksum())
-		}
-		return b
+		total += len(b) - offset
 	}
-	for _, tc := range []struct {
-		dst   string
-		size  int
-		whole bool
-		fits  bool
-	}{
-		{v4, datagramMTU, true, true},
-		{v4, datagramMTU + 1, true, false},
-		{v4, datagramMTU + 1, false, true},
-		{v4, 9000, false, true},
-		{v6, datagramMTU, false, true},
-		{v6, datagramMTU + 1, false, false},
-		{v6, 9000, false, false},
-	} {
-		if tc.size > tunnelMTU {
-			continue // The laptop splits it.
+	d.writes <- len(bufs)
+	return total, nil
+}
+
+// Packets that wait for the laptop go out together, in order, and all of them count.
+func TestPacketWritesTogether(t *testing.T) {
+	const packets = 100
+	phone := localTCP(t)
+	d := &batchTUN{&memoryTUN{inbound: make(chan []byte, 16), outbound: make(chan []byte), done: make(chan struct{})}, make(chan int, packets)}
+	t.Cleanup(func() { close(d.done) })
+	var session *packetSession
+	ready := make(chan struct{})
+	startForward(t, func(ctx context.Context) error {
+		session = newPacketSession(ctx, relay{addr: phone.Addr().String()})
+		close(ready)
+		return session.run(d)
+	})
+	<-ready
+	request := append(make([]byte, 8), 1)
+	header.UDP(request).Encode(&header.UDPFields{SrcPort: 52600, DstPort: 9, Length: uint16(len(request))})
+	d.inbound <- laptopPacket("1.1.1.1", 17, request, 6)
+	c := acceptRelay(t, phone, "ZUDP", "1.1.1.1:9")
+	io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n")
+	for i := range packets {
+		c.Write([]byte{0, 1, byte(i)})
+	}
+	time.Sleep(200 * time.Millisecond) // The laptop takes nothing for a while.
+	size := 0
+	for i := range packets {
+		b := d.receive(t)
+		size += len(b)
+		if got := header.UDP(header.IPv4(b).Payload()).Payload(); len(got) != 1 || got[0] != byte(i) {
+			t.Fatalf("packet %d carries %x", i, got)
 		}
-		t.Run(fmt.Sprint(tc.dst, " ", tc.size, " ", tc.whole), func(t *testing.T) {
-			d, phone := packetLab(t)
-			sent := datagram(tc.dst, tc.size, tc.whole)
-			d.inbound <- sent
-			if tc.fits {
-				c := acceptRelay(t, phone, "ZUDP", net.JoinHostPort(tc.dst, "443"))
-				io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n")
-				size := make([]byte, 2)
-				if _, err := io.ReadFull(c, size); err != nil {
-					t.Fatal(err)
-				}
-				head := len(sent) - int(binary.BigEndian.Uint16(size))
-				if head != 28 && head != 48 {
-					t.Fatalf("%d of %d bytes arrived", len(sent)-head, len(sent))
-				}
-				return
-			}
-			p := d.receive(t)
-			src, dst := netip.MustParseAddr(tc.dst), netip.MustParseAddr("198.18.0.1")
-			if src.Is4() {
-				ip := header.IPv4(p)
-				m := header.ICMPv4(ip.Payload())
-				if !ip.IsValid(len(p)) || !ip.IsChecksumValid() || ip.TransportProtocol() != header.ICMPv4ProtocolNumber || m.Type() != header.ICMPv4DstUnreachable || m.Code() != header.ICMPv4FragmentationNeeded || m.MTU() != datagramMTU || checksum.Checksum(m, 0) != 0xffff || !bytes.Equal(m.Payload(), sent[:28]) {
-					t.Fatalf("answer %x", p)
-				}
-				if ip.SourceAddress() != tcpip.AddrFromSlice(src.AsSlice()) || ip.DestinationAddress() != tcpip.AddrFromSlice(dst.AsSlice()) {
-					t.Fatalf("answer from %v to %v", ip.SourceAddress(), ip.DestinationAddress())
-				}
-			} else {
-				ip := header.IPv6(p)
-				m := header.ICMPv6(ip.Payload())
-				sum := header.PseudoHeaderChecksum(header.ICMPv6ProtocolNumber, ip.SourceAddress(), ip.DestinationAddress(), uint16(len(m)))
-				if !ip.IsValid(len(p)) || len(p) > header.IPv6MinimumMTU || ip.TransportProtocol() != header.ICMPv6ProtocolNumber || m.Type() != header.ICMPv6PacketTooBig || m.MTU() != datagramMTU || checksum.Checksum(m, sum) != 0xffff || !bytes.Equal(m.Payload(), sent[:len(m)-8]) {
-					t.Fatalf("answer %x", p)
-				}
-				if ip.SourceAddress() != header.IPv6(sent).DestinationAddress() || ip.DestinationAddress() != header.IPv6(sent).SourceAddress() {
-					t.Fatalf("answer from %v to %v", ip.SourceAddress(), ip.DestinationAddress())
-				}
-			}
-			// The next one fits, and nothing of the large one went on.
-			d.inbound <- datagram(tc.dst, 100, false)
-			acceptRelay(t, phone, "ZUDP", net.JoinHostPort(tc.dst, "443"))
-		})
+	}
+	sum, most := 0, 0
+	for sum < packets {
+		n := <-d.writes
+		sum, most = sum+n, max(most, n)
+	}
+	if most != 8 {
+		t.Errorf("at most %d packets at a time", most)
+	}
+	if down := session.down.Load(); down != uint64(size) {
+		t.Errorf("counted %d of %d bytes", down, size)
 	}
 }

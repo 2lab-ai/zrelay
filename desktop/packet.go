@@ -30,11 +30,8 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-// The largest packet with a datagram. It has space for a full packet of a VPN with
-// its outer IPv6, UDP and WireGuard headers. TCP ends in this stack, so the virtual
-// link itself may take larger packets, see tunnelMTU: every packet costs the laptop
-// about the same time, no matter how much it carries.
-const datagramMTU = 1280 + 40 + 8 + 32
+// Include space for an outer IPv6, UDP and WireGuard header on the virtual link.
+const tunnelMTU = 1280 + 40 + 8 + 32
 const packetOffset = 16 // headroom for Darwin AF and Linux virtio headers
 
 // The stack drops what does not fit in the queue to the laptop, and a TCP
@@ -55,47 +52,6 @@ func tuneTCP(s *stack.Stack) tcpip.Error {
 	// timeout until all lost ones are replaced. SACK alone does not.
 	recovery := tcpip.TCPRecovery(0)
 	return s.SetTransportProtocolOption(tcp.ProtocolNumber, &recovery)
-}
-
-// An upload may have half of its receive buffer on the way to this stack. A fast one
-// gets more.
-const (
-	uploadBuffer = 1 << 20
-	uploadLarge  = 4 << 20
-	uploadFast   = 250 * time.Millisecond // for uploadLarge bytes
-)
-
-// appTCP is a TCP connection of an app. Its receive buffer has a fixed size, because
-// the stack can forget to tell the laptop about a larger window when it makes the
-// buffer larger by itself. A laptop that sends full packets only waits for that then.
-type appTCP struct {
-	*gonet.TCPConn
-	options *tcpip.SocketOptions
-	since   time.Time
-	bytes   int
-	large   bool
-}
-
-func newAppTCP(c *gonet.TCPConn, ep tcpip.Endpoint) *appTCP {
-	ep.SocketOptions().SetReceiveBufferSize(uploadBuffer, true)
-	return &appTCP{TCPConn: c, options: ep.SocketOptions()}
-}
-
-func (c *appTCP) Read(p []byte) (int, error) {
-	n, err := c.TCPConn.Read(p)
-	if c.large {
-		return n, err
-	}
-	if c.bytes == 0 {
-		c.since = time.Now()
-	}
-	if c.bytes += n; c.bytes >= uploadLarge {
-		if c.bytes = 0; time.Since(c.since) < uploadFast {
-			c.large = true
-			c.options.SetReceiveBufferSize(uploadLarge, true)
-		}
-	}
-	return n, err
 }
 
 // MakeWithData copies into gVisor-owned storage. The next device read can
@@ -128,12 +84,11 @@ type packetSession struct {
 	flows    *flowPool
 	mux      *muxClient
 	paths    *pathLog
-	mtu      uint32
 	up, down atomic.Uint64
 }
 
 func newPacketSession(ctx context.Context, r relay) *packetSession {
-	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool(), paths: new(pathLog), mtu: tunnelMTU}
+	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool(), paths: new(pathLog)}
 	if r.muxCapacity != 0 {
 		s.mux = newMuxClient(ctx, r, r.muxCapacity)
 		s.mux.paths = s.paths
@@ -155,7 +110,7 @@ func (session *packetSession) run(device tun.Device) error {
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
-	ep := channel.New(packetQueue, session.mtu, "")
+	ep := channel.New(packetQueue, tunnelMTU, "")
 	defer ep.Close()
 	defer s.Destroy()
 	defer cancel()
@@ -197,7 +152,7 @@ func (session *packetSession) run(device tun.Device) error {
 			if err != nil {
 				return errors.New(err.String())
 			}
-			local := newAppTCP(gonet.NewTCPConn(&wq, conn), conn)
+			local := gonet.NewTCPConn(&wq, conn)
 			defer closeOnCancel(ctx, local)()
 			return bridgeTCP(local, remote, in)
 		})
@@ -258,32 +213,48 @@ func (session *packetSession) run(device tun.Device) error {
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, handleTCP)
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, uf.HandlePacket)
 	var writing sync.Mutex
-	var batch [1][]byte
-	write := func(b []byte) error {
+	write := func(packets ...[]byte) error {
 		writing.Lock()
 		defer writing.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		batch[0] = b
-		n, err := device.Write(batch[:], packetOffset)
-		if n == 1 {
-			session.down.Add(uint64(len(b) - packetOffset))
+		size := 0
+		for _, b := range packets {
+			size += len(b) - packetOffset
 		}
-		batch[0] = nil
+		// What the first result counts depends on the system.
+		_, err := device.Write(packets, packetOffset)
+		if err == nil {
+			session.down.Add(uint64(size))
+		}
 		return err
 	}
 	failed := make(chan error, 2)
 	go func() {
-		b := make([]byte, 0, int(session.mtu)+packetOffset)
+		// Everything that waits already goes out together.
+		bufs := make([][]byte, device.BatchSize())
+		for i := range bufs {
+			size := tunnelMTU
+			if len(bufs) > 1 {
+				size = 65535 // Linux joins the packets of a connection here.
+			}
+			bufs[i] = make([]byte, 0, size+packetOffset)
+		}
 		for {
-			pkt := ep.ReadContext(ctx)
+			pkt, n := ep.ReadContext(ctx), 0
 			if pkt == nil {
 				return
 			}
-			b = copyPacket(b, pkt)
-			pkt.DecRef()
-			if err := write(b); err != nil {
+			for pkt != nil {
+				bufs[n] = copyPacket(bufs[n], pkt)
+				pkt.DecRef()
+				if n++; n == len(bufs) {
+					break
+				}
+				pkt = ep.Read()
+			}
+			if err := write(bufs[:n]...); err != nil {
 				failed <- err
 				return
 			}
@@ -337,14 +308,6 @@ func (session *packetSession) run(device tun.Device) error {
 				}
 				if kind != 6 && kind != 17 {
 					continue
-				}
-				if kind == 17 && len(b) > datagramMTU {
-					// Datagrams go on as they are, over networks with small packets.
-					// An app that looks for the largest one has to find it here.
-					if reply := packetTooBig(b); reply != nil {
-						_ = write(reply)
-						continue
-					}
 				}
 				pkt := inboundPacket(b)
 				ep.InjectInbound(protocol, pkt)
@@ -400,14 +363,14 @@ func newUDPFlow(ep tcpip.Endpoint, q *waiter.Queue) udpFlow {
 	return udpFlow{UDPConn: gonet.NewUDPConn(q, ep), endpoint: ep, queue: q}
 }
 
-// Short flows can reuse a frame of the usual size. Erase the whole backing array
+// Short flows can reuse an MTU-sized frame. Erase the whole backing array
 // before reuse and let exceptionally large, reassembled datagrams go.
 var udpFrames = sync.Pool{New: func() any {
-	return bytes.NewBuffer(make([]byte, 0, datagramMTU))
+	return bytes.NewBuffer(make([]byte, 0, tunnelMTU))
 }}
 
 func releaseUDPFrame(frame *bytes.Buffer) {
-	if frame.Cap() == datagramMTU {
+	if frame.Cap() == tunnelMTU {
 		frame.Reset()
 		clear(frame.Bytes()[:frame.Cap()])
 		udpFrames.Put(frame)

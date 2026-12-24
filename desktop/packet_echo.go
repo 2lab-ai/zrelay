@@ -12,7 +12,7 @@ import (
 // caller must withhold it until Android confirms a matching real Echo reply.
 // The laptop's identifier, sequence and data stay local to the laptop.
 func echoPacket(b []byte) (string, []byte) {
-	if len(b) < 28 || len(b) > datagramMTU {
+	if len(b) < 28 || len(b) > tunnelMTU {
 		return "", nil
 	}
 	off, ip, n, replyType := 20, 12, 4, byte(0)
@@ -48,37 +48,4 @@ func echoPacket(b []byte) (string, []byte) {
 	p[off], p[off+2], p[off+3] = replyType, 0, 0
 	binary.BigEndian.PutUint16(p[off+2:], ^checksum.Checksum(p[off:], initial))
 	return dst.String(), wire
-}
-
-// packetTooBig answers a datagram above datagramMTU like a router would, so that the
-// laptop sends smaller ones, or splits them. It returns nil for an IPv4 datagram that
-// a router may split: that one can go on whole.
-func packetTooBig(b []byte) []byte {
-	if b[0]>>4 == 4 {
-		size := int(b[0]&15) * 4
-		if size < 20 || len(b) < size+8 || b[6]&0x40 == 0 {
-			return nil
-		}
-		p := make([]byte, packetOffset+20+8+size+8)
-		ip, message := header.IPv4(p[packetOffset:]), header.ICMPv4(p[packetOffset+20:])
-		ip.Encode(&header.IPv4Fields{TotalLength: uint16(len(ip)), TTL: 64, Protocol: 1,
-			SrcAddr: tcpip.AddrFromSlice(b[16:20]), DstAddr: tcpip.AddrFromSlice(b[12:16])})
-		ip.SetChecksum(^ip.CalculateChecksum())
-		message.SetType(header.ICMPv4DstUnreachable)
-		message.SetCode(header.ICMPv4FragmentationNeeded)
-		message.SetMTU(datagramMTU)
-		copy(message[8:], b)
-		message.SetChecksum(header.ICMPv4Checksum(message, 0))
-		return p
-	}
-	// An answer may be as long as the smallest link of IPv6.
-	p := make([]byte, packetOffset+header.IPv6MinimumMTU)
-	ip, message := header.IPv6(p[packetOffset:]), header.ICMPv6(p[packetOffset+40:])
-	src, dst := tcpip.AddrFromSlice(b[24:40]), tcpip.AddrFromSlice(b[8:24])
-	ip.Encode(&header.IPv6Fields{PayloadLength: uint16(len(message)), TransportProtocol: 58, HopLimit: 64, SrcAddr: src, DstAddr: dst})
-	message.SetType(header.ICMPv6PacketTooBig)
-	message.SetMTU(datagramMTU)
-	copy(message[8:], b)
-	message.SetChecksum(header.ICMPv6Checksum(header.ICMPv6ChecksumParams{Header: message, Src: src, Dst: dst}))
-	return p
 }
