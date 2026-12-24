@@ -567,16 +567,18 @@ final class MuxServer implements Closeable {
             if (queued >= MAX_QUEUE || pending + n > MAX_PENDING || pace.stored.get() + n > MAX_STORED
                     || queue.size() >= MAX_WAITING_TCP) return udp;
             ByteBuffer last = udp ? null : queue.peekLast();
-            if (last != null && last.remaining() + n <= SMALL) queue.removeLast();
-            else {
-                last = null;
-                queued++;
+            if (last != null && last.capacity() - last.limit() >= n) {
+                int start = last.position(), end = last.limit();
+                last.limit(end + n).position(end);
+                last.put(body).position(start);
+            } else {
+                boolean join = last != null && last.remaining() + n <= SMALL;
+                ByteBuffer copy = ByteBuffer.allocate(join ? SMALL : n);
+                if (join) copy.put(queue.removeLast());
+                else queued++;
+                copy.put(body).flip();
+                queue.add(copy);
             }
-            ByteBuffer copy = ByteBuffer.allocate(n + (last == null ? 0 : last.remaining()));
-            if (last != null) copy.put(last);
-            copy.put(body);
-            copy.flip();
-            queue.add(copy);
             store(n);
             held += n;
             if (udp) {
@@ -626,6 +628,7 @@ final class MuxServer implements Closeable {
                 count();
                 // Streams at rest keep their credit, so leave some for the next one.
                 window = Math.min(tuner.window(System.nanoTime(), flow()), CREDIT + (CreditTuner.SPARE - spent + over) / 4);
+                if (pace.stored.get() > MAX_STORED / 2) window = Math.min(window, CREDIT);
             }
             int n = window - receiveCredit - held;
             if (n <= 0 || large && n < window / 4) return;
@@ -653,13 +656,13 @@ final class MuxServer implements Closeable {
                 if (udp && !gate.reservePacket(before)) { end(RESET); return total; }
                 int quota = udp ? before : gate.reserve(before);
                 if (!udp && quota <= 0) { end(RESET); return total; }
-                int n = 0;
+                int n = 0, end = b.limit();
                 try {
                     if (!active()) return total;
                     b.limit(b.position() + quota);
                     n = udp ? socket.binder.send(socket.channel, b, peer) : tcp.write(b);
                 } finally {
-                    b.limit(b.capacity());
+                    b.limit(end);
                     if (quota > n) gate.refundPacket(quota - n);
                 }
                 if (n == 0 && before != 0) break;

@@ -819,19 +819,18 @@ public final class LocalProxy implements Closeable {
             progress.udp();
             OutputStream back = duplexOutput(client);
             committed = true;
+            UploadPace.Flow flow = pace.new Flow();
             try {
                 back.write(established);
                 uploads.execute(() -> {
                     try {
                         DatagramPacket packet = new DatagramPacket(in.buffer(), 0, target.peer);
-                        long uploaded = 0;
                         while (!stopping) {
                             int n = in.readDatagram(packet);
-                            if (!pace.passDatagram(uploaded, n)) {
+                            if (!flow.admit(n)) {
                                 touch();
                                 continue;
                             }
-                            uploaded += n;
                             if (!admitPacket(n)) return;
                             try {
                                 udp.send(packet);
@@ -841,6 +840,7 @@ public final class LocalProxy implements Closeable {
                                 return;
                             }
                             first(null);
+                            pace.left(pace.now(), n);
                             gate.bytes(ip, n, 0);
                             touch();
                             if (gate.exhausted()) return;
@@ -848,6 +848,7 @@ public final class LocalProxy implements Closeable {
                     } catch (IOException | RuntimeException closed) {
                         // EOF, a partial frame or a failed send ends this association.
                     } finally {
+                        flow.end();
                         close();
                     }
                 });
@@ -967,14 +968,15 @@ public final class LocalProxy implements Closeable {
                         // A connection that was quiet does not have to wait for its next request.
                         long now = System.nanoTime();
                         if (now - latest > TimeUnit.SECONDS.toNanos(1)) uploaded = 0;
-                        latest = now;
                         // A large piece at once would be a line of its own.
                         for (int done = 0, part; done < n; done += part) {
                             part = Math.min(n - done, UploadPace.TURN);
                             pace.pass(uploaded, part);
                             uploaded += part;
                             out.write(buffer, offset + done, part);
+                            pace.left(pace.now(), part);
                         }
+                        latest = System.nanoTime();
                     }
                     touch();
                     gate.bytes(ip, up ? n : 0, up ? 0 : n);

@@ -26,6 +26,7 @@ type mobileLine struct {
 	base time.Duration
 	line chan mobileData
 	sent atomic.Int64 // of uploads
+	udp  atomic.Int64 // the datagrams among them
 }
 
 type mobileData struct {
@@ -95,7 +96,7 @@ func (m *mobileLine) datagrams(t *testing.T) string {
 				return
 			}
 			select {
-			case m.line <- mobileData{n, func() { m.sent.Add(int64(n)) }}:
+			case m.line <- mobileData{n, func() { m.sent.Add(int64(n)); m.udp.Add(int64(n)) }}:
 			default:
 			}
 		}
@@ -128,10 +129,17 @@ func (m *mobileLine) dns(c *net.TCPConn) {
 // Uploads that fill the mobile network must not hold up a small message. The
 // phone's own code decides how fast they go.
 func TestJavaPace(t *testing.T) {
-	trip := func(udp, direct, paced bool) (time.Duration, float64) {
+	type uploads struct {
+		name        string
+		udp, direct bool
+		beside      int     // TCP uploads next to UDP
+		rate        float64 // of the network
+	}
+	trip := func(kind uploads, paced bool) (time.Duration, float64, float64) {
+		udp, direct := kind.udp, kind.direct
 		ctx, stop := context.WithCancel(context.Background())
 		defer stop()
-		m := &mobileLine{rate: 2.5e6, base: 30 * time.Millisecond, line: make(chan mobileData, 900)}
+		m := &mobileLine{rate: kind.rate, base: 30 * time.Millisecond, line: make(chan mobileData, 900)}
 		go m.run(ctx)
 		args := []string{"-ea", "-Dlimit=0", "-cp", os.Getenv("ZRELAY_TRANSPORT_CLASSES")}
 		if paced {
@@ -192,12 +200,13 @@ func TestJavaPace(t *testing.T) {
 				}
 			}()
 		}
-		for range 4 {
-			if udp {
-				break
-			}
+		count := 4
+		if udp {
+			count = kind.beside
+		}
+		for range count {
 			var s io.Writer
-			if direct {
+			if direct && !udp {
 				s = tunnel("CONNECT", "1.1.1.1:1")
 			} else if s, err = client.openTCP(ctx, "1.1.1.1:1"); err != nil {
 				t.Fatal(err)
@@ -215,7 +224,7 @@ func TestJavaPace(t *testing.T) {
 			t.Fatal(err)
 		}
 		time.Sleep(6 * time.Second)
-		before, started := m.sent.Load(), time.Now()
+		before, datagrams, started := m.sent.Load(), m.udp.Load(), time.Now()
 		var all []time.Duration
 		for time.Since(started) < 8*time.Second {
 			b, at := make([]byte, 64), time.Now()
@@ -229,12 +238,17 @@ func TestJavaPace(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		slices.Sort(all)
-		return all[len(all)/2], float64(m.sent.Load()-before) / time.Since(started).Seconds() / m.rate
+		took := time.Since(started).Seconds() * m.rate
+		return all[len(all)/2], float64(m.sent.Load()-before) / took, float64(m.udp.Load()-datagrams) / took
 	}
-	for _, kind := range []struct {
-		name        string
-		udp, direct bool
-	}{{"TCP", false, false}, {"UDP", true, false}, {"TCP of a proxy client", false, true}, {"UDP of a single tunnel", true, true}} {
+	for _, kind := range []uploads{
+		{"TCP", false, false, 0, 2.5e6},
+		{"UDP", true, false, 0, 2.5e6},
+		{"TCP of a proxy client", false, true, 0, 2.5e6},
+		{"UDP of a single tunnel", true, true, 0, 2.5e6},
+		{"UDP and 2 of TCP on a slow network", true, false, 2, 5e5},
+		{"UDP of a single tunnel and 2 of TCP on a slow network", true, true, 2, 5e5},
+	} {
 		// This network runs on the same computer. If that is too busy, uploads without
 		// a limit do not fill it either, and the run says nothing.
 		var free time.Duration
@@ -243,11 +257,11 @@ func TestJavaPace(t *testing.T) {
 			if try == 3 {
 				t.Skipf("this computer is too busy: uploads without a limit use %.0f%%", 100*all)
 			}
-			free, all = trip(kind.udp, kind.direct, false)
+			free, all, _ = trip(kind, false)
 		}
-		paced, share := trip(kind.udp, kind.direct, true)
-		t.Logf("%s: a small message takes %v next to uploads without a limit that use %.0f%%, and %v with the limit, %.0f%%", kind.name, free.Round(time.Millisecond), 100*all, paced.Round(time.Millisecond), 100*share)
-		if paced > free/2 || share < .7*all {
+		paced, share, datagrams := trip(kind, true)
+		t.Logf("%s: a small message takes %v next to uploads without a limit that use %.0f%%, and %v with the limit, %.0f%% with %.0f%% of UDP", kind.name, free.Round(time.Millisecond), 100*all, paced.Round(time.Millisecond), 100*share, 100*datagrams)
+		if paced > free/2 || share < .7*all || kind.beside > 0 && datagrams < .1 {
 			t.Error("the uploads take too much or too little")
 		}
 	}

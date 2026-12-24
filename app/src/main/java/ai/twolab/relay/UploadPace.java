@@ -116,33 +116,40 @@ final class UploadPace implements Closeable {
         return at;
     }
 
-    /** Holds the thread of a connection until its next n bytes may leave. The first part of it never waits. */
+    /** Holds the thread of a connection until its next n bytes may leave. The first part of it never waits. Tell what left afterwards. */
     void pass(long before, int n) throws IOException {
         long now = now();
         if (before < TURN) book(now, n);
         else sleep(reserve(now, n));
-        left(now(), n);
     }
 
-    /** The same for a datagram. It returns false if that would take too long. Then the datagram gets lost. */
-    boolean passDatagram(long before, int n) throws IOException {
-        long now = now();
-        if (before < TURN) book(now, n);
-        else {
-            long at = reserveSoon(now, n);
-            if (at < 0) return false;
-            sleep(at);
-        }
-        left(now(), n);
-        return true;
-    }
+    /** A UDP flow with a connection of its own. It takes turns like the streams of a laptop. */
+    final class Flow {
+        private long turn, since; // the booked turn, zero without one, and the start of this second
+        private int paid;         // bytes that it may still send
 
-    private synchronized long reserveSoon(long now, int n) {
-        if (rate != 0 && watching && free - now > AGE) {
-            held = true;
-            return -1;
+        /** Whether these bytes may leave now. Otherwise the datagram gets lost, because an old one helps nobody. */
+        boolean admit(int n) throws IOException {
+            long now = now();
+            if (since == 0 || now - since > SECOND) {
+                // A small flow does not wait.
+                since = now;
+                book(now, Math.max(TURN - paid, 0));
+                paid = Math.max(paid, TURN);
+            }
+            if (paid <= 0) {
+                if (turn == 0) turn = reserve(now, TURN);
+                if (turn - now > AGE) return false;
+                sleep(turn);
+                turn = 0;
+                paid += TURN;
+            }
+            paid -= n;
+            return true;
         }
-        return reserve(now, n);
+
+        /** Gives back what it did not use. */
+        void end() { book(now(), -Math.max(paid, 0) - (turn != 0 ? TURN : 0)); }
     }
 
     private void sleep(long until) throws IOException {
