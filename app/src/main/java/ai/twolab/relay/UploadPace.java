@@ -116,14 +116,39 @@ final class UploadPace implements Closeable {
     void pass(long before, int n) throws IOException {
         long now = now();
         if (before < TURN) book(now, n);
-        else for (long at = reserve(now, n), wait; (wait = at - now()) > 0; ) {
+        else sleep(reserve(now, n));
+        left(now(), n);
+    }
+
+    /** The same for a datagram. It returns false if that would take too long. Then the datagram gets lost. */
+    boolean passDatagram(long before, int n) throws IOException {
+        long now = now();
+        if (before < TURN) book(now, n);
+        else {
+            long at = reserveSoon(now, n);
+            if (at < 0) return false;
+            sleep(at);
+        }
+        left(now(), n);
+        return true;
+    }
+
+    private synchronized long reserveSoon(long now, int n) {
+        if (rate != 0 && watching && free - now > AGE) {
+            held = true;
+            return -1;
+        }
+        return reserve(now, n);
+    }
+
+    private void sleep(long until) throws IOException {
+        for (long wait; (wait = until - now()) > 0; ) {
             try { Thread.sleep(wait / MS + 1); }
             catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
                 throw new java.io.InterruptedIOException();
             }
         }
-        left(now(), n);
     }
 
     /** How long a datagram may wait. An app inside a VPN sees that time in every round trip. */

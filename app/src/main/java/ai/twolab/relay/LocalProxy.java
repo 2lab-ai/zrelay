@@ -824,8 +824,14 @@ public final class LocalProxy implements Closeable {
                 uploads.execute(() -> {
                     try {
                         DatagramPacket packet = new DatagramPacket(in.buffer(), 0, target.peer);
+                        long uploaded = 0;
                         while (!stopping) {
                             int n = in.readDatagram(packet);
+                            if (!pace.passDatagram(uploaded, n)) {
+                                touch();
+                                continue;
+                            }
+                            uploaded += n;
                             if (!admitPacket(n)) return;
                             try {
                                 udp.send(packet);
@@ -835,8 +841,6 @@ public final class LocalProxy implements Closeable {
                                 return;
                             }
                             first(null);
-                            pace.book(pace.now(), n);
-                            pace.left(pace.now(), n);
                             gate.bytes(ip, n, 0);
                             touch();
                             if (gate.exhausted()) return;
@@ -954,14 +958,20 @@ public final class LocalProxy implements Closeable {
                     // A peer can reset the connection as soon as its first byte
                     // arrives, before write() returns on this thread. Publish the
                     // attempt first, but account for bytes only after success.
-                    if (!up) committed = true;
-                    else {
+                    if (!up) {
+                        committed = true;
+                        out.write(buffer, offset, n);
+                        reply();
+                    } else {
                         first(place);
-                        pace.pass(uploaded, n);
-                        uploaded += n;
+                        // A large piece at once would be a line of its own.
+                        for (int done = 0, part; done < n; done += part) {
+                            part = Math.min(n - done, UploadPace.TURN);
+                            pace.pass(uploaded, part);
+                            uploaded += part;
+                            out.write(buffer, offset + done, part);
+                        }
                     }
-                    out.write(buffer, offset, n);
-                    if (!up) reply();
                     touch();
                     gate.bytes(ip, up ? n : 0, up ? 0 : n);
                     if (gate.exhausted()) return;

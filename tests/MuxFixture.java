@@ -55,8 +55,12 @@ public final class MuxFixture {
                 throw new IOException("Unexpected direct destination");
             return new Socket(loop, Integer.parseInt(args[0]));
         };
+        LocalProxy.DatagramDialer datagrams = (host, port) -> {
+            InetSocketAddress dst = new InetSocketAddress(loop, Integer.parseInt(args[port - 1]));
+            return new LocalProxy.UdpEndpoint(new java.net.DatagramSocket(), dst);
+        };
         try (LocalProxy proxy = new LocalProxy(loop, 0, meter, direct, false, true, false,
-                     LocalProxy.DEFAULT_SESSIONS, null, ConnectDownloads.NONE, true, null, null, connector);
+                     LocalProxy.DEFAULT_SESSIONS, null, ConnectDownloads.NONE, true, datagrams, null, connector);
              LocalProxy plain = new LocalProxy(loop, 0, meter, direct, false, true, false,
                      128, null, ConnectDownloads.NONE, true, null, null);
              BufferedReader commands = new BufferedReader(new InputStreamReader(System.in, "UTF-8"))) {

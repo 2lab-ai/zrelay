@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"slices"
@@ -127,7 +128,7 @@ func (m *mobileLine) dns(c *net.TCPConn) {
 // Uploads that fill the mobile network must not hold up a small message. The
 // phone's own code decides how fast they go.
 func TestJavaPace(t *testing.T) {
-	trip := func(udp, paced bool) (time.Duration, float64) {
+	trip := func(udp, direct, paced bool) (time.Duration, float64) {
 		ctx, stop := context.WithCancel(context.Background())
 		defer stop()
 		m := &mobileLine{rate: 2.5e6, base: 30 * time.Millisecond, line: make(chan mobileData, 900)}
@@ -156,17 +157,37 @@ func TestJavaPace(t *testing.T) {
 		}
 		client := newMuxClient(ctx, relay{addr: "127.0.0.1:" + strconv.Itoa(port), udpSource: true}, 32768)
 		defer client.Close()
-		if udp {
-			// Three times what the network takes, like an app without any control.
-			s, err := client.openUDP(ctx, "1.1.1.1:3")
+		// Without the shared connections, as from a browser that uses the proxy.
+		tunnel := func(method, dest string) net.Conn {
+			c, err := net.Dial("tcp4", "127.0.0.1:"+strconv.Itoa(port))
 			if err != nil {
 				t.Fatal(err)
+			}
+			context.AfterFunc(ctx, func() { c.Close() })
+			fmt.Fprintf(c, "%s %s HTTP/1.1\r\nHost: %s\r\n\r\n", method, dest, dest)
+			if res, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: "CONNECT"}); err != nil || res.StatusCode != http.StatusOK {
+				t.Fatal(method, res, err)
+			}
+			return c
+		}
+		if udp {
+			// Three times what the network takes, like an app without any control.
+			send := func(b []byte) {}
+			if direct {
+				c := tunnel("ZUDP", "1.1.1.1:3")
+				send = func(b []byte) { c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(b))), b...)) }
+			} else {
+				s, err := client.openUDP(ctx, "1.1.1.1:3")
+				if err != nil {
+					t.Fatal(err)
+				}
+				send = func(b []byte) { s.Write(b) }
 			}
 			go func() {
 				for next := time.Now(); ctx.Err() == nil; next = next.Add(5 * time.Millisecond) {
 					time.Sleep(time.Until(next))
 					for range 32 {
-						s.Write(make([]byte, 1200))
+						send(make([]byte, 1200))
 					}
 				}
 			}()
@@ -175,8 +196,10 @@ func TestJavaPace(t *testing.T) {
 			if udp {
 				break
 			}
-			s, err := client.openTCP(ctx, "1.1.1.1:1")
-			if err != nil {
+			var s io.Writer
+			if direct {
+				s = tunnel("CONNECT", "1.1.1.1:1")
+			} else if s, err = client.openTCP(ctx, "1.1.1.1:1"); err != nil {
 				t.Fatal(err)
 			}
 			go func() {
@@ -208,7 +231,10 @@ func TestJavaPace(t *testing.T) {
 		slices.Sort(all)
 		return all[len(all)/2], float64(m.sent.Load()-before) / time.Since(started).Seconds() / m.rate
 	}
-	for _, udp := range []bool{false, true} {
+	for _, kind := range []struct {
+		name        string
+		udp, direct bool
+	}{{"TCP", false, false}, {"UDP", true, false}, {"TCP of a proxy client", false, true}, {"UDP of a single tunnel", true, true}} {
 		// This network runs on the same computer. If that is too busy, uploads without
 		// a limit do not fill it either, and the run says nothing.
 		var free time.Duration
@@ -217,10 +243,10 @@ func TestJavaPace(t *testing.T) {
 			if try == 3 {
 				t.Skipf("this computer is too busy: uploads without a limit use %.0f%%", 100*all)
 			}
-			free, all = trip(udp, false)
+			free, all = trip(kind.udp, kind.direct, false)
 		}
-		paced, share := trip(udp, true)
-		t.Logf("UDP %v: a small message takes %v next to uploads without a limit that use %.0f%%, and %v with the limit, %.0f%%", udp, free.Round(time.Millisecond), 100*all, paced.Round(time.Millisecond), 100*share)
+		paced, share := trip(kind.udp, kind.direct, true)
+		t.Logf("%s: a small message takes %v next to uploads without a limit that use %.0f%%, and %v with the limit, %.0f%%", kind.name, free.Round(time.Millisecond), 100*all, paced.Round(time.Millisecond), 100*share)
 		if paced > free/2 || share < .7*all {
 			t.Error("the uploads take too much or too little")
 		}
