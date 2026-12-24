@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -236,8 +237,8 @@ func (session *packetSession) run(device tun.Device) error {
 		bufs := make([][]byte, device.BatchSize())
 		for i := range bufs {
 			size := tunnelMTU
-			if len(bufs) > 1 {
-				size = 65535 // Linux joins the packets of a connection here.
+			if runtime.GOOS == "linux" {
+				size = 65535 // It joins the packets of a connection here.
 			}
 			bufs[i] = make([]byte, 0, size+packetOffset)
 		}
