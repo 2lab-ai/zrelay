@@ -54,6 +54,7 @@ The phone offers `X-ZRelay-Window: 1` together with multiplexing. Connect answer
 2. A datagram goes on as it is. Its packet has at most 1360 bytes, which is enough for a full packet of Tailscale. If an app may not split a larger one (IPv4 with DF, or IPv6), Connect answers like a router with a link of 1360 bytes: destination unreachable, fragmentation needed, or packet too big. The laptop remembers that for the destination. All other large datagrams go on whole.
 3. An Echo request has at most 1360 bytes too. A larger one gets no answer, so it does not suggest a way that takes it.
 4. Windows keeps 1360 bytes for everything.
+5. The receive buffer of an upload has a size that Connect sets: 1 MB, and 4 MB once 4 MB arrived within 250 ms. If the stack makes a buffer larger by itself, it can forget to tell the laptop about the larger window. macOS sends full packets only, so an upload whose window got smaller than one packet stood still.
 
 ## Contract tests
 
@@ -70,6 +71,7 @@ The phone offers `X-ZRelay-Window: 1` together with multiplexing. Connect answer
 | E9 | no end within 8 seconds | `TestPacketLossRecovers`: 100 packets, 50 ms and 300 ms of packets get lost. The download ends within 3 seconds more than three times the usual time |
 | E10 | one upload 53 MB/s and four 48 MB/s on a Mac with 3 cores and a round trip of 4 ms | real adapters and kernels of macOS and Linux with an emulated Wi-Fi, see below |
 | E11 | — | `TestPacketDatagramSize`: datagrams of 1360, 1361 and 9000 bytes over IPv4 and IPv6, with and without DF. `TestPacketBurst` and `TestPacketLossRecovers` run with large and with small packets |
+| E12 | 40 of 40 uploads with packets of 32 KB stand still | `TestPacketUploadGoesOn`: a phone that takes twice as much with each round trip, and a laptop that sends full packets only, with packets of 1360 bytes, 16 KB and 32 KB |
 
 ## Verification boundary
 

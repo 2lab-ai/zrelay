@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -171,6 +173,94 @@ func TestPacketLossRecovers(t *testing.T) {
 				return false
 			})
 			t.Logf("%v with %d KB lost in at least %d ms, usually %v, packets of %d bytes", took.Round(time.Millisecond), gone>>10, gap, usual.Round(time.Millisecond), mtu)
+		}
+	}
+}
+
+// The system of the laptop sends full packets only, as macOS does. While the phone
+// takes nothing, the window can get smaller than one packet. Then the system waits
+// until it hears of a larger one. Packets above the size of a read show best whether
+// the stack says so.
+func TestPacketUploadGoesOn(t *testing.T) {
+	const size = 6 << 20
+	for _, mtu := range append([]uint32{32768}, laptopMTUs...) {
+		for i := range 40 {
+			t.Run(fmt.Sprint(mtu, " ", i), func(t *testing.T) {
+				t.Parallel()
+				phone := localTCP(t)
+				d := &memoryTUN{inbound: make(chan []byte, 16), outbound: make(chan []byte, 16), done: make(chan struct{})}
+				t.Cleanup(func() { close(d.done) })
+				startForward(t, func(ctx context.Context) error {
+					session := newPacketSession(ctx, relay{addr: phone.Addr().String(), muxCapacity: 32768})
+					session.mtu = max(mtu, tunnelMTU)
+					return session.run(d)
+				})
+				mss := int(mtu) - 40
+				syn := make([]byte, 28)
+				header.TCP(syn).Encode(&header.TCPFields{SrcPort: 52600, DstPort: 443, DataOffset: 28, Flags: header.TCPFlagSyn, WindowSize: 65535})
+				copy(syn[20:], []byte{2, 4, byte(mss >> 8), byte(mss), 3, 3, 6, 1})
+				d.inbound <- laptopPacket("1.1.1.1", 6, syn, 16)
+				c := receiveMuxRequest(t, phone)
+				c.SetDeadline(time.Now().Add(time.Minute))
+				io.WriteString(c, "HTTP/1.1 200 OK\r\nX-ZRelay-Mux: 1\r\nX-ZRelay-Capacity: 32768\r\nX-ZRelay-Window: 1\r\n\r\n")
+				go func() {
+					// Each round trip the phone takes twice as much.
+					credit, more := muxCredit, muxCredit+i*1777
+					for {
+						var h [muxHeader]byte
+						if _, err := io.ReadFull(c, h[:]); err != nil {
+							return
+						}
+						n := int(binary.BigEndian.Uint16(h[5:]))
+						if _, err := io.CopyN(io.Discard, c, int64(n)); err != nil {
+							return
+						}
+						if h[0] == muxOpenTCP {
+							if _, err := c.Write([]byte{muxReady, 0, 0, 0, 1, 0, 0}); err != nil {
+								return
+							}
+						}
+						if h[0] != muxData {
+							continue
+						}
+						if credit -= n; credit == 0 {
+							time.Sleep(time.Duration(5+i%4*5) * time.Millisecond)
+							credit, more = more, min(2*more, muxCreditMost)
+							b := binary.BigEndian.AppendUint32([]byte{muxWindow, 0, 0, 0, 1, 0, 4}, uint32(credit))
+							if _, err := c.Write(b); err != nil {
+								return
+							}
+						}
+					}
+				}()
+				answer := header.TCP(header.IPv4(d.receive(t)).Payload())
+				if answer.Flags() != header.TCPFlagSyn|header.TCPFlagAck {
+					t.Fatalf("SYN-ACK: %x", answer)
+				}
+				scale := header.ParseSynOptions(answer.Options(), true).WS
+				ack := answer.SequenceNumber() + 1
+				next, edge := uint32(1), 1+int64(answer.WindowSize())
+				body := string(make([]byte, mss))
+				segment := func(b string) []byte {
+					p := append(make([]byte, 20), b...)
+					header.TCP(p).Encode(&header.TCPFields{SrcPort: 52600, DstPort: 443, DataOffset: 20, Flags: header.TCPFlagAck, SeqNum: next, AckNum: ack, WindowSize: 32768})
+					return laptopPacket("1.1.1.1", 6, p, 16)
+				}
+				d.inbound <- segment("")
+				for int(next) <= size {
+					for edge-int64(next) >= int64(mss) && int(next) <= size {
+						d.inbound <- segment(body)
+						next += uint32(mss)
+					}
+					select {
+					case b := <-d.outbound:
+						p := header.TCP(header.IPv4(b).Payload())
+						edge = max(edge, int64(p.AckNumber())+int64(p.WindowSize())<<scale)
+					case <-time.After(5 * time.Second):
+						t.Fatalf("an upload with packets of %d bytes stands still after %d KB with a window of %d bytes", mtu, next>>10, edge-int64(next))
+					}
+				}
+			})
 		}
 	}
 }

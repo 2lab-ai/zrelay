@@ -57,6 +57,47 @@ func tuneTCP(s *stack.Stack) tcpip.Error {
 	return s.SetTransportProtocolOption(tcp.ProtocolNumber, &recovery)
 }
 
+// An upload may have half of its receive buffer on the way to this stack. A fast one
+// gets more.
+const (
+	uploadBuffer = 1 << 20
+	uploadLarge  = 4 << 20
+	uploadFast   = 250 * time.Millisecond // for uploadLarge bytes
+)
+
+// appTCP is a TCP connection of an app. Its receive buffer has a fixed size, because
+// the stack can forget to tell the laptop about a larger window when it makes the
+// buffer larger by itself. A laptop that sends full packets only waits for that then.
+type appTCP struct {
+	*gonet.TCPConn
+	options *tcpip.SocketOptions
+	since   time.Time
+	bytes   int
+	large   bool
+}
+
+func newAppTCP(c *gonet.TCPConn, ep tcpip.Endpoint) *appTCP {
+	ep.SocketOptions().SetReceiveBufferSize(uploadBuffer, true)
+	return &appTCP{TCPConn: c, options: ep.SocketOptions()}
+}
+
+func (c *appTCP) Read(p []byte) (int, error) {
+	n, err := c.TCPConn.Read(p)
+	if c.large {
+		return n, err
+	}
+	if c.bytes == 0 {
+		c.since = time.Now()
+	}
+	if c.bytes += n; c.bytes >= uploadLarge {
+		if c.bytes = 0; time.Since(c.since) < uploadFast {
+			c.large = true
+			c.options.SetReceiveBufferSize(uploadLarge, true)
+		}
+	}
+	return n, err
+}
+
 // MakeWithData copies into gVisor-owned storage. The next device read can
 // overwrite b as soon as this returns, even if the stack retains the packet.
 func inboundPacket(b []byte) *stack.PacketBuffer {
@@ -87,11 +128,12 @@ type packetSession struct {
 	flows    *flowPool
 	mux      *muxClient
 	paths    *pathLog
+	mtu      uint32
 	up, down atomic.Uint64
 }
 
 func newPacketSession(ctx context.Context, r relay) *packetSession {
-	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool(), paths: new(pathLog)}
+	s := &packetSession{parent: ctx, relay: r, flows: newFlowPool(), paths: new(pathLog), mtu: tunnelMTU}
 	if r.muxCapacity != 0 {
 		s.mux = newMuxClient(ctx, r, r.muxCapacity)
 		s.mux.paths = s.paths
@@ -113,7 +155,7 @@ func (session *packetSession) run(device tun.Device) error {
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
-	ep := channel.New(packetQueue, tunnelMTU, "")
+	ep := channel.New(packetQueue, session.mtu, "")
 	defer ep.Close()
 	defer s.Destroy()
 	defer cancel()
@@ -155,7 +197,7 @@ func (session *packetSession) run(device tun.Device) error {
 			if err != nil {
 				return errors.New(err.String())
 			}
-			local := gonet.NewTCPConn(&wq, conn)
+			local := newAppTCP(gonet.NewTCPConn(&wq, conn), conn)
 			defer closeOnCancel(ctx, local)()
 			return bridgeTCP(local, remote, in)
 		})
@@ -233,7 +275,7 @@ func (session *packetSession) run(device tun.Device) error {
 	}
 	failed := make(chan error, 2)
 	go func() {
-		b := make([]byte, 0, tunnelMTU+packetOffset)
+		b := make([]byte, 0, int(session.mtu)+packetOffset)
 		for {
 			pkt := ep.ReadContext(ctx)
 			if pkt == nil {
