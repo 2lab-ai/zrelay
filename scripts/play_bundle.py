@@ -32,9 +32,9 @@ def manifest(xml, profile="release"):
     sdk = root.find("uses-sdk")
     app = root.find("application")
     require(root.get("package") == "ai.twolab.relay", "unexpected package name")
-    version = "1.2.0-qa" if profile == "qa" else "1.2.0"
-    require(root.get(ANDROID + "versionCode") == "1144" and
-            root.get(ANDROID + "versionName") == version, "expected " + version + " (1144)")
+    version = "1.3.0-qa" if profile == "qa" else "1.3.0"
+    require(root.get(ANDROID + "versionCode") == "1145" and
+            root.get(ANDROID + "versionName") == version, "expected " + version + " (1145)")
     require(sdk is not None and sdk.get(ANDROID + "minSdkVersion") == "30" and
             sdk.get(ANDROID + "targetSdkVersion") == "36", "expected min SDK 30 and target SDK 36")
     require(app is not None, "missing application")
@@ -70,7 +70,7 @@ def qa_manifest(path):
     # Keep the release package and classes intact, mark only the disposable manifest.
     ET.register_namespace("android", ANDROID[1:-1])
     doc = ET.parse(APP / "AndroidManifest.xml")
-    doc.getroot().set(ANDROID + "versionName", "1.2.0-qa")
+    doc.getroot().set(ANDROID + "versionName", "1.3.0-qa")
     doc.find("application").set(ANDROID + "label", "zRelay QA")
     with path.open("xb") as stream:
         doc.write(stream, encoding="utf-8", xml_declaration=True)
@@ -197,7 +197,7 @@ def verify(path, xml, config, profile="release"):
                 "unexpected native library inventory")
         for name, abi in LIBS.items():
             elf(bundle.read("base/" + name), abi)
-    print("Bundle checks OK · " + profile + " · ai.twolab.relay (1144) · SDK 30/36 · 4 ABIs · 16 KiB ELF and config")
+    print("Bundle checks OK · " + profile + " · ai.twolab.relay (1145) · SDK 30/36 · 4 ABIs · 16 KiB ELF and config")
     print("These checks do not authenticate any signature or test generated split APKs.")
 
 
