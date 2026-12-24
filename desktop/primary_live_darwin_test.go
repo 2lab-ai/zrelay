@@ -67,11 +67,21 @@ func TestMacPrimaryLive(t *testing.T) {
 		}
 	}
 	check(old.ip, old.device, "")
-	device, err := tun.CreateTUN("utun", tunnelMTU)
+	adapter, err := tun.CreateTUN("utun", tunnelMTU)
 	if err != nil {
 		t.Fatal(err)
 	}
+	device := quickDevice(adapter)
 	defer device.Close()
+	raw, err := adapter.File().SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.Control(func(fd uintptr) {
+		if n, err := unix.GetsockoptInt(int(fd), sysprotoControl, utunMaxPendingPackets); err != nil || n != utunPackets {
+			t.Errorf("%d packets may wait for a read: %v", n, err)
+		}
+	})
 	name, err := device.Name()
 	if err != nil || !macUTUN.MatchString(name) {
 		t.Fatal("invalid temporary tunnel")
