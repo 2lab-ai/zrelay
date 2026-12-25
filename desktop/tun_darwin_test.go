@@ -65,8 +65,12 @@ func TestUTUNReadsWhatWaits(t *testing.T) {
 	read(1)
 	d.allow(utunPackets)
 	read(utunPackets)
+	d.allow(1) // while more packets wait
+	read(1)
+	read(1)
+	d.allow(utunPackets)
 	read(utunPackets)
-	read(3)
+	read(1)
 	go func() {
 		time.Sleep(50 * time.Millisecond)
 		packets(2*utunPackets+5, 2*utunPackets+6)
