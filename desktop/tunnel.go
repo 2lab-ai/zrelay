@@ -371,7 +371,7 @@ func openDevice() (tun.Device, error) {
 	if err != nil {
 		return nil, adapterError{fmt.Errorf("TUN: %w", err)}
 	}
-	return device, nil
+	return quickDevice(device), nil
 }
 
 func (host tunnelHost) run(ctx context.Context, conn net.Conn, in *bufio.Reader, v networkRequest) error {

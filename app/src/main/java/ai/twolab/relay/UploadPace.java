@@ -130,6 +130,9 @@ final class UploadPace implements Closeable {
     private boolean guess;                             // or a guess from what arrived
     private boolean measured;                          // good is what arrived
     private boolean halved;                            // good is just a speed at which the line stayed
+    private long cutBefore;                            // the same before the last step down
+    private double goodBefore, rateBefore;
+    private boolean halvedBefore;
     private long shrank;                               // when the line got shorter the last time
     private long mark, fell;                           // the shortest answer so far, and when it got shorter
     private long storing;                              // since then uploads have something that does not leave
@@ -599,6 +602,10 @@ final class UploadPace implements Closeable {
         if (now - Math.max(cut, shrank) < seen + (receipts ? TELL + SECOND : HOLD)) return;
         if (steady && now - since > GIVE_UP && (storing == 0 || now - storing < TELL)) farther(now);
         else if (rate > LEAST) {
+            cutBefore = cut;
+            goodBefore = good;
+            rateBefore = rate;
+            halvedBefore = halved;
             good = .85 * rate;
             halved = true;
             slow(now, wait);
@@ -656,6 +663,23 @@ final class UploadPace implements Closeable {
             }
         }
         return 0;
+    }
+
+    /**
+     * Whether the line was gone already at the last step down. On a long way that
+     * shows only a round trip later, so the step can come first. Only the questions
+     * from before the step tell: an answer can be late for many reasons, but never
+     * early, and the step itself makes the later ones faster.
+     */
+    private boolean needless(long now) {
+        long base = base(now), found = Long.MAX_VALUE;
+        for (int i = ASKED - 1, n = 0; i >= 0 && n < 3; i--) {
+            if (took[i] == 0 || askedAt[i] >= cut) continue;
+            if (cut - askedAt[i] > 5 * TICK) break;
+            found = Math.min(found, took[i] - base);
+            n++;
+        }
+        return found < SHORT;
     }
 
     /** Whether an upload has something that did not leave the phone. */
@@ -741,6 +765,12 @@ final class UploadPace implements Closeable {
         wait = queued(now, 3);
         if (wait < 0 || wait >= SHORT) return true;
         if (lined) {
+            if (halved && needless(now)) {
+                cut = cutBefore;
+                good = goodBefore;
+                rate = rateBefore;
+                halved = halvedBefore;
+            }
             // After more than one cut the speed is a guess, so look for it again.
             ramp = now - since > 2 * SETTLE;
             if (halved || ramp && !measured) {

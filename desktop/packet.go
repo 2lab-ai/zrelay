@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -213,32 +214,48 @@ func (session *packetSession) run(device tun.Device) error {
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, handleTCP)
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, uf.HandlePacket)
 	var writing sync.Mutex
-	var batch [1][]byte
-	write := func(b []byte) error {
+	write := func(packets ...[]byte) error {
 		writing.Lock()
 		defer writing.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		batch[0] = b
-		n, err := device.Write(batch[:], packetOffset)
-		if n == 1 {
-			session.down.Add(uint64(len(b) - packetOffset))
+		size := 0
+		for _, b := range packets {
+			size += len(b) - packetOffset
 		}
-		batch[0] = nil
+		// What the first result counts depends on the system.
+		_, err := device.Write(packets, packetOffset)
+		if err == nil {
+			session.down.Add(uint64(size))
+		}
 		return err
 	}
 	failed := make(chan error, 2)
 	go func() {
-		b := make([]byte, 0, tunnelMTU+packetOffset)
+		// Everything that waits already goes out together.
+		bufs := make([][]byte, device.BatchSize())
+		for i := range bufs {
+			size := tunnelMTU
+			if runtime.GOOS == "linux" {
+				size = 65535 // It joins the packets of a connection here.
+			}
+			bufs[i] = make([]byte, 0, size+packetOffset)
+		}
 		for {
-			pkt := ep.ReadContext(ctx)
+			pkt, n := ep.ReadContext(ctx), 0
 			if pkt == nil {
 				return
 			}
-			b = copyPacket(b, pkt)
-			pkt.DecRef()
-			if err := write(b); err != nil {
+			for pkt != nil {
+				bufs[n] = copyPacket(bufs[n], pkt)
+				pkt.DecRef()
+				if n++; n == len(bufs) {
+					break
+				}
+				pkt = ep.Read()
+			}
+			if err := write(bufs[:n]...); err != nil {
 				failed <- err
 				return
 			}

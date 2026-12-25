@@ -273,3 +273,66 @@ func TestPacketWireGuardMTU(t *testing.T) {
 		})
 	}
 }
+
+// Linux takes several packets at a time and answers with a number of bytes.
+type batchTUN struct {
+	*memoryTUN
+	writes chan int
+}
+
+func (*batchTUN) BatchSize() int { return 8 }
+func (d *batchTUN) Write(bufs [][]byte, offset int) (int, error) {
+	total := 0
+	for _, b := range bufs {
+		if _, err := d.memoryTUN.Write([][]byte{b}, offset); err != nil {
+			return total, err
+		}
+		total += len(b) - offset
+	}
+	d.writes <- len(bufs)
+	return total, nil
+}
+
+// Packets that wait for the laptop go out together, in order, and all of them count.
+func TestPacketWritesTogether(t *testing.T) {
+	const packets = 100
+	phone := localTCP(t)
+	d := &batchTUN{&memoryTUN{inbound: make(chan []byte, 16), outbound: make(chan []byte), done: make(chan struct{})}, make(chan int, packets)}
+	t.Cleanup(func() { close(d.done) })
+	var session *packetSession
+	ready := make(chan struct{})
+	startForward(t, func(ctx context.Context) error {
+		session = newPacketSession(ctx, relay{addr: phone.Addr().String()})
+		close(ready)
+		return session.run(d)
+	})
+	<-ready
+	request := append(make([]byte, 8), 1)
+	header.UDP(request).Encode(&header.UDPFields{SrcPort: 52600, DstPort: 9, Length: uint16(len(request))})
+	d.inbound <- laptopPacket("1.1.1.1", 17, request, 6)
+	c := acceptRelay(t, phone, "ZUDP", "1.1.1.1:9")
+	io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n")
+	for i := range packets {
+		c.Write([]byte{0, 1, byte(i)})
+	}
+	time.Sleep(200 * time.Millisecond) // The laptop takes nothing for a while.
+	size := 0
+	for i := range packets {
+		b := d.receive(t)
+		size += len(b)
+		if got := header.UDP(header.IPv4(b).Payload()).Payload(); len(got) != 1 || got[0] != byte(i) {
+			t.Fatalf("packet %d carries %x", i, got)
+		}
+	}
+	sum, most := 0, 0
+	for sum < packets {
+		n := <-d.writes
+		sum, most = sum+n, max(most, n)
+	}
+	if most != 8 {
+		t.Errorf("at most %d packets at a time", most)
+	}
+	if down := session.down.Load(); down != uint64(size) {
+		t.Errorf("counted %d of %d bytes", down, size)
+	}
+}

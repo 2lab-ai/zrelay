@@ -477,7 +477,7 @@ public final class UploadPaceTest {
             c.run(100 * SECOND);
             c.check("next to a long line of the phone, " + flows + " of 3 uploads over UDP", 180 * SECOND, 3800, 4500, .6);
         });
-        for (int flows : new int[]{0, 2}) for (int from : new int[]{30, 900}) for (int far : new int[]{2100, 2500}) each(seed -> {
+        for (int flows : new int[]{0, 2, 4}) for (int from : new int[]{30, 900}) for (int far : new int[]{2100, 2500, 3200}) each(seed -> {
             if (seed > 4) return;
             Cell c = new Cell(20, 4, seed);
             c.flows = flows;
@@ -487,7 +487,19 @@ public final class UploadPaceTest {
             c.run(40 * SECOND);
             c.base = far * MS;
             c.run(120 * SECOND);
-            c.check("a very long way, " + far + " ms, " + flows + " of 4 uploads over UDP", 40 * SECOND, far + 200, far + 600, .6);
+            c.check("a very long way, " + far + " ms, " + flows + " of 4 uploads over UDP", 40 * SECOND, far + 200, far + 600, .65);
+        });
+        // A step down makes the line shorter. That does not show that the step was needless.
+        for (boolean far : new boolean[]{false, true}) each(seed -> {
+            Cell c = new Cell(20, 4, seed);
+            c.blind = true;
+            c.window = 8 << 20;
+            c.base = far ? SECOND : 150 * MS;
+            c.room = far ? 4 << 20 : c.rate * .15;
+            c.run(60 * SECOND);
+            c.rate *= far ? .3 : .6;
+            if (!far) c.room = c.rate * .15;
+            c.check("right after the network got slower, " + (far ? "1000" : "150") + " ms, no receipts", (far ? 30 : 15) * SECOND, far ? 1480 : 235, far ? 9000 : 400, .6);
         });
         // A thread may still count what it sent while another one ends the connection.
         Cell ended = new Cell(20, 2, 1);
