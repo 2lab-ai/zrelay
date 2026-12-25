@@ -77,3 +77,48 @@ func TestUTUNReadsWhatWaits(t *testing.T) {
 		t.Fatalf("after the end: %d packets, %v", n, err)
 	}
 }
+
+func TestUTUNFollowsThePackets(t *testing.T) {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	d := quickDevice(fileTUN{file: null}).(*utunDevice)
+	comes := func(size, packets, want int) {
+		t.Helper()
+		for range packets / 4 {
+			d.follow([]int{size, size, size, size})
+		}
+		if d.waiting != want {
+			t.Fatalf("%d packets may wait after %d of %d bytes, not %d", d.waiting, packets, size, want)
+		}
+	}
+	comes(60, 1000, 1)
+	comes(1360, utunLook, utunPackets)
+	comes(1360, 1000, utunPackets)
+	// Some confirmations next to an upload change nothing.
+	for range 1000 {
+		d.follow([]int{1360, 52, 52})
+	}
+	comes(1360, 0, utunPackets)
+	// Tiny pieces, which are full packets while they have to wait.
+	d.changed = d.changed.Add(-time.Minute)
+	pause := utunAgain
+	for range 8 {
+		comes(140, 2*utunLook, 1)
+		if d.pause != pause {
+			t.Fatalf("the next try is after %v, not %v", d.pause, pause)
+		}
+		comes(1360, 1000, 1)
+		d.changed = d.changed.Add(-pause)
+		comes(1360, utunLook, utunPackets)
+		pause = min(2*pause, utunMost)
+	}
+	// After a real upload it starts over.
+	d.changed = d.changed.Add(-time.Minute)
+	comes(140, 2*utunLook, 1)
+	if d.pause != utunAgain {
+		t.Fatalf("the next try is after %v", d.pause)
+	}
+}

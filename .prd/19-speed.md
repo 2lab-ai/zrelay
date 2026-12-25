@@ -50,7 +50,9 @@ The phone offers `X-ZRelay-Window: 1` together with multiplexing. Connect answer
 
 ### T63 · Several packets at a time
 
-1. On macOS up to 16 packets may wait for Connect (`UTUN_OPT_MAX_PENDING_PACKETS`), and it reads all that wait. Without the option there is one at a time, as before. With 64 or 128, uploads were not faster and small messages later.
+1. On macOS up to 16 packets may wait for Connect (`UTUN_OPT_MAX_PENDING_PACKETS`) while at least a quarter of the last 64 packets are full, which is an upload. Connect reads all that wait. With 64 or 128, uploads were not faster and small messages later. Without the option there is one at a time, as before.
+   - Otherwise one packet may wait. If an app writes 100 bytes at a time without Nagle's algorithm, macOS joins the pieces only while they cannot leave. With 16 packets such an app reached 21 instead of 35 MB/s.
+   - Joined pieces look like an upload. If the packets get small again within a second, the next try takes twice as long, up to 16 seconds.
 2. All packets that wait for the laptop go out in one write. Linux joins those of a connection to one large packet.
 3. Nobody waits for more packets to come. A pause before a read makes everything slower.
 4. The virtual adapter keeps 1360 bytes per packet. Larger ones would be faster, but wg-quick takes the size from the adapter with the default route, so WireGuard would send datagrams that the phone has to split, and some networks drop the parts.
@@ -69,7 +71,7 @@ The phone offers `X-ZRelay-Window: 1` together with multiplexing. Connect answer
 | E8 | hundreds of packets get lost | `TestPacketBurst`: 32 downloads of a laptop that takes no packets for 100 ms now and then. No packet is missing |
 | E9 | no end within 8 seconds | `TestPacketLossRecovers`: 100 packets, 50 ms and 300 ms of packets get lost. The download ends within 3 seconds more than three times the usual time |
 | E10 | 46 MB/s for one upload and 43 for four on a Mac | real adapters and kernels of macOS and Linux with an emulated Wi-Fi, see below |
-| E11 | one packet at a time | `TestPacketWritesTogether`, and `TestUTUNReadsWhatWaits` with a pair of sockets for the adapter |
+| E11 | one packet at a time | `TestPacketWritesTogether`, and `TestUTUNReadsWhatWaits` with a pair of sockets for the adapter. `TestUTUNFollowsThePackets`: uploads, confirmations and tiny pieces. The workflow "Check Mac default route": the option on a real adapter |
 
 ## Verification boundary
 

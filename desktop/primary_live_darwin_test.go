@@ -73,6 +73,7 @@ func TestMacPrimaryLive(t *testing.T) {
 	}
 	device := quickDevice(adapter)
 	defer device.Close()
+	device.(*utunDevice).allow(utunPackets)
 	raw, err := adapter.File().SyscallConn()
 	if err != nil {
 		t.Fatal(err)
