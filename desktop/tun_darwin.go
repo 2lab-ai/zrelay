@@ -24,7 +24,7 @@ const (
 	utunMost  = 16 * time.Second
 )
 
-// utunDevice reads all packets that wait.
+// utunDevice reads all packets that wait during an upload, otherwise one at a time.
 type utunDevice struct {
 	tun.Device
 	raw     syscall.RawConn
@@ -47,9 +47,9 @@ func (d *utunDevice) BatchSize() int { return utunPackets }
 
 func (d *utunDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 	const family = 4 // bytes before each packet
-	n, failed := 0, error(nil)
+	n, most, failed := 0, min(d.waiting, len(bufs)), error(nil)
 	err := d.raw.Read(func(fd uintptr) bool {
-		for n < len(bufs) {
+		for n < most {
 			size, err := unix.Read(int(fd), bufs[n][offset-family:])
 			switch {
 			case err == unix.EINTR:

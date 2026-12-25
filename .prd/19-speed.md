@@ -50,8 +50,8 @@ The phone offers `X-ZRelay-Window: 1` together with multiplexing. Connect answer
 
 ### T63 · Several packets at a time
 
-1. On macOS up to 16 packets may wait for Connect (`UTUN_OPT_MAX_PENDING_PACKETS`) while at least a quarter of the last 64 packets are full, which is an upload. Connect reads all that wait. With 64 or 128, uploads were not faster and small messages later. Without the option there is one at a time, as before.
-   - Otherwise one packet may wait. If an app writes 100 bytes at a time without Nagle's algorithm, macOS joins the pieces only while they cannot leave. With 16 packets such an app reached 21 instead of 35 MB/s.
+1. On macOS up to 16 packets may wait for Connect (`UTUN_OPT_MAX_PENDING_PACKETS`) while at least a quarter of the last 64 packets are full, which is an upload. Connect reads all that wait then. With 64 or 128, uploads were not faster and small messages later. Without the option there is one at a time, as before.
+   - Otherwise one packet may wait, and Connect reads one at a time. If an app writes 100 bytes at a time without Nagle's algorithm, macOS joins the pieces only while they cannot leave. With 16 packets such an app reached 21 instead of 35 MB/s.
    - Joined pieces look like an upload. If the packets get small again within a second, the next try takes twice as long, up to 16 seconds.
 2. All packets that wait for the laptop go out in one write. Linux joins those of a connection to one large packet.
 3. Nobody waits for more packets to come. A pause before a read makes everything slower.

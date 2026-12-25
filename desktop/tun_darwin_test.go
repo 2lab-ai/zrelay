@@ -30,7 +30,7 @@ func TestUTUNReadsWhatWaits(t *testing.T) {
 	defer unix.Close(fds[1])
 	unix.SetsockoptInt(fds[0], unix.SOL_SOCKET, unix.SO_RCVBUF, 512<<10)
 	unix.SetsockoptInt(fds[1], unix.SOL_SOCKET, unix.SO_SNDBUF, 512<<10)
-	d := quickDevice(fileTUN{file: file})
+	d := quickDevice(fileTUN{file: file}).(*utunDevice)
 	send := func(p ...byte) {
 		if _, err := unix.Write(fds[1], append([]byte{0, 0, 0, 2}, p...)); err != nil {
 			t.Error(err)
@@ -59,14 +59,17 @@ func TestUTUNReadsWhatWaits(t *testing.T) {
 			send(bytes.Repeat([]byte{byte(i)}, i+1)...)
 		}
 	}
-	packets(0, 2*utunPackets+3)
+	packets(0, 2*utunPackets+5)
 	send() // without a packet
+	read(1)
+	read(1)
+	d.allow(utunPackets)
 	read(utunPackets)
 	read(utunPackets)
 	read(3)
 	go func() {
 		time.Sleep(50 * time.Millisecond)
-		packets(2*utunPackets+3, 2*utunPackets+4)
+		packets(2*utunPackets+5, 2*utunPackets+6)
 	}()
 	read(1) // waits for it
 	go func() {
