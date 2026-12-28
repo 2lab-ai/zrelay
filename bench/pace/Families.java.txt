@@ -1,0 +1,182 @@
+    interface Tick { void at(Cell c); }
+    interface Scn { double[][] go(long seed); }
+    static final java.util.List<Object[]> jobs = new java.util.ArrayList<>();
+    static final String[] ONLY = System.getProperty("only", "").isEmpty() ? null : System.getProperty("only").split(";");
+    static void add(String name, int seeds, Scn s) {
+        if (ONLY != null) { boolean hit = false; for (String o : ONLY) hit |= name.equals(o) || o.endsWith("*") && name.startsWith(o.substring(0, o.length() - 1)); if (!hit) return; }
+        for (long seed = 1; seed <= seeds; seed++) jobs.add(new Object[]{name, seed, s});
+    }
+
+    /** kind: 0 TCP, 1 UDP, 2 half UDP, 3 TCP without receipts, 4 one UDP flow next to TCP, 5 half UDP and no receipts. */
+    static final String[] KIND = {"TCP", "UDP", "mix", "blind", "1udp", "blindmix"};
+    static Cell cell(double mbit, int uploads, long seed, int kind) {
+        Cell c = new Cell(mbit, uploads, seed);
+        c.flows = kind == 1 ? uploads : kind == 2 || kind == 5 ? uploads / 2 : kind == 4 ? 1 : 0;
+        c.blind = kind == 3 || kind == 5;
+        return c;
+    }
+
+    static void go(Cell c, long lasts, Tick t) {
+        for (long end = c.now + lasts; c.now < end; ) { if (t != null) t.at(c); c.small = 0; c.run(MS); }
+    }
+
+    /** {share %, median, p90, mean, % above 100 ms, % above 250 ms} of the small messages, above the round trip, in ms. */
+    static double[] measure(Cell c, long lasts, Tick t) {
+        c.small = 0; c.sent = 0; double cap = 0;
+        for (long end = c.now + lasts; c.now < end; ) {
+            if (t != null) t.at(c);
+            if (c.now >= c.silentUntil) cap += c.rate / 1000;
+            c.run(MS);
+        }
+        long[] all = Arrays.copyOf(c.trips, c.small); Arrays.sort(all);
+        long base = (long) c.base; double sum = 0; int a = 0, b = 0;
+        for (long x : all) { sum += x - base; if (x - base > 100 * MS) a++; if (x - base > 250 * MS) b++; }
+        int n = Math.max(all.length, 1);
+        if (all.length == 0) return new double[]{100 * c.sent / cap, -1, -1, -1, -1, -1};
+        return new double[]{100 * c.sent / cap, (all[n / 2] - base) / (double) MS, (all[n * 9 / 10] - base) / (double) MS, sum / n / MS, 100.0 * a / n, 100.0 * b / n};
+    }
+
+    /** Sees the steps down of doubt(): the limit falls to 42.5 percent while there is a line. */
+    static final class Steps implements Tick {
+        long prev, last; int steps; boolean lined;
+        public void at(Cell c) {
+            long l = c.pace.limit(); boolean ln = !c.pace.renews();
+            if (prev > 0 && l > 0 && lined && ln && l >= .42 * prev && l <= .43 * prev) { steps++; last = c.now; }
+            prev = l; lined = ln;
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        String mode = args[0];
+        int S = Integer.getInteger("seeds", 30);
+        if (mode.equals("A")) {
+            // Short lines on short ways: the network gets slower, its queue holds only L ms at the new speed.
+            for (int base : new int[]{30, 150, 500}) for (int L : new int[]{80, 150, 300}) for (int kind : new int[]{0, 1, 2, 3}) for (double f : new double[]{.6, .5, .45, .4, .35, .3, .25, .2, .15})
+                add("A base" + base + " L" + L + " " + KIND[kind] + " x" + f, S, seed -> {
+                    Cell c = cell(20, 4, seed, kind); c.base = base * MS; if (base > 100) c.window = 4 << 20;
+                    go(c, 20 * SECOND, null);
+                    c.rate *= f; c.room = L / 1000.0 * c.rate;
+                    return new double[][]{measure(c, 15 * SECOND, null), measure(c, 45 * SECOND, null)};
+                });
+        }
+        if (mode.equals("B")) {
+            // Long ways from the start, then the network gets slower (or stays, or gets faster).
+            for (int base : new int[]{500, 1000, 1500, 2000, 2500, 3000, 4000}) for (int room : new int[]{0, 1 << 20, 4 << 20}) for (int kind : new int[]{0, 1, 2, 3}) for (double f : new double[]{1, .6, .5, .45, .4, .35, .3, .2, .1, 2})
+                add("B base" + base + " room" + (room >> 10) + "K " + KIND[kind] + " x" + f, S, seed -> {
+                    Cell c = cell(20, 4, seed, kind); c.base = base * MS; c.window = 8 << 20; if (room > 0) c.room = room;
+                    go(c, 60 * SECOND, null);
+                    c.rate *= f; if (room == 0) c.room = c.rate / 2;
+                    return new double[][]{measure(c, 30 * SECOND, null), measure(c, 60 * SECOND, null)};
+                });
+        }
+        if (mode.equals("F")) {
+            // The way gets longer: more ways, speeds and queues than the far set.
+            for (double mbit : new double[]{4, 20, 50}) for (int from : new int[]{30, 500}) for (int far : new int[]{700, 1100, 1500, 1900, 2100, 2500, 3200, 4000}) for (int room : new int[]{256, 1024, 4096, 8192}) for (int kind : new int[]{0, 1, 2, 3}) {
+                if (far <= from) continue;
+                add("F " + mbit + "M " + from + "->" + far + " room" + room + "K " + KIND[kind], S, seed -> {
+                    Cell c = cell(mbit, 4, seed, kind); c.window = 8 << 20; c.room = room << 10; c.base = from * MS;
+                    go(c, 40 * SECOND, null);
+                    c.base = far * MS;
+                    return new double[][]{measure(c, 40 * SECOND, null), measure(c, 80 * SECOND, null), measure(c, 40 * SECOND, null)};
+                });
+            }
+        }
+        if (mode.equals("C")) {
+            // Something happens at the moment of a step down (the n-th after the way got longer), or shortly after it.
+            String[] EV = {"rate x.5", "rate x.25", "rate x.7", "idle 1.2s", "idle 3.5s", "silent .7s", "silent 3.5s", "own", "base +300", "base back", "rate x2", "none"};
+            for (int far : new int[]{1500, 2500, 3200}) for (int kind : new int[]{0, 1, 2, 3}) for (int nth : new int[]{1}) for (int off : new int[]{0, 150, 400, 1500}) for (int ev = 0; ev < EV.length; ev++) {
+                int e = ev;
+                add("C far" + far + " " + KIND[kind] + " step" + nth + " +" + off + " " + EV[e], S, seed -> {
+                    Cell c = cell(20, 4, seed, kind); c.window = 8 << 20; c.room = 1 << 20;
+                    go(c, 40 * SECOND, null);
+                    c.base = far * MS;
+                    Steps st = new Steps();
+                    long limit = c.now + 60 * SECOND;
+                    while (c.now < limit && st.steps < nth) { st.at(c); c.small = 0; c.run(MS); }
+                    if (st.steps < nth) return new double[][]{{-1, -1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1, -1}};
+                    go(c, off * MS, null);
+                    long idleUntil = 0;
+                    switch (e) {
+                        case 0: c.rate *= .5; break;
+                        case 1: c.rate *= .25; break;
+                        case 2: c.rate *= .7; break;
+                        case 3: c.idle = true; idleUntil = c.now + 1200 * MS; break;
+                        case 4: c.idle = true; idleUntil = c.now + 3500 * MS; break;
+                        case 5: c.silentUntil = c.now + 700 * MS; break;
+                        case 6: c.silentUntil = c.now + 3500 * MS; break;
+                        case 7: c.own = true; break;
+                        case 8: c.base += 300 * MS; break;
+                        case 9: c.base = 30 * MS; break;
+                        case 10: c.rate *= 2; break;
+                        default:
+                    }
+                    long until = idleUntil;
+                    Tick t = until == 0 ? null : x -> { if (x.now >= until) x.idle = false; };
+                    return new double[][]{measure(c, 30 * SECOND, t), measure(c, 60 * SECOND, t)};
+                });
+            }
+        }
+        if (mode.equals("D")) {
+            // A radio that stops now and then, on short and long ways, with a slower network.
+            for (int base : new int[]{30, 300, 1000, 2500}) for (double mbit : new double[]{4, 20}) for (int kind : new int[]{0, 1, 2, 3}) for (double f : new double[]{1, .4}) for (int room : new int[]{0, 1 << 20})
+                add("D base" + base + " " + mbit + "M room" + (room >> 10) + "K " + KIND[kind] + " x" + f, S, seed -> {
+                    Cell c = cell(mbit, 3, seed, kind); c.base = base * MS; c.window = 8 << 20; if (room > 0) c.room = room; c.unsteady = true;
+                    go(c, 20 * SECOND, null);
+                    c.rate *= f; if (room == 0) c.room = c.rate / 2;
+                    return new double[][]{measure(c, 30 * SECOND, null), measure(c, 120 * SECOND, null)};
+                });
+        }
+        if (mode.equals("T")) {
+            // One run as a timeline. -Dfam=A|B|F -Dbase= -Dq= (L in ms for A, room in KB for B and F, 0 = half a second) -Dkind= -Df= -Dseed= -Dfar= -Dmbit=
+            String fam = System.getProperty("fam", "A"); int base = Integer.getInteger("base", 30), q = Integer.getInteger("q", 150), kind = Integer.getInteger("kind", 3), far = Integer.getInteger("far", 2500);
+            double f = Double.parseDouble(System.getProperty("f", ".5")), mbit = Double.parseDouble(System.getProperty("mbit", "20")); long seed = Long.getLong("seed", 1);
+            int secs = Integer.getInteger("secs", 45), every = Integer.getInteger("every", 250);
+            Cell c = cell(mbit, 4, seed, kind); c.base = base * MS; if (!fam.equals("A") || base > 100) c.window = fam.equals("A") ? 4 << 20 : 8 << 20;
+            if (!fam.equals("A") && q > 0) c.room = q << 10;
+            long[] t0 = {0};
+            go(c, (fam.equals("A") ? 20 : fam.equals("B") ? 60 : 40) * SECOND, null);
+            t0[0] = c.now;
+            if (fam.equals("F")) c.base = far * MS;
+            else { c.rate *= f; if (fam.equals("A")) c.room = q / 1000.0 * c.rate; else if (q == 0) c.room = c.rate / 2; }
+            System.out.printf("network now %.0f KB/s, queue %.0f KB, way %.0f ms%n", c.rate / 1024, c.room / 1024, c.base / MS);
+            double sumLine = 0; long sent0 = 0;
+            for (int i = 0; i < secs * 1000 / every; i++) {
+                c.sent = 0; double mx = 0, mn = 1e9;
+                for (int j = 0; j < every; j++) { c.small = 0; c.run(MS); double l = c.waiting / c.rate * 1000; mx = Math.max(mx, l); mn = Math.min(mn, l); }
+                System.out.printf("%7.2f line %5.0f..%5.0f ms  limit %5d KB/s  sent %5.0f KB/s  %s%n", (c.now - t0[0]) / 1e9, mn, mx, c.pace.limit() >> 10, c.sent * 1000.0 / every / 1024, c.pace.renews() ? "" : "LINED");
+            }
+            return;
+        }
+        if (mode.equals("R")) {
+            // How long after the network got slower the small messages wait: seconds (of 60) in which their median is above 60 ms, the last such second, and the share.
+            for (int base : new int[]{30, 150, 500, 2000}) for (int L : new int[]{80, 150, 300, 1000}) for (int kind : new int[]{0, 1, 2, 3, 4}) for (double f : new double[]{.6, .4, .3, .2}) for (int uploads : new int[]{1, 4})
+                add("R base" + base + " L" + L + " " + KIND[kind] + " x" + f + " up" + uploads, S, seed -> {
+                    if (kind == 2 && uploads == 1 || kind == 4 && uploads == 1) return new double[][]{{-1, -1, -1, -1, -1, -1}};
+                    Cell c = cell(20, uploads, seed, kind); c.base = base * MS; if (base > 100) c.window = 8 << 20;
+                    go(c, 30 * SECOND, null);
+                    c.rate *= f; c.room = L / 1000.0 * c.rate;
+                    int bad = 0, last = 0; double sent = 0;
+                    for (int s = 1; s <= 60; s++) { double[] m = measure(c, SECOND, null); sent += m[0]; if (m[1] > 60) { bad++; last = s; } }
+                    return new double[][]{{sent / 60, bad, last, 0, 100.0 * bad / 60, 0}};
+                });
+        }
+        if (mode.equals("G")) {
+            // The network gets slower with a long queue, on short and middle ways.
+            for (int base : new int[]{30, 150, 500, 1000}) for (int L : new int[]{1000, 4000}) for (int kind : new int[]{1, 2, 3, 4}) for (double f : new double[]{.5, .4, .3, .2})
+                add("G way" + base + " queue" + L + "ms " + KIND[kind] + " x" + f, S, seed -> {
+                    Cell c = cell(20, 4, seed, kind); c.base = base * MS; c.window = 8 << 20;
+                    go(c, 30 * SECOND, null);
+                    c.rate *= f; c.room = L / 1000.0 * c.rate;
+                    return new double[][]{measure(c, 30 * SECOND, null), measure(c, 60 * SECOND, null)};
+                });
+        }
+        java.util.concurrent.ForkJoinPool pool = new java.util.concurrent.ForkJoinPool(Integer.getInteger("par", 6));
+        java.util.List<String> lines = pool.submit(() -> jobs.parallelStream().map(j -> {
+            double[][] w = ((Scn) j[2]).go((Long) j[1]);
+            StringBuilder sb = new StringBuilder(j[0] + "|" + j[1]);
+            for (double[] x : w) { sb.append('|'); for (int i = 0; i < x.length; i++) sb.append(i == 0 ? "" : ",").append(String.format("%.1f", x[i])); }
+            return sb.toString();
+        }).collect(java.util.stream.Collectors.toList())).get();
+        pool.shutdown();
+        lines.forEach(System.out::println);
+    }

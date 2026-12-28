@@ -1,5 +1,7 @@
 Status: in-progress
 
+What is left and how to measure it: [speed/loop.md](speed/loop.md)
+
 # Uploads do not hold up everything else
 
 ## User requests verbatim
