@@ -1,0 +1,171 @@
+package ai.twolab.relay;
+
+import android.content.Intent;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import java.io.*;
+import java.lang.reflect.*;
+import java.net.*;
+import java.util.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.android.controller.*;
+import org.robolectric.annotation.*;
+import org.robolectric.shadows.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+public final class Shots {
+    static final String OUT = System.getProperty("out");
+    RelayService r; NetworkPolicy gate; SessionMeter meter;
+
+    void share(boolean ko, int mb) throws Exception {
+        r = Robolectric.buildService(RelayService.class).create().get();
+        Lab.set(r, "options", new RelaySettings(8787, 0, 0, mb, true, true, true, true, ko, true, false, "", "", LocalProxy.DEFAULT_SESSIONS, true, true, false));
+        Lab.field(RelayService.class, "running").set(null, r);
+        r.address = "http://192.168.49.1:8787/"; r.pass = "abcd-efgh"; r.discoveryReady = true;
+        Lab.set(r, "readyAt", 1L);
+        gate = new NetworkPolicy((Inet4Address) InetAddress.getByName("192.168.49.1"), 24, SystemClock::elapsedRealtime);
+        meter = new SessionMeter(gate, mb, SystemClock::elapsedRealtime);
+        Lab.set(r, "gate", gate); Lab.set(r, "meter", meter);
+        Lab.set(r, "cm", RuntimeEnvironment.getApplication().getSystemService(android.net.ConnectivityManager.class));
+    }
+    void client(String ip, String kind, boolean allow, long tx, long rx) {
+        String key = kind.equals("web") ? null : ((kind.equals("mac") ? "a5cb87ee3173d9" : "77f0b2c4d6e8aa") + "0".repeat(64)).substring(0, 64);
+        gate.status(ip, true);
+        if (key != null) gate.identify(ip, key, false, kind.equals("connect"));
+        if (allow) { gate.approve(ip, key); gate.bytes(ip, tx, rx); } else gate.set(ip, false);
+    }
+    /** A minute of traffic, seeded, so every picture is the same. */
+    void traffic(double down, double up, int answer) throws Exception {
+        Random x = new Random(7); long now = meter.now() + 100_000; SystemClock.setCurrentTimeMillis(now); now = meter.now();
+        double a = .6, b = .5;
+        for (int s = 63; s >= 0; s--) {
+            a = Math.max(.05, Math.min(1, a + (x.nextDouble() - .5) * .45)); b = Math.max(.1, Math.min(1, b + (x.nextDouble() - .5) * .35));
+            meter.recent.bytes((long) (up * b), (long) (down * a), now - s * 1000L);
+        }
+        ((java.util.concurrent.atomic.AtomicLong) Lab.get(meter, "total")).set(9_640_000_000L);
+        if (answer > 0) for (int i = 0; i < 9; i++) meter.recent.answered(answer * 1_000_000L, now - i * 900);
+        if (answer < 0) for (int i = 0; i < 3; i++) meter.recent.asked(i, now - 9000);
+    }
+    void speeds(MainActivity a, double[][] rates) throws Exception {
+        Map<?, ?> all = (Map<?, ?>) Lab.get(a, "speeds"); int i = 0;
+        List<String> ips = new ArrayList<>(); for (NetworkPolicy.Client c : gate.snapshot()) ips.add(c.ip);
+        for (String ip : ips) { Object s = all.get(ip); if (s == null) continue; double[] v = rates[i++ % rates.length]; Lab.set(s, "down", v[0]); Lab.set(s, "up", v[1]); }
+        Map<?, ?> rows = (Map<?, ?>) Lab.get(a, "rows");
+        for (NetworkPolicy.Client c : gate.snapshot()) { Object row = rows.get(c.ip); if (row == null) continue; Method m = row.getClass().getDeclaredMethod("show", NetworkPolicy.Client.class, HomeState.Speed.class, boolean.class, boolean.class); m.setAccessible(true); m.invoke(row, c, all.get(c.ip), HomeState.connectedDevices(gate.snapshot()).size() > 1, gate.snapshot().size() > 1); }
+    }
+    void shot(android.app.Activity a, String name, boolean ko) throws Exception {
+        ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS);
+        View v = a.getWindow().getDecorView();
+        DisplayMetricsHolder m = new DisplayMetricsHolder(a);
+        v.measure(View.MeasureSpec.makeMeasureSpec(m.w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(m.h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, m.w, m.h);
+        ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS);
+        v.measure(View.MeasureSpec.makeMeasureSpec(m.w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(m.h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, m.w, m.h);
+        Bitmap b = Bitmap.createBitmap(m.w, m.h, Bitmap.Config.ARGB_8888); v.draw(new Canvas(b));
+        try (FileOutputStream o = new FileOutputStream(OUT + "/" + name + ".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        Lab lab = new Lab(); lab.d = a.getResources().getDisplayMetrics().density; lab.walk(v, ko, null, false);
+        String found = lab.found.toString(); System.out.println(name + " " + m.w + "x" + m.h + (found.isEmpty() ? " ok" : "\n" + found));
+    }
+    static final class DisplayMetricsHolder { final int w, h; DisplayMetricsHolder(android.app.Activity a) { android.util.DisplayMetrics d = a.getResources().getDisplayMetrics(); w = d.widthPixels; h = d.heightPixels; } }
+
+    void battery(boolean exempt) { ShadowPowerManager p = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(PowerManager.class)); p.setIgnoringBatteryOptimizations("ai.twolab.relay", exempt); }
+    void network(boolean checked) {
+        android.net.ConnectivityManager cm = RuntimeEnvironment.getApplication().getSystemService(android.net.ConnectivityManager.class);
+        android.net.NetworkCapabilities c = ShadowNetworkCapabilities.newInstance();
+        Shadows.shadowOf(c).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET); if (checked) Shadows.shadowOf(c).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        Shadows.shadowOf(cm).setNetworkCapabilities(cm.getActiveNetwork(), c);
+    }
+
+    void all(String size, boolean ko, boolean dark, float font) throws Exception {
+        RuntimeEnvironment.setQualifiers((ko ? "ko-rKR-" : "en-rUS-") + size + (dark ? "-night" : "-notnight") + "-xxhdpi"); RuntimeEnvironment.setFontScale(font);
+        String tail = (ko ? "-ko" : "-en") + (dark ? "-dark" : "-light") + (font > 1 ? "-large" : "") + (size.contains("land") ? "-land" : size.startsWith("w673") ? "-fold" : "");
+        RuntimeEnvironment.getApplication().getSharedPreferences("relay-preferences", 0).edit().putBoolean("korean", ko).commit();
+        String[] states = {"empty", "busy", "idle", "slow", "silent", "limited", "quota", "offline"};
+        for (String s : states) {
+            RelayService.trouble = null; battery(!s.equals("limited")); share(ko, s.equals("quota") ? 12_000 : 0); network(!s.equals("silent")); if (s.equals("offline")) Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.net.ConnectivityManager.class)).setNetworkCapabilities(RuntimeEnvironment.getApplication().getSystemService(android.net.ConnectivityManager.class).getActiveNetwork(), ShadowNetworkCapabilities.newInstance());
+            if (!s.equals("empty")) {
+                client("192.168.49.20", "mac", true, 5_900_000_000L, 3_740_000_000L);
+                if (!s.equals("limited")) client("192.168.49.21", "connect", true, 48_000_000L, 1_734_000_000L);
+                if (s.equals("busy")) { client("192.168.49.22", "web", true, 3_000_000L, 91_000_000L); client("192.168.49.23", "web", false, 0, 0); }
+                if (!s.equals("idle")) traffic(s.equals("silent") ? 0 : 3_400_000, 2_900_000, s.equals("slow") ? 620 : s.equals("silent") ? -1 : 48);
+                else ((java.util.concurrent.atomic.AtomicLong) Lab.get(meter, "total")).set(9_640_000_000L);
+            }
+            ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity a = c.get();
+            Lab.set(a, "korean", ko);
+            ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (!s.equals("idle") && !s.equals("empty")) speeds(a, new double[][]{{1_310_000, 2_140_000}, {402_000, 18_000}, {0, 0}});
+            shot(a, "home-" + s + tail, ko); c.pause().stop().destroy();
+        }
+        share(ko, 0); r.apply(new RelaySettings(8787, 0, 0, 0, true, true, true, true, ko, true, false, "", "", LocalProxy.DEFAULT_SESSIONS, true, true, true)); battery(true); network(true); client("192.168.49.20", "mac", true, 5, 5); traffic(3_400_000, 2_900_000, 48);
+        { ActivityController<DimActivity> c = Robolectric.buildActivity(DimActivity.class).setup(); shot(c.get(), "dim" + tail, ko); c.pause().stop().destroy(); }
+        Lab.field(RelayService.class, "running").set(null, null);
+        for (boolean on : new boolean[]{true, false}) { battery(on); ActivityController<SettingsActivity> c = Robolectric.buildActivity(SettingsActivity.class).setup(); shot(c.get(), "settings-" + (on ? "exempt" : "limited") + tail, ko); c.pause().stop().destroy(); }
+    }
+    /** A no to the question holds until sharing ends, also if the Wi-Fi reopens. */
+    @Test public void asksOnce() throws Exception {
+        RuntimeEnvironment.setQualifiers("ko-rKR-w360dp-h780dp-xxhdpi"); RelayService.trouble = null; battery(false); share(true, 0); network(true); client("192.168.49.20", "mac", true, 5, 5);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup(); c.windowFocusChanged(true);
+        ShadowApplication app = Shadows.shadowOf(RuntimeEnvironment.getApplication()); int asked = 0;
+        for (int i = 0; i < 12; i++) {
+            if (i == 5) Lab.set(r, "readyAt", 99L); // the Wi-Fi reopened
+            ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS);
+            for (Intent x; (x = app.getNextStartedActivity()) != null; ) if (android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS.equals(x.getAction())) asked++;
+        }
+        System.out.println("asked " + asked); Assert.assertEquals(1, asked);
+    }
+    static int count(View v, String part) { if (v.getVisibility() != View.VISIBLE) return 0; int n = v instanceof android.widget.TextView && ((android.widget.TextView) v).getText().toString().contains(part) ? 1 : 0; if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) n += count(((ViewGroup) v).getChildAt(i), part); return n; }
+    /** Devices of the last sharing are gone when it starts again, and one device shows each number once. */
+    @Test public void devicesFollowTheSession() throws Exception {
+        RuntimeEnvironment.setQualifiers("ko-rKR-w360dp-h780dp-xxhdpi"); RelayService.trouble = null; battery(true); share(true, 0); network(true);
+        client("192.168.49.20", "mac", true, 700_000, 300_000); client("192.168.49.21", "connect", true, 5, 5);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup(); MainActivity a = c.get();
+        android.widget.LinearLayout list = (android.widget.LinearLayout) Lab.get(a, "devices");
+        ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS); Assert.assertEquals(2, list.getChildCount());
+        r.address = ""; ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS); // Wi-Fi reopens
+        share(true, 0); ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS);
+        System.out.println("rows after a new session " + list.getChildCount()); Assert.assertEquals(0, list.getChildCount());
+        client("192.168.49.20", "mac", true, 700_000, 300_000); ((java.util.concurrent.atomic.AtomicLong) Lab.get(meter, "total")).set(1_000_000);
+        ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS);
+        View root = a.getWindow().getDecorView(); String size = RelayScreen.size(1_000_000);
+        System.out.println("one device, " + size + " shown " + count(root, size)); Assert.assertEquals(1, count(root, size));
+        client("192.168.49.21", "connect", true, 5, 5); ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS);
+        Assert.assertEquals(2, count(root, size)); Assert.assertEquals(2, list.getChildCount());
+        // The Wi-Fi reopened: the device counts from zero, the session goes on.
+        share(true, 0); Lab.set(r, "carriedBytes", 9_600_000_000L); client("192.168.49.20", "mac", true, 5, 5);
+        ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS);
+        System.out.println("after a new Wi-Fi " + count(root, RelayScreen.size(9_600_000_000L)) + " row " + count(root, RelayScreen.size(10)));
+        Assert.assertEquals(1, count(root, RelayScreen.size(9_600_000_000L))); Assert.assertEquals(0, count(root, RelayScreen.size(10)));
+        // Only a blocked device is left.
+        share(true, 0); Lab.set(r, "carriedBytes", 9_600_000_000L); client("192.168.49.20", "mac", false, 0, 0);
+        ShadowLooper.idleMainLooper(900, java.util.concurrent.TimeUnit.MILLISECONDS);
+        Assert.assertEquals(1, list.getChildCount()); Assert.assertEquals(1, count(root, RelayScreen.size(9_600_000_000L)));
+    }
+    /** A drag of the switch does the same as a tap. Restoring a screen does nothing. */
+    @Test public void switchShowsAndroid() throws Exception {
+        for (boolean on : new boolean[]{false, true}) {
+            battery(on); ActivityController<SettingsActivity> c = Robolectric.buildActivity(SettingsActivity.class).setup();
+            ShadowApplication app = Shadows.shadowOf(RuntimeEnvironment.getApplication()); while (app.getNextStartedActivity() != null) {}
+            android.widget.Switch s = c.get().findViewById(22); Assert.assertEquals(on, s.isChecked());
+            s.setChecked(!on); // what the end of a drag does
+            Intent x = app.getNextStartedActivity(); System.out.println("switch " + on + " opens " + (x == null ? null : x.getAction()) + " says " + ShadowToast.getTextOfLatestToast());
+            Assert.assertEquals(on ? android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS : android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, x.getAction());
+            Assert.assertEquals(on, s.isChecked()); Assert.assertNull(app.getNextStartedActivity());
+            Assert.assertEquals(View.GONE, ((View) Lab.get(c.get(), "saveButton")).getVisibility() == View.VISIBLE && ((View) Lab.get(c.get(), "saveButton")).isShown() ? View.VISIBLE : View.GONE);
+            battery(!on); c.recreate(); Assert.assertNull("restored", app.getNextStartedActivity());
+            Assert.assertEquals(!on, ((android.widget.Switch) c.get().findViewById(22)).isChecked()); c.pause().stop().destroy();
+        }
+    }
+    @Test public void koLight() throws Exception { all("w360dp-h780dp", true, false, 1); }
+    @Test public void koDark() throws Exception { all("w360dp-h780dp", true, true, 1); }
+    @Test public void enLight() throws Exception { all("w360dp-h780dp", false, false, 1); }
+    @Test public void koLarge() throws Exception { all("w360dp-h780dp", true, false, 1.5f); }
+    @Test public void enLarge() throws Exception { all("w360dp-h780dp", false, true, 1.5f); }
+    @Test public void land() throws Exception { all("w780dp-h360dp-land", true, false, 1); }
+    @Test public void fold() throws Exception { all("w673dp-h841dp", true, false, 1); }
+}
