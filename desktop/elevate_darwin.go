@@ -5,14 +5,20 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strconv"
 )
 
 func deviceName() (string, error) { return "utun", nil }
 
 // Pass all dynamic values as AppleScript argv, never as program text.
 const adminScript = `on run argv
- set cmd to quoted form of (item 1 of argv) & " --network-helper " & quoted form of (item 2 of argv) & " " & quoted form of (item 3 of argv)
- do shell script cmd with prompt (item 4 of argv) with administrator privileges
+ set cmd to quoted form of (item 1 of argv) & " --network-install " & quoted form of (item 2 of argv) & " " & quoted form of (item 3 of argv) & " " & quoted form of (item 4 of argv)
+ do shell script cmd with prompt (item 5 of argv) with administrator privileges
+end run`
+
+const replaceScript = `on run argv
+ activate
+ display dialog (item 1 of argv) with title "zRelay" buttons {item 2 of argv, item 3 of argv} default button 1 cancel button 1 with icon caution
 end run`
 
 func launchMenuTunnel(ctx context.Context, p phone, events helperEvents) (func() error, error) {
@@ -20,26 +26,33 @@ func launchMenuTunnel(ctx context.Context, p phone, events helperEvents) (func()
 		return nil, errMenuProof
 	}
 	return startMenuHelper(ctx, p, func(prompt context.Context, exe, port, hash string) error {
-		return requestAdmin(prompt, exe, port, hash, events.changed, true)
+		return requestAdmin(prompt, exe, port, hash, events.changed)
 	}, events)
 }
 
-func runElevated(exe, port, hash string, keep bool) error {
-	return requestAdmin(context.Background(), exe, port, hash, false, keep)
+func runElevated(exe, port, hash string, _ bool) error {
+	return requestAdmin(context.Background(), exe, port, hash, false)
 }
 
-func requestAdmin(ctx context.Context, exe, port, hash string, changed, keep bool) error {
-	prompt := msg("Connect all apps via your paired phone. Temporarily change network routes and DNS (Cloudflare).", "등록한 휴대폰으로 모든 앱을 연결합니다. 네트워크 경로와 DNS(Cloudflare)를 일시적으로 변경합니다.")
-	if macPrimaryRequested {
-		prompt = msg("Temporarily make the phone tunnel the IPv4 default and use Cloudflare DNS.", "연결 중 휴대폰 터널을 IPv4 기본 경로로 지정하고 Cloudflare DNS를 사용합니다.")
+// requestAdmin uses the installed service. Only a Mac without one asks for an
+// administrator, and that approval installs it.
+func requestAdmin(ctx context.Context, exe, port, hash string, changed bool) error {
+	uid := strconv.Itoa(os.Getuid())
+	if serviceReady() {
+		if changed {
+			if err := confirmPhone(ctx); err != nil {
+				return err
+			}
+		}
+		if err := askService(ctx, serviceSocket(uid), port, hash); !errors.Is(err, errServiceMissing) {
+			return err
+		}
 	}
-	if keep {
-		prompt += msg(" This also covers reconnecting to this phone until you disconnect.", " 연결을 해제할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다.")
-	}
+	prompt := msg("Install the network helper. This Mac asks only once. zRelay then connects by itself and changes network routes and DNS (Cloudflare) while connected.", "네트워크 도우미를 설치합니다. 암호는 이번 한 번만 묻습니다. 이후에는 zRelay가 자동으로 연결하고, 연결 중에만 네트워크 경로와 DNS(Cloudflare)를 변경합니다.")
 	if changed {
 		prompt = msg("Phone identity changed. Allow only to replace the saved phone. ", "휴대폰 식별자가 바뀌었습니다. 저장한 휴대폰을 교체하려는 경우에만 허용하세요. ") + prompt
 	}
-	return exec.CommandContext(ctx, "/usr/bin/osascript", "-e", adminScript, "--", exe, port, hash, "zRelay · "+prompt).Run()
+	return exec.CommandContext(ctx, "/usr/bin/osascript", "-e", adminScript, "--", exe, uid, port, hash, "zRelay · "+prompt).Run()
 }
 
 func menuFailureCode(err error) string {

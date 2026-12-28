@@ -196,7 +196,7 @@ func (cfg loginConfig) setupWifi(ctx context.Context, exe string) (bool, error) 
 		}
 	} else {
 		once, setup := msg("Just once", "이번만"), msg("Set up automatically", "자동 설정")
-		choice, err := macDialog(ctx, menuScript, msg("At login, look for your paired phone. When connected, macOS will ask permission for temporary network routes and Cloudflare DNS. Keep this folder in ~/Applications. Open this file again to disable.", "로그인할 때 등록한 휴대폰을 탐색합니다. 연결 시 macOS에서 임시 네트워크 경로와 Cloudflare DNS 권한을 요청합니다. 폴더는 ~/Applications에 두세요. 다시 열면 해제할 수 있습니다."), cancel, once, setup)
+		choice, err := macDialog(ctx, menuScript, msg("At login, look for your paired phone. The first connection installs a network helper with administrator permission. It sets temporary network routes and Cloudflare DNS and does not ask again. Keep this folder in ~/Applications. Open this file again to disable.", "로그인할 때 등록한 휴대폰을 탐색합니다. 처음 연결할 때 관리자 권한으로 네트워크 도우미를 설치합니다. 임시 네트워크 경로와 Cloudflare DNS를 설정하며 이후에는 묻지 않습니다. 폴더는 ~/Applications에 두세요. 다시 열면 해제할 수 있습니다."), cancel, once, setup)
 		if err != nil {
 			return true, err
 		}

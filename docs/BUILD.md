@@ -37,6 +37,10 @@ python3 -B scripts/connect_assets.py verify out/unsigned.apk
 python3 -B scripts/connect_assets.py verify-bundle out/zRelay-unsigned.aab
 ```
 
+## Mac network helper
+
+The first All apps connection on a Mac installs a copy of `zRelay-Connect` as a launchd service, and an update of the app keeps that copy. So a change to the privileged side reaches a Mac only with a higher `serviceVersion` in `desktop/service.go` and the same number in `ui/macos/main.swift`. Every Mac then asks for its administrator password once more. Raise it only for a change that needs it. `TestInstalledServiceUnderstandsThisApp` fails if the messages between the app and the helper change. CI installs, starts and removes the service on a disposable Mac.
+
 ## Kernel transfer tests
 
 The APK build requires NDK r28c. Set ANDROID_NDK_HOME if it is outside the standard SDK directory. The library is linked for API 30 on arm64-v8a, armeabi-v7a, x86_64 and x86. The ARM64 build calls bionic splice from [assembly](../app/src/main/cpp/pump_arm64.S). The other builds use [C](../app/src/main/cpp/pump.c). Both the ELF load segments and uncompressed libraries in the APK use 16 KiB alignment.

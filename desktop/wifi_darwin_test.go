@@ -9,7 +9,7 @@ import (
 )
 
 func TestMacWifiScripts(t *testing.T) {
-	for name, script := range map[string]string{"setup": menuScript, "code": codeScript, "approval": infoScript, "notice": noticeScript, "authorize": adminScript} {
+	for name, script := range map[string]string{"setup": menuScript, "code": codeScript, "approval": infoScript, "notice": noticeScript, "authorize": adminScript, "replace": replaceScript} {
 		dst := filepath.Join(t.TempDir(), name+".scpt")
 		if out, err := exec.Command("/usr/bin/osacompile", "-o", dst, "-e", script).CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v %s", name, err, out)

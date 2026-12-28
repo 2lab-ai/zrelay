@@ -47,10 +47,10 @@ Choose `arm64` for Apple silicon and other ARM64 devices, `amd64` for Intel or A
 1. On Android, turn on mobile data and turn off the phone’s own hotspot. Tap **Start sharing**. The first time, read the notice, tap **Agree and start** and grant the requested permission.
 2. If Android opens its Wi-Fi settings, disconnect from the current network and leave Wi-Fi on. zRelay continues by itself.
 3. Tap **Laptop** under **Add a device**. On the Mac, open `zRelay.app`, choose **Scan Wi-Fi QR code…** in the menu bar and hold the phone’s code up to the camera. Check the network name and choose **Join**. Allow Camera and Location Services so zRelay can verify the Wi-Fi name. If the Mac is already on this Wi-Fi, skip the scan.
-4. Compare the device code and IP in the Mac menu with the request on the phone. Only if both match, tap **Allow once**. Then authorize temporary routes and DNS in the macOS system prompt. Wait for **Connected**.
+4. Compare the device code and IP in the Mac menu with the request on the phone. Only if both match, tap **Allow once**. The first time, allow the network helper in the macOS system prompt. Wait for **Connected**.
 5. Keep Connect running. When you finish, select **Disconnect** on the laptop and tap **Stop sharing** on the phone.
 
-**One administrator prompt covers the session.** If the connection drops, Connect returns by itself when the phone is back, on macOS, Windows, Linux and in the terminal. If you restart sharing on the phone, allow the laptop there again.
+**A Mac asks for the administrator password only once,** at the first connection. On Windows and Linux, one prompt covers the session. If the connection drops, Connect returns by itself when the phone is back. If you restart sharing on the phone, allow the laptop there again.
 
 **On Windows, Linux and in a terminal**, [join with the password and pair once](docs/CONNECT.md#manual-pairing). Stay connected if Wi-Fi reports “No internet.” Restore any proxy settings you changed for zRelay before using All apps. For automatic Mac login, disconnect the menu app and [register your Mac with `zRelay.command`](docs/CONNECT.md#mac-wi-fi).
 

@@ -16,6 +16,8 @@ Status: in-progress
 
 ## Contract
 
+[20](20-mac-one-password.md) replaces the administrator prompt of a session by one for the Mac. The rest holds for each helper.
+
 One administrator prompt covers one Connect session with one phone identity. Interruptions inside that session recover without a prompt and without a click.
 
 - The authorized helper outlives a tunnel. When the tunnel ends it removes routes, DNS and the TUN device, reports `lost`, and waits on the same control connection. Closing that connection ends the helper.

@@ -62,6 +62,6 @@ zRelay용으로 바꾼 프록시나 PAC 설정을 원래대로 돌리세요. ZIP
 
 ## Mac의 자동 프록시 인식 스위치는 어떻게 작동하나요?
 
-**Wi-Fi에 접속할 때 macOS 권한 창을 띄우려면 [Connect 자동 설정](CONNECT.md#mac-wi-fi-ko)을 사용하세요.** Mac의 **자동 프록시 인식**은 네트워크에서 프록시 설정 파일의 주소만 찾습니다. 이 스위치만으로는 모든 앱을 시작하거나 ping과 Tailscale을 연결할 수 없습니다. [WPAD](https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-autoproxy-support)는 보통 DHCP나 DNS를 이용합니다. zRelay는 Android의 [Wi-Fi Direct](https://developer.android.com/reference/android/net/wifi/p2p/WifiP2pConfig.Builder) DHCP·DNS 설정을 변경하지 않으므로 이 스위치만 켜면 주소를 찾지 못할 수 있습니다.
+**Wi-Fi에 접속할 때 자동으로 연결하려면 [Connect 자동 설정](CONNECT.md#mac-wi-fi-ko)을 사용하세요.** Mac의 **자동 프록시 인식**은 네트워크에서 프록시 설정 파일의 주소만 찾습니다. 이 스위치만으로는 모든 앱을 시작하거나 ping과 Tailscale을 연결할 수 없습니다. [WPAD](https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-autoproxy-support)는 보통 DHCP나 DNS를 이용합니다. zRelay는 Android의 [Wi-Fi Direct](https://developer.android.com/reference/android/net/wifi/p2p/WifiP2pConfig.Builder) DHCP·DNS 설정을 변경하지 않으므로 이 스위치만 켜면 주소를 찾지 못할 수 있습니다.
 
 zRelay는 화면에 표시된 프록시 포트의 `/proxy.pac`와 `/wpad.dat`에서 같은 설정 파일을 제공합니다. 자동 검색을 켜면 휴대폰의 전용 Wi-Fi 주소에서 80번 포트로도 `/wpad.dat` 제공을 시도합니다. 결과는 휴대폰의 **설정 → 고급 → 프록시 자동 검색** 옆 정보 기호를 누르면 나옵니다. **80번 포트를 사용할 수 없어도 Connect 또는 PAC 주소로 연결할 수 있습니다.** 외부 웹 요청을 전달하려면 휴대폰에서 노트북을 승인해야 합니다.

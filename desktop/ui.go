@@ -60,8 +60,13 @@ var errHelperSilent = osError{
 }
 
 var errHelperStopped = osError{
-	"The network helper stopped. Choose Retry to allow it again.",
-	"네트워크 도우미가 종료됐습니다. 다시 시도를 눌러 권한을 다시 허용하세요.",
+	"The network helper stopped. Choose Retry.",
+	"네트워크 도우미가 종료됐습니다. 다시 시도를 누르세요.",
+}
+
+var errPhoneKept = osError{
+	"The saved phone was kept. Choose Retry to replace it.",
+	"저장한 휴대폰을 그대로 두었습니다. 교체하려면 다시 시도를 누르세요.",
 }
 
 var errApprovalEnded = osError{
