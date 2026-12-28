@@ -24,7 +24,7 @@ build() { # name, source
 }
 build old "$T/old"; build new .
 run() { # name, test, needs the adapter
-  (cd "$T" && ${3:+sudo env} PATH="$PATH" RTTS="$RTTS" FLOWS="$FLOWS" WAYS="$WAYS" CLASSES="$T/classes-$1" \
+  (cd "$T" && ${3:+sudo} env PATH="$PATH" RTTS="$RTTS" FLOWS="$FLOWS" WAYS="$WAYS" CLASSES="$T/classes-$1" \
     "$T/$1.test" -test.run "TestSpeed$2\$" -test.count=1 -test.v 2>&1 | grep '^[RC] \|FAIL\|speed_' | sed "s/^R /R $1 /") || echo "FAIL $1"
 }
 if [[ $CEILING != 0 ]]; then for _ in 1 2 3; do run new Ceiling; done; fi
