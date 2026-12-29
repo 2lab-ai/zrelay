@@ -6,11 +6,45 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Publish this version from main, e.g. 1.2.3. Leave empty to build only.
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
+  # A version tag or a manual run on main with a version asks for a release.
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check a release request
+        id: tag
+        env:
+          RELEASE_TAG: ${{ github.repository == '2lab-ai/zrelay' && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != '' && format('v{0}', inputs.version)) || '' }}
+          REQUESTED: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -z "$RELEASE_TAG" ]]; then
+            [[ -z "$REQUESTED" ]] || { echo 'A version can only be published from main.' >&2; exit 1; }
+            exit 0
+          fi
+          if [[ -n "$REQUESTED" ]]; then
+            [[ "$REQUESTED" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a version such as 1.2.3.' >&2; exit 1; }
+            grep -qF "android:versionName=\"$REQUESTED\"" app/src/main/AndroidManifest.xml
+            grep -qF "<string>$REQUESTED</string>" ui/macos/Info.plist
+            refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" --jq '.[].ref')
+            if grep -qxF "refs/tags/$RELEASE_TAG" <<< "$refs"; then echo "$RELEASE_TAG exists already." >&2; exit 1; fi
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
   desktop-ui:
     uses: ./.github/workflows/desktop-ui.yml
   native:
@@ -49,9 +83,11 @@ jobs:
           retention-days: 7
 
   build:
-    needs: desktop-ui
+    needs: [desktop-ui, version]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      RELEASE_TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,8 +130,8 @@ jobs:
       - name: Test and assemble
         run: |
           export VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            export VERSION_NAME="${GITHUB_REF_NAME#v}"
+          if [[ -n "$RELEASE_TAG" ]]; then
+            export VERSION_NAME="${RELEASE_TAG#v}"
           fi
           bash scripts/build.sh assemble
       - name: Check unsigned package
@@ -109,14 +145,14 @@ jobs:
           unzip -q out/zRelay-Connect-linux-amd64.zip -d "$RUNNER_TEMP/gtk"
           "$RUNNER_TEMP/gtk/zrelay" --check-installation
           (cd out && sha256sum unsigned.apk > unsigned.apk.sha256)
-      - name: Sign a version tag
-        if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.pull_request.head.repo.full_name
+      - name: Sign a release
+        if: env.RELEASE_TAG != ''
         env:
           ZRELAY_REQUIRE_SIGNING: 'true'
           ZRELAY_ANDROID_SIGNING_IDENTITY: ${{ secrets.ZRELAY_ANDROID_SIGNING_IDENTITY }}
         run: bash scripts/build.sh sign
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/v') || github.repository != '2lab-ai/zrelay'
+        if: env.RELEASE_TAG == ''
         with:
           name: zRelay-unsigned-APK
           path: |
@@ -125,7 +161,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE_TAG != ''
         with:
           name: zRelay-APK
           path: |
@@ -146,8 +182,8 @@ jobs:
           retention-days: 14
 
   release:
-    if: github.repository == '2lab-ai/zrelay' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, native]
+    if: needs.version.outputs.tag != ''
+    needs: [version, build, native]
     permissions:
       contents: write
       actions: read
@@ -163,6 +199,7 @@ jobs:
       - name: Verify and publish
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
           test -f zRelay.apk && test ! -e zRelay-test.apk || exit 1
           sha256sum --check zRelay*.sha256
@@ -174,8 +211,9 @@ jobs:
               unzip -p zRelay.apk "assets/connect/$name.sha256" | cmp - "$name.sha256"
             done
           done
-          tag=$GITHUB_REF_NAME
-          args=(--verify-tag)
+          tag=$RELEASE_TAG
+          # A manual run creates the tag on the commit that it tested.
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then args=(--verify-tag); else args=(--target "$GITHUB_SHA"); fi
           if [[ "$tag" == *-* ]]; then args+=(--prerelease); fi
           cat > release.md <<'NOTES'
           **Android 11+ · macOS, Windows and Linux on x64 and ARM64**
