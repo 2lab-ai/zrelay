@@ -56,7 +56,7 @@ The kernel path is enabled by default for eligible transfers. Compare both modes
 
 ## Automation
 
-GitHub Actions builds on pushes, pull requests and manual runs. Download the unsigned APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request such as a version tag. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. The release job compares the six ZIPs and checksums inside the signed APK with the desktop artifacts, then checks the published digests.
+GitHub Actions builds on pushes, pull requests and manual runs. Download the unsigned APK and zRelay-Connect from a successful [run](https://github.com/2lab-ai/zrelay/actions/workflows/apk.yml). Artifacts expire after 14 days. Publishing a GitHub Release requires an explicit release request: push a version tag, or choose **Run workflow** on `main` and enter the version. The manual run accepts only the version in the Android manifest and the Mac app, and creates the tag when it publishes. The Linux job runs the Go race detector. Publication waits for the native Go tests on macOS and Windows, the pinned Android signing identity and checksum verification. The release job compares the six ZIPs and checksums inside the signed APK with the desktop artifacts, then checks the published digests.
 
 ## Homebrew distribution
 
