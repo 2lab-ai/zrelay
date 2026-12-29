@@ -206,6 +206,13 @@ struct Session {
     var prompt: Prompt { recovering && !approving ? .unneeded : asked ? .possible : .expected }
 }
 
+// The socket of the network helper that the first administrator prompt
+// installed. The name follows serviceSocket in desktop/service.go.
+func helperInstalled() -> Bool {
+    var info = stat()
+    return lstat("/var/run/ai.twolab.zrelay.network.\(getuid()).v1.sock", &info) == 0 && info.st_mode & S_IFMT == S_IFSOCK
+}
+
 struct Event {
     let phase: Phase
     let detail: String
@@ -410,6 +417,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var pillChoice: (load: () -> Bool, save: (Bool) -> Void) = (
         { UserDefaults.standard.object(forKey: "pillBelowHousing") as? Bool ?? true },
         { UserDefaults.standard.set($0, forKey: "pillBelowHousing") })
+    var installed: () -> Bool = helperInstalled
     var presentDetails: (RelayApp) -> Void = { $0.openDetails() }
     private var worker: Process?
     private var input: FileHandle?
@@ -591,7 +599,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         let now = ProcessInfo.processInfo.systemUptime
         return StatusReadout(phase: phase, detail: detail, network: snapshot, history: link, silence: link.silence(at: now), peer: peer,
-                             recovering: session.recovering, prompt: session.prompt)
+                             recovering: session.recovering, prompt: installed() ? .unneeded : session.prompt)
     }
 
     private func updateNetwork() {
@@ -1152,6 +1160,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                           safeAreaInsets: NSEdgeInsets(top: 37, left: 0, bottom: 0, right: 0))
         precondition(detailFrame.maxY <= visible.maxY && detailFrame.minY >= 37,
                      "Details window must stay below the camera housing")
+        installed = { false }
         // Reopening always leads to the details window, and the capsule stays
         // off once it is turned off.
         var opened = 0
@@ -1281,6 +1290,9 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         display(.approval, "Phone identity changed. Mac 12CD-3456-78EF · 192.168.49.212 · Check both on the phone and allow.")
         display(.connecting, "192.168.49.1")
         precondition(session.recovering && readout.prompt == .possible, "Another phone needs a new prompt")
+        installed = { true }
+        precondition(readout.prompt == .unneeded, "An installed helper needs no password")
+        installed = { false }
         display(.tunnel, "192.168.49.1")
         precondition(!session.recovering)
         handle(stats, from: worker!)
@@ -1320,7 +1332,7 @@ final class RelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("approval\t" + approval, allow, match, nil),
             ("approval\t" + changed + " " + approval, allow, changed + " " + match, nil),
             ("connecting\t192.168.49.1", text("Allow zRelay-Connect", "zRelay-Connect를 허용하세요"),
-             text("The permission lasts until you disconnect.", "허용한 권한은 연결을 해제할 때까지 유지됩니다."), nil),
+             text("This Mac asks for the password only once.", "암호는 이번 한 번만 묻습니다."), nil),
             ("disconnected\t" + text("No approval yet. Open zRelay on your phone.", "아직 승인되지 않았습니다. 휴대폰에서 zRelay를 여세요."),
              text("No approval yet", "아직 승인되지 않았습니다"), text("Open zRelay on your phone.", "휴대폰에서 zRelay를 여세요."), retryItem.title),
             ("connecting\t192.168.49.1", text("Connecting", "연결 중"), "", nil),

@@ -24,7 +24,7 @@ The menu needs **All apps on laptops** and matching zRelay apps on both devices.
 1. Open `zRelay.app`. It looks for the phone by itself. If it is disconnected, select **Connect**. If the Mac is already on the phone’s Wi-Fi, go to step 3.
 2. In the Mac menu, choose **Scan Wi-Fi QR code…** and hold the phone’s code up to the camera. Check the Wi-Fi name and click **Join**. The Mac can leave its current network. Allow Camera and Location Services when prompted. zRelay uses the location permission to check the Wi-Fi name (SSID) and requests no coordinates. The code holds the Wi-Fi password, so show it only to a device you trust.
 3. The phone shows **A Mac asks to connect**. Compare the device code and the IP with the Mac menu. Tap **Allow once** only if both match. If either differs, tap **Block**. An **Allow web** from a download does not connect the menu.
-4. Enter the administrator password only in the macOS prompt. Connect opens it after it has verified the phone’s signed approval for this Mac key, IP and session. One prompt covers routes, DNS and reconnecting until you disconnect. Wait for **Connected**.
+4. The first time, macOS asks for an administrator password to install the [network helper](#mac-helper). Enter it only in the macOS prompt. Connect opens it after it has verified the phone’s signed approval for this Mac key, IP and session. Later connections do not ask. Wait for **Connected**.
 5. When you finish, select **Disconnect** on the Mac and tap **Stop sharing** on the phone. For later sessions, [remember the Mac](#mac-wi-fi) only if you trust it.
 
 **Optional phone check.** On the phone, tap **Laptop → Show six-digit code** and keep it open. On the Mac, choose **Use six-digit code…**, enter the digits and click **Confirm**. The code changes every 30 seconds. The phone accepts the current and the previous code once, for up to 3 minutes while the code is on the screen. After 5 requests in a minute, wait a minute. This only checks the phone. You still approve the Mac on the phone.
@@ -42,7 +42,7 @@ The Mac menu says what is wrong and what helps. Fix the cause, then choose **Ret
 | Phone not found | Check that the Mac joined the phone’s Wi-Fi and has an IPv4 address. Allow Local Network access if prompted. Restart sharing with **All apps on laptops** on if discovery failed. |
 | Update requested or approval could not be verified | Update the phone app to match the Mac. Check that the phone is the Wi-Fi gateway and that the device code and the IP match. A saved phone or a six-digit code alone cannot start a tunnel. |
 | Blocked or approval timed out | Approval waits up to 2 minutes. If you blocked the Mac, tap it on the phone and choose **Unblock** first. Retry on the Mac, then compare the new request. |
-| No administrator prompt or connection lost | Check sharing and the data limit on the phone. After a canceled prompt, retry and allow the change. If Wi-Fi dropped, rejoin it and check for a new request. Run only one copy of Connect. |
+| No administrator prompt or connection lost | Check sharing and the data limit on the phone. After a canceled prompt, retry and allow the network helper. If macOS asks for the password at every connection, allow zRelay in the background under System Settings → General → Login Items. If Wi-Fi dropped, rejoin it and check for a new request. Run only one copy of Connect. |
 
 <a id="manual-pairing"></a>
 
@@ -52,7 +52,7 @@ The Mac menu says what is wrong and what helps. Fix the cause, then choose **Ret
 2. Choose **Connect** in the [desktop app](#desktop-apps) or run [terminal Connect](#manual-connection). The first time, enter the 12-character **Phone code** from the same screen. It identifies the phone. The six-digit code is for the Mac menu only.
 3. For All apps, compare the device code and the IP on both screens. Tap **Allow once** only if both match, then allow the administrator prompt on the laptop.
 
-**One administrator prompt covers the session.** If the connection drops, Connect returns by itself when the same phone answers, without another prompt, until you choose **Disconnect** or quit. If the phone started a new sharing session, allow the laptop there again. A new prompt opens only after you pair another phone, or when you retry after a refused prompt or a problem on the laptop.
+**One administrator prompt covers the session.** A Mac asks only the first time and keeps a [network helper](#mac-helper). If the connection drops, Connect returns by itself when the same phone answers, without another prompt, until you choose **Disconnect** or quit. If the phone started a new sharing session, allow the laptop there again. A new prompt opens only after you pair another phone, or when you retry after a refused prompt or a problem on the laptop.
 
 Connect creates a new key each time it starts, so the phone cannot remember it. If an earlier approval remains on that IP, choose **Block → Unblock** for the laptop on the phone and retry. [Mac automatic setup](#mac-wi-fi) uses a separate Mac key.
 
@@ -156,9 +156,19 @@ A dimmed symbol without a mark means that zRelay is not connected.
 
 **Read the menu.** The top line says whether the connection works, with one sentence if you have something to do. The largest number is the current round trip, next to the recent replies. Below it are **Phone**, **Internet** and **Tailscale**, in the order that traffic takes. Green works, orange needs attention and red does not reply. Gray is not checked.
 
-**If the link drops,** zRelay reconnects by itself as soon as the phone is back. The same phone needs no click and no password until you choose **Disconnect** or quit. If the phone started a new sharing session, approve this Mac there again. zRelay stops and shows the reason if the phone declines this Mac or you cancel the macOS prompt.
+**If the link drops,** zRelay reconnects by itself as soon as the phone is back. The same phone needs no click until you choose **Disconnect** or quit. If the phone started a new sharing session, approve this Mac there again. zRelay stops and shows the reason if the phone declines this Mac or you cancel the macOS prompt.
 
-**Retry without a password.** While the tunnel is up, **Retry** builds it again and keeps the administrator’s approval. It moves to the top of the menu if the phone, the Internet, Tailscale or the selected device does not reply or is slow. **Disconnect** gives the approval back, so the next **Connect** asks for the password.
+**Retry.** While the tunnel is up, **Retry** builds it again. It moves to the top of the menu if the phone, the Internet, Tailscale or the selected device does not reply or is slow.
+
+<a id="mac-helper"></a>
+
+**The network helper** sets routes and DNS while zRelay is connected. The first connection installs it with your administrator password. After that, connecting, restarting the Mac and updating the app need no password. macOS asks again only if a release has to replace the helper itself. If the phone’s identity changes, zRelay asks whether to replace the saved phone, without a password. Deleting the app keeps the helper. To remove it, disconnect and run this command first. The next connection installs it again.
+
+```sh
+sudo zrelay-connect --network-remove
+```
+
+Without Homebrew, use `/Applications/zRelay.app/Contents/Resources/zRelay-Connect` in place of `zrelay-connect`, or the path where you keep the app.
 
 **Check a device.** With Homebrew Tailscale running, choose **Tailscale → Choose device…**, select a name or enter its IPv4 address in `100.64.0.0/10`, then click **Start ping**. The app checks ICMP about every 5 seconds, waiting for the previous check to finish. A separate probe after a reply reports a direct path or **DERP** with a relay region when available. The path can change between probes. A peer reply alone cannot confirm Internet access or which connection carried it. **Tailscale → Stop ping** and **Quit zRelay** clear the selection and history. Disconnecting zRelay alone leaves the checks running.
 
@@ -180,18 +190,18 @@ Restore any proxy or PAC settings you changed for zRelay. This mode needs no pro
 
 ### Automatic setup on Mac
 
-**For login startup**, disconnect the menu bar app and get the Mac ZIP from the phone’s local setup page. Connect starts the macOS administrator prompt when you join the paired phone’s Wi-Fi. This works independently of captive portal detection and the Mac’s Auto proxy discovery switch.
+**For login startup**, disconnect the menu bar app and get the Mac ZIP from the phone’s local setup page. Connect connects when you join the paired phone’s Wi-Fi. This works independently of captive portal detection and the Mac’s Auto proxy discovery switch.
 
 1. **Keep Connect in place.** Join the phone’s private Wi-Fi and extract the verified Mac ZIP to a permanent local folder such as `~/Applications`. Keep the files together. If you enabled [browser startup at login](#start-at-login), save your work and run `./zRelay-Connect -autostart disable` in the Connect folder first.
 2. **Pair the phone.** Open `zRelay.command` and choose **Set up automatically**. The first time, enter the 12-character **Phone code**. The phone shows it under **Laptop → Windows, Linux or no camera**.
 3. **Register the Mac.** When the phone shows **A Mac asks to connect**, compare the IP and the device code (for example, `AAAA-BBBB-CCCC`) on the two screens. Only if both match, check **Remember this Mac** and tap **Remember and allow**. **Allow once** grants access for the current session only.
-4. **Authorize the connection.** When you expect a connection, approve the macOS system prompt with Touch ID if offered or an administrator password. Enter that password only in the system prompt. Connect never receives or stores it.
+4. **Authorize the connection.** The first time, approve the macOS system prompt with an administrator password. It installs the [network helper](#mac-helper). Enter that password only in the system prompt. Connect never receives or stores it.
 
-**Next time**, start sharing with **All apps on laptops** on and join the Wi-Fi from the Mac. For automatic Wi-Fi joining, use [saved Wi-Fi](#saved-wifi) and enable Auto-Join on the Mac. A per-user LaunchAgent starts watching at setup and at Mac login. Connect checks the paired phone’s signature and the phone verifies the registered Mac’s signature before granting its IP access. Approve the system prompt each time. If the approval expires while no data moves, allow the Mac again for that session.
+**Next time**, start sharing with **All apps on laptops** on and join the Wi-Fi from the Mac. For automatic Wi-Fi joining, use [saved Wi-Fi](#saved-wifi) and enable Auto-Join on the Mac. A per-user LaunchAgent starts watching at setup and at Mac login. Connect checks the paired phone’s signature and the phone verifies the registered Mac’s signature before granting its IP access. If the approval expires while no data moves, allow the Mac again for that session.
 
 **To retry or stop**, reopen `zRelay.command` and choose **Reconnect**, **Disable** or **Cancel**. Disabling automatic setup on the Mac leaves the phone’s registration intact. On the phone, **Settings → Remembered Macs → Forget** removes it and ends the current connection. **Block** on a remembered Mac does the same.
 
-**If Internet does not start after approval**, check that **All apps on laptops** is on. Browser-only sharing cannot route arbitrary Mac apps. If the administrator prompt does not appear, check the Mac’s Wi-Fi and its registration on the phone. Check Local Network access and Login Items in System Settings. Save your work and try **Reconnect**. The Mac download lacks Apple notarization. If macOS blocks it, keep security protections on and use [PAC for web access](#web-proxy).
+**If Internet does not start after approval**, check that **All apps on laptops** is on. Browser-only sharing cannot route arbitrary Mac apps. If nothing happens, check the Mac’s Wi-Fi and its registration on the phone. Check Local Network access and Login Items in System Settings. Save your work and try **Reconnect**. The Mac download lacks Apple notarization. If macOS blocks it, keep security protections on and use [PAC for web access](#web-proxy).
 
 ### Manual connection
 
@@ -204,7 +214,7 @@ If automatic setup is active on the Mac, reopen `zRelay.command` and choose **Di
 | Linux | Run `./zRelay-Connect` | Enable IPv6. Have `pkexec`, `iproute2`, `resolvectl` and the local systemd-resolved DNS stub available. |
 
 1. Start Connect as shown above. The first time, enter the [12-character phone code](#manual-pairing). Connect verifies the phone’s signed replies.
-2. Compare the device code and the IP with the request on the phone, then tap **Allow once**. Allow administrator access on the laptop. This lasts until you quit. Wait for **All apps connected** and leave Connect running.
+2. Compare the device code and the IP with the request on the phone, then tap **Allow once**. Allow administrator access on the laptop. This lasts until you quit, and on a Mac it is needed only once. Wait for **All apps connected** and leave Connect running.
 3. If the connection drops, Connect prints the reason once and returns by itself. If the laptop is the cause, check the requirements and other VPN routes. Connect keeps trying. Press `r` and Enter to try at once, or when Connect waits for it.
 4. Press `q` and Enter to exit. Wait for Connect to remove its temporary routes and DNS settings, then tap **Stop sharing**. To cut off one laptop, tap it on the phone and choose **Block**.
 
@@ -216,7 +226,7 @@ Use these checks after either automatic or manual setup. To isolate the phone’
 2. For Tailscale, leave the exit node off to avoid competing default routes. Connect All apps first, then start Tailscale. With the Tailscale CLI, find an online device in `tailscale status`. Replace `PEER` below with its Tailscale IP.
 3. Run `tailscale ping --until-direct=false --c=3 PEER` to check for a direct or relayed path. Try `tailscale ping --tsmp --c=2 PEER` to test WireGuard, then `ping PEER` to check OS-level Echo. The peer’s firewall or tailnet policy can block the last test. [Tailscale diagnostics](https://tailscale.com/docs/reference/troubleshooting/network-configuration/tcp-connection-two-devices)
 
-**Mac with Homebrew Tailscale.** If web requests work but Tailscale cannot reach the control server, quit manual Connect with `q` and Enter. Keep **All apps on laptops** on. In the extracted folder, open `zRelay-Tailscale.command` or run `./zRelay-Connect -mac-primary` and approve the temporary IPv4 default. This option requires the paired phone to be the current Wi-Fi gateway. It keeps the local phone route on Wi-Fi and releases its temporary gateway when Connect stops. It does not reconnect by itself. After an interruption, press `r` and Enter and approve the prompt again. It does not sign in, restart Tailscale or switch accounts. Run `Check.command` while connected. `SystemDial connected=true` confirms a TCP connection to the control server. Login and peer connectivity are separate checks. If Tailscale needs login, inspect `tailscale switch --list` before starting a new login. To return to standard All apps, quit and start Connect without this option.
+**Mac with Homebrew Tailscale.** If web requests work but Tailscale cannot reach the control server, quit manual Connect with `q` and Enter. Keep **All apps on laptops** on. In the extracted folder, open `zRelay-Tailscale.command` or run `./zRelay-Connect -mac-primary` and approve the temporary IPv4 default. This option requires the paired phone to be the current Wi-Fi gateway. It keeps the local phone route on Wi-Fi and releases its temporary gateway when Connect stops. It does not reconnect by itself. After an interruption, press `r` and Enter. It does not sign in, restart Tailscale or switch accounts. Run `Check.command` while connected. `SystemDial connected=true` confirms a TCP connection to the control server. Login and peer connectivity are separate checks. If Tailscale needs login, inspect `tailscale switch --list` before starting a new login. To return to standard All apps, quit and start Connect without this option.
 
 A successful peer ping alone does not identify the upstream network. On macOS the Tailscale app may [bind traffic to a specific interface](https://github.com/tailscale/tailscale/issues/21198). Tailscale over zRelay on a physical Mac is unverified.
 
@@ -391,7 +401,7 @@ Mac 메뉴로 연결하려면 **노트북의 모든 앱**이 켜져 있고 두 �
 1. Mac에서 `zRelay.app`을 열면 휴대폰을 찾기 시작합니다. 연결이 끊긴 상태라면 **연결**을 누르세요. 이미 전용 Wi-Fi에 연결했다면 3단계로 가세요.
 2. Mac 메뉴에서 **Wi-Fi QR 코드 스캔…**을 누르고 휴대폰의 코드를 카메라에 비추세요. Wi-Fi 이름을 확인하고 **연결**을 누르면 현재 네트워크가 바뀔 수 있습니다. 카메라와 위치 서비스 요청을 허용하세요. zRelay는 위치 권한으로 Wi-Fi 이름(SSID)만 확인하며 좌표를 요청하지 않습니다. 코드에 Wi-Fi 암호가 들어 있으니 믿는 기기에만 보여 주세요.
 3. 휴대폰에 **Mac이 연결을 요청해요**가 뜨면 기기 코드와 IP를 Mac 메뉴의 값과 대조하세요. 둘 다 같을 때만 **한 번 승인**을 누르고, 하나라도 다르면 **차단**을 누르세요. 파일을 받을 때 누른 **웹 승인**으로는 Mac 메뉴가 연결되지 않습니다.
-4. 관리자 암호는 macOS 권한 창에만 입력하세요. Connect는 이 Mac의 키와 IP, 현재 공유에 대한 휴대폰의 승인 서명을 확인한 뒤에 권한 창을 엽니다. 한 번 허용하면 연결을 해제할 때까지 경로와 DNS 설정, 재연결에 모두 적용됩니다. **연결됨**이 뜨면 끝입니다.
+4. 처음 연결할 때 macOS가 [네트워크 도우미](#mac-helper-ko)를 설치하려고 관리자 암호를 묻습니다. 암호는 macOS 권한 창에만 입력하세요. Connect는 이 Mac의 키와 IP, 현재 공유에 대한 휴대폰의 승인 서명을 확인한 뒤에 권한 창을 엽니다. 다음 연결부터는 묻지 않습니다. **연결됨**이 뜨면 끝입니다.
 5. 마칠 때는 Mac에서 **연결 해제**, 휴대폰에서 **공유 종료**를 누르세요. 믿는 Mac이라면 [다음 공유에도 기억](#mac-wi-fi-ko)하도록 설정할 수 있습니다.
 
 **휴대폰을 한 번 더 확인하려면** 휴대폰에서 **노트북 → 6자리 코드 보기**를 누르고 창을 열어 두세요. Mac에서 **6자리 코드로 확인…**을 누르고 숫자를 입력한 뒤 **확인**을 누르세요. 코드는 30초마다 바뀝니다. 창이 열린 동안 최대 3분간 현재 코드와 바로 전 코드를 한 번만 쓸 수 있습니다. 1분에 5번까지 요청할 수 있고, 한도에 걸리면 1분 뒤에 다시 하세요. 이 코드는 휴대폰만 확인합니다. Mac 승인은 휴대폰에서 따로 해야 합니다.
@@ -409,7 +419,7 @@ Mac 메뉴에 무엇이 잘못됐는지와 해결 방법이 나옵니다. 원인
 | 휴대폰을 찾지 못함 | Mac이 전용 Wi-Fi에 연결돼 IPv4 주소를 받았는지 확인하세요. 요청이 뜨면 로컬 네트워크 접근을 허용하세요. 자동 검색이 실패하면 **노트북의 모든 앱**을 켜고 공유를 다시 시작하세요. |
 | 업데이트 요청이 뜨거나 승인을 확인하지 못함 | Mac과 맞는 휴대폰 앱으로 업데이트하세요. Wi-Fi 게이트웨이가 휴대폰인지 확인하고 기기 코드와 IP를 대조하세요. 휴대폰 등록이나 6자리 코드만으로는 터널이 열리지 않습니다. |
 | 차단됐거나 승인 시간이 지남 | 승인은 최대 2분 기다립니다. 차단했다면 먼저 휴대폰에서 그 Mac을 누르고 **차단 해제**를 누르세요. Mac에서 다시 시도하고 새 요청을 대조하세요. |
-| 관리자 권한 창이 뜨지 않거나 연결이 끊김 | 휴대폰의 공유 상태와 데이터 한도를 확인하세요. 권한 창을 취소했다면 다시 시도하고 변경을 허용하세요. Wi-Fi가 끊겼다면 다시 연결하고 새 승인 요청을 확인하세요. Connect는 한 번에 하나만 실행하세요. |
+| 관리자 권한 창이 뜨지 않거나 연결이 끊김 | 휴대폰의 공유 상태와 데이터 한도를 확인하세요. 권한 창을 취소했다면 다시 시도하고 네트워크 도우미를 허용하세요. 연결할 때마다 암호를 묻는다면 시스템 설정 → 일반 → 로그인 항목에서 zRelay의 백그라운드 실행을 허용하세요. Wi-Fi가 끊겼다면 다시 연결하고 새 승인 요청을 확인하세요. Connect는 한 번에 하나만 실행하세요. |
 
 <a id="manual-pairing-ko"></a>
 
@@ -419,7 +429,7 @@ Mac 메뉴에 무엇이 잘못됐는지와 해결 방법이 나옵니다. 원인
 2. [데스크톱 앱](#desktop-apps-ko)에서 **연결**을 누르거나 [터미널에서 Connect](#수동-연결)를 실행하세요. 처음에는 같은 화면에 있는 **휴대폰 코드** 12자리를 입력해 휴대폰을 확인하세요. 6자리 코드는 Mac 메뉴 전용입니다.
 3. 모든 앱을 쓰려면 양쪽 화면의 기기 코드와 IP를 대조하세요. 둘 다 같을 때만 **한 번 승인**을 누르고, 노트북에서 관리자 권한을 허용하세요.
 
-**관리자 권한은 한 번만 묻습니다.** 연결이 끊겨도 같은 휴대폰이 응답하면 Connect가 자동으로 다시 연결합니다. **연결 해제**를 누르거나 종료할 때까지 권한을 다시 묻지 않습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 노트북을 다시 승인하세요. 권한 창이 다시 열리는 때는 다른 휴대폰을 등록한 뒤, 그리고 권한을 거절했거나 노트북에 문제가 생긴 뒤 다시 시도할 때뿐입니다.
+**관리자 권한은 한 번만 묻습니다.** Mac은 처음에만 묻고 [네트워크 도우미](#mac-helper-ko)를 설치해 둡니다. 연결이 끊겨도 같은 휴대폰이 응답하면 Connect가 자동으로 다시 연결합니다. **연결 해제**를 누르거나 종료할 때까지 권한을 다시 묻지 않습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 노트북을 다시 승인하세요. 권한 창이 다시 열리는 때는 다른 휴대폰을 등록한 뒤, 그리고 권한을 거절했거나 노트북에 문제가 생긴 뒤 다시 시도할 때뿐입니다.
 
 Connect는 실행할 때마다 새 키를 만들므로 휴대폰이 기억할 수 없습니다. 같은 IP에 이전 승인이 남아 있으면 휴대폰에서 그 노트북을 **차단 → 차단 해제**한 뒤 다시 시도하세요. [Mac 자동 설정](#mac-wi-fi-ko)은 별도의 Mac 키를 사용합니다.
 
@@ -525,9 +535,19 @@ CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 �
 
 **메뉴 읽기** · 맨 위 줄에서 연결이 정상인지 확인하세요. 할 일이 있으면 한 문장으로 나옵니다. 가장 큰 숫자가 현재 왕복 시간이고 옆에 최근 응답이 나옵니다. 그 아래에는 **휴대폰**, **인터넷**, **Tailscale**이 통신이 지나가는 순서대로 있습니다. 초록색은 정상, 주황색은 확인 필요, 빨간색은 응답 없음, 회색은 확인 전입니다.
 
-**연결이 끊기면** 휴대폰이 돌아오는 대로 zRelay가 자동으로 다시 연결합니다. **연결 해제**를 누르거나 앱을 종료하기 전까지 같은 휴대폰이면 버튼을 누르거나 암호를 입력할 필요가 없습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 Mac을 다시 승인하세요. 휴대폰이 연결을 거절하거나 macOS 권한 창을 취소하면 재시도를 멈추고 이유를 표시합니다.
+**연결이 끊기면** 휴대폰이 돌아오는 대로 zRelay가 자동으로 다시 연결합니다. **연결 해제**를 누르거나 앱을 종료하기 전까지 같은 휴대폰이면 버튼을 누를 필요가 없습니다. 휴대폰에서 공유를 새로 시작했다면 휴대폰에서 이 Mac을 다시 승인하세요. 휴대폰이 연결을 거절하거나 macOS 권한 창을 취소하면 재시도를 멈추고 이유를 표시합니다.
 
-**암호 없이 다시 시도** · 터널이 연결된 동안 **다시 시도**를 누르면 관리자 승인을 유지한 채 다시 연결합니다. 휴대폰, 인터넷, Tailscale, 선택한 기기가 응답하지 않거나 느리면 메뉴 맨 위로 올라옵니다. **연결 해제**를 누르면 승인도 끝나므로 다음에 **연결**할 때 암호를 묻습니다.
+**다시 시도** · 터널이 연결된 동안 **다시 시도**를 누르면 터널을 새로 만듭니다. 휴대폰, 인터넷, Tailscale, 선택한 기기가 응답하지 않거나 느리면 메뉴 맨 위로 올라옵니다.
+
+<a id="mac-helper-ko"></a>
+
+**네트워크 도우미**는 zRelay가 연결된 동안 경로와 DNS를 설정합니다. 처음 연결할 때 관리자 암호로 설치합니다. 그 뒤로는 다시 연결하거나 Mac을 재시동하거나 앱을 업데이트해도 암호를 묻지 않습니다. 새 버전에서 도우미 자체를 바꿔야 할 때만 한 번 다시 묻습니다. 휴대폰 식별자가 바뀌면 저장한 휴대폰을 교체할지 암호 없이 묻습니다. 앱을 지워도 도우미는 남습니다. 제거하려면 앱을 지우기 전에 연결을 해제하고 아래 명령을 실행하세요. 다음에 연결하면 다시 설치합니다.
+
+```sh
+sudo zrelay-connect --network-remove
+```
+
+Homebrew로 설치하지 않았다면 `zrelay-connect` 대신 `/Applications/zRelay.app/Contents/Resources/zRelay-Connect`나 앱을 둔 위치의 경로를 쓰세요.
 
 **기기 확인** · Homebrew Tailscale이 실행 중일 때 **Tailscale → 기기 선택…**에서 이름을 고르거나 `100.64.0.0/10` 범위의 Tailscale IPv4 주소를 입력하고 **ping 시작**을 누르세요. 약 5초마다 ICMP 요청을 보냅니다. 앞선 검사가 진행 중이면 끝날 때까지 기다립니다. 응답을 받으면 경로를 별도로 확인해 직접 연결인지 **DERP** 서버를 거치는지 그 지역과 함께 표시합니다. 두 검사 사이에 경로가 바뀔 수 있습니다. 기기 응답만으로는 인터넷 접속 여부나 사용한 회선을 알 수 없습니다. **Tailscale → ping 중지**나 **zRelay 종료**를 누르면 선택과 기록이 지워집니다. zRelay 연결만 해제하면 검사는 계속됩니다.
 
@@ -549,18 +569,18 @@ zRelay용으로 바꾼 프록시나 PAC 설정을 먼저 원래대로 돌리세�
 
 #### Mac 자동 설정
 
-**로그인할 때 자동으로 연결하려면** 메뉴 막대 앱의 연결을 해제하고 휴대폰의 안내 페이지에서 ZIP을 받으세요. 등록한 휴대폰의 Wi-Fi에 접속하면 Connect가 macOS 관리자 권한 창을 띄웁니다. macOS의 캡티브 포털 감지나 자동 프록시 인식은 필요 없습니다.
+**로그인할 때 자동으로 연결하려면** 메뉴 막대 앱의 연결을 해제하고 휴대폰의 안내 페이지에서 ZIP을 받으세요. 등록한 휴대폰의 Wi-Fi에 접속하면 Connect가 연결합니다. macOS의 캡티브 포털 감지나 자동 프록시 인식은 필요 없습니다.
 
 1. **Connect를 계속 쓸 폴더에 두세요.** 휴대폰의 전용 Wi-Fi에 연결한 뒤 검증한 Mac용 ZIP을 `~/Applications` 같은 로컬 폴더에 푸세요. 파일을 함께 두고 옮기지 마세요. [로그인 시 브라우저 자동 실행](#로그인할-때-자동-실행하기)을 켜 뒀다면 먼저 작업을 저장하고 Connect 폴더에서 `./zRelay-Connect -autostart disable`을 실행하세요.
 2. **휴대폰을 등록하세요.** `zRelay.command`를 열고 **자동 설정**을 선택하세요. 처음에는 **휴대폰 코드** 12자리를 입력하세요. 코드는 휴대폰의 **노트북 → Windows, Linux 또는 카메라 없음**에 있습니다.
 3. **Mac을 등록하세요.** 휴대폰에 **Mac이 연결을 요청해요**가 뜨면 IP와 기기 코드(예시 `AAAA-BBBB-CCCC`)를 두 화면에서 대조하세요. 둘 다 같을 때만 **이 Mac 기억**을 선택하고 **기억하고 승인**을 누르세요. **한 번 승인**은 이번 공유에만 적용됩니다.
-4. **연결을 허용하세요.** 연결을 요청한 뒤 macOS 관리자 권한 창이 뜨면 Touch ID 또는 관리자 암호로 승인하세요. 관리자 암호는 macOS 권한 창에만 입력하세요. Connect는 이 암호를 받거나 저장하지 않습니다.
+4. **연결을 허용하세요.** 처음 연결할 때 macOS 권한 창이 뜨면 관리자 암호로 [네트워크 도우미](#mac-helper-ko) 설치를 승인하세요. 관리자 암호는 macOS 권한 창에만 입력하세요. Connect는 이 암호를 받거나 저장하지 않습니다.
 
-**다음부터는** **노트북의 모든 앱**을 켠 채 공유를 시작하고 Mac을 그 Wi-Fi에 연결하세요. [저장된 Wi-Fi](#암호와-화면-잠금)를 사용하고 Mac의 Wi-Fi 자동 연결을 켜 두면 편합니다. 처음 설정할 때와 Mac 사용자 로그인 시에 사용자별 LaunchAgent가 실행되어 연결을 기다립니다. Connect가 등록한 휴대폰의 서명을 확인하고, 휴대폰이 등록한 Mac의 서명을 확인해 해당 IP를 승인합니다. 연결할 때마다 macOS 권한 창에서 승인하세요. 통신이 없어 승인이 만료되면 그 공유 중에는 Mac을 다시 승인하세요.
+**다음부터는** **노트북의 모든 앱**을 켠 채 공유를 시작하고 Mac을 그 Wi-Fi에 연결하세요. [저장된 Wi-Fi](#암호와-화면-잠금)를 사용하고 Mac의 Wi-Fi 자동 연결을 켜 두면 편합니다. 처음 설정할 때와 Mac 사용자 로그인 시에 사용자별 LaunchAgent가 실행되어 연결을 기다립니다. Connect가 등록한 휴대폰의 서명을 확인하고, 휴대폰이 등록한 Mac의 서명을 확인해 해당 IP를 승인합니다. 통신이 없어 승인이 만료되면 그 공유 중에는 Mac을 다시 승인하세요.
 
 **재시도하거나 해제하려면** `zRelay.command`를 다시 열고 **다시 연결**, **자동 해제**, **취소** 중 하나를 선택하세요. Mac에서 자동 설정을 해제해도 휴대폰에는 등록 정보가 남습니다. 휴대폰에서 **설정 → 기억한 Mac → 잊기**를 누르면 등록 정보가 삭제되고 현재 연결도 종료됩니다. 기억한 Mac을 **차단**해도 마찬가지입니다.
 
-**권한 창이 뜨지 않으면** 휴대폰에서 **노트북의 모든 앱**이 켜져 있는지, Mac의 Wi-Fi와 등록 상태가 맞는지 확인하세요. Mac의 시스템 설정에서 로컬 네트워크 권한과 로그인 항목을 확인하고 작업을 저장한 뒤 **다시 연결**을 시도하세요. Mac용 파일에는 Apple 공증이 없습니다. macOS가 실행을 차단하면 보안 설정을 유지하고 [PAC로 웹에 접속](#웹-프록시)하세요.
+**연결되지 않으면** 휴대폰에서 **노트북의 모든 앱**이 켜져 있는지, Mac의 Wi-Fi와 등록 상태가 맞는지 확인하세요. Mac의 시스템 설정에서 로컬 네트워크 권한과 로그인 항목을 확인하고 작업을 저장한 뒤 **다시 연결**을 시도하세요. Mac용 파일에는 Apple 공증이 없습니다. macOS가 실행을 차단하면 보안 설정을 유지하고 [PAC로 웹에 접속](#웹-프록시)하세요.
 
 #### 수동 연결
 
@@ -573,7 +593,7 @@ Mac에서 자동 설정을 사용 중이라면 먼저 `zRelay.command`를 다시
 | Linux | `./zRelay-Connect` 실행 | IPv6를 켜고 `pkexec`, `iproute2`, `resolvectl`, systemd-resolved의 로컬 DNS 스텁을 준비하세요. |
 
 1. 위 표에 따라 Connect를 실행하세요. 처음에는 [휴대폰 코드 12자리](#manual-pairing-ko)를 입력하세요. Connect가 휴대폰 응답의 서명을 확인합니다.
-2. 기기 코드와 IP를 휴대폰의 요청과 대조하고 **한 번 승인**을 누르세요. 노트북에서 관리자 권한을 허용하세요. 이 권한은 종료할 때까지 유지됩니다. **모든 앱 연결 완료**가 뜨면 Connect를 켜 두세요.
+2. 기기 코드와 IP를 휴대폰의 요청과 대조하고 **한 번 승인**을 누르세요. 노트북에서 관리자 권한을 허용하세요. 이 권한은 종료할 때까지 유지되며, Mac에서는 처음 한 번만 필요합니다. **모든 앱 연결 완료**가 뜨면 Connect를 켜 두세요.
 3. 연결이 끊기면 Connect가 이유를 한 번 알리고 자동으로 다시 연결합니다. 노트북이 원인이라면 위 준비 사항과 다른 VPN 경로를 확인하세요. Connect는 계속 시도합니다. 바로 시도하고 싶거나 Connect가 기다리고 있으면 `r`과 Enter를 누르세요.
 4. 종료할 때는 `q`와 Enter를 누르세요. Connect가 임시 경로와 DNS 설정을 정리하면 휴대폰에서 **공유 종료**를 누르세요. 노트북 한 대만 끊으려면 휴대폰에서 그 노트북을 누르고 **차단**을 누르세요.
 
@@ -585,7 +605,7 @@ Mac에서 자동 설정을 사용 중이라면 먼저 `zRelay.command`를 다시
 2. Tailscale을 쓴다면 기본 경로 충돌을 피하도록 종료 노드(Exit node)를 끄고 모든 앱 연결을 마친 뒤 Tailscale을 시작하세요. Tailscale CLI에서 `tailscale status`로 온라인 기기를 찾고 아래 `PEER`를 해당 기기의 Tailscale IP로 바꾸세요.
 3. `tailscale ping --until-direct=false --c=3 PEER`로 직접 연결인지 다른 서버를 거치는지 확인하세요. `tailscale ping --tsmp --c=2 PEER`로 WireGuard 통신을, `ping PEER`로 운영체제의 Echo 응답을 확인하세요. 마지막 검사는 상대 기기의 방화벽이나 네트워크 접근 정책이 차단할 수 있습니다. [Tailscale 연결 진단](https://tailscale.com/docs/reference/troubleshooting/network-configuration/tcp-connection-two-devices)
 
-**Homebrew Tailscale을 쓰는 Mac**에서 웹은 열리는데 제어 서버에 연결하지 못하면 수동으로 실행한 Connect에서 `q`와 Enter를 눌러 종료하세요. **노트북의 모든 앱**을 켜 둔 채 압축을 푼 폴더에서 `zRelay-Tailscale.command`를 열거나 `./zRelay-Connect -lang ko -mac-primary`를 실행한 뒤 임시 IPv4 기본 경로 적용을 승인하세요. 등록한 휴대폰이 현재 Wi-Fi 게이트웨이일 때만 작동합니다. 휴대폰과의 통신은 Wi-Fi로 유지하며 종료하면 임시 기본 경로를 해제합니다. 이 옵션에서는 자동으로 다시 연결하지 않습니다. 끊긴 뒤에는 `r`과 Enter를 누르고 권한을 다시 허용하세요. Tailscale 재시작, 로그인, 계정 전환은 수행하지 않습니다. 연결 중 `Check.command`를 여세요. `SystemDial connected=true`이면 제어 서버 TCP 연결에 성공한 것입니다. 로그인과 기기 간 통신은 별도로 확인해야 합니다. 로그인이 필요하다고 표시되면 새 로그인을 시작하기 전에 `tailscale switch --list`로 저장된 계정을 확인하세요. 일반 모드로 돌아가려면 종료하고 옵션 없이 다시 실행하세요.
+**Homebrew Tailscale을 쓰는 Mac**에서 웹은 열리는데 제어 서버에 연결하지 못하면 수동으로 실행한 Connect에서 `q`와 Enter를 눌러 종료하세요. **노트북의 모든 앱**을 켜 둔 채 압축을 푼 폴더에서 `zRelay-Tailscale.command`를 열거나 `./zRelay-Connect -lang ko -mac-primary`를 실행한 뒤 임시 IPv4 기본 경로 적용을 승인하세요. 등록한 휴대폰이 현재 Wi-Fi 게이트웨이일 때만 작동합니다. 휴대폰과의 통신은 Wi-Fi로 유지하며 종료하면 임시 기본 경로를 해제합니다. 이 옵션에서는 자동으로 다시 연결하지 않습니다. 끊긴 뒤에는 `r`과 Enter를 누르세요. Tailscale 재시작, 로그인, 계정 전환은 수행하지 않습니다. 연결 중 `Check.command`를 여세요. `SystemDial connected=true`이면 제어 서버 TCP 연결에 성공한 것입니다. 로그인과 기기 간 통신은 별도로 확인해야 합니다. 로그인이 필요하다고 표시되면 새 로그인을 시작하기 전에 `tailscale switch --list`로 저장된 계정을 확인하세요. 일반 모드로 돌아가려면 종료하고 옵션 없이 다시 실행하세요.
 
 상대 기기가 응답해도 어느 인터넷 회선을 썼는지는 따로 확인해야 합니다. macOS의 Tailscale 앱은 [특정 인터페이스로 통신 경로를 고정](https://github.com/tailscale/tailscale/issues/21198)할 수 있습니다. 실제 Mac에서 zRelay를 통한 Tailscale 연결은 아직 검증하지 않았습니다.
 

@@ -215,6 +215,9 @@ func run() error {
 	if len(os.Args) == 4 && os.Args[1] == "--network-helper" {
 		return networkHelper(os.Args[2], os.Args[3])
 	}
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--network-") {
+		return serviceEntry(os.Args[1:])
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "--wifi-setup" || os.Args[1] == "--wifi-run") {
 		if handled, err := wifiEntry(os.Args[1:]); handled || err != nil {
 			return err

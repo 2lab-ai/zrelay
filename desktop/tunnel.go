@@ -153,18 +153,22 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 		return nil, err
 	}
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-	fmt.Println(msg("All apps · Allow temporary network routes and Cloudflare DNS (1.1.1.1, 1.0.0.1) in the administrator prompt.",
-		"모든 앱 · 임시 네트워크 경로와 Cloudflare DNS(1.1.1.1, 1.0.0.1)를 적용하려면 관리자 권한을 허용하세요."))
-	if v.Keep && !v.UI {
-		fmt.Println(msg("This also covers reconnecting to this phone until you quit.", "종료할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다."))
+	if !serviceReady() {
+		fmt.Println(msg("All apps · Allow temporary network routes and Cloudflare DNS (1.1.1.1, 1.0.0.1) in the administrator prompt.",
+			"모든 앱 · 임시 네트워크 경로와 Cloudflare DNS(1.1.1.1, 1.0.0.1)를 적용하려면 관리자 권한을 허용하세요."))
+		if v.Keep && !v.UI {
+			fmt.Println(msg("This also covers reconnecting to this phone until you quit.", "종료할 때까지 이 휴대폰에 다시 연결할 때도 적용됩니다."))
+		}
 	}
 	session, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	finished := make(chan struct{})
+	var kept atomic.Bool // The user did not replace the saved phone.
 	go func() {
 		// Windows returns as soon as UAC starts the worker. On other systems
 		// the launcher waits for completion. The control socket owns its lifetime.
 		if err := launch(exe, port, hash); err != nil {
+			kept.Store(errors.Is(err, errPhoneKept))
 			listener.Close()
 		}
 	}()
@@ -184,8 +188,11 @@ func startNetworkHelper(ctx context.Context, p phone, launch func(string, string
 		listener.SetDeadline(time.Now().Add(2 * time.Minute))
 		c, err := listener.AcceptTCP()
 		if err != nil {
+			if kept.Load() {
+				failure = errPhoneKept
+			}
 			if session.Err() == nil {
-				fmt.Fprintln(os.Stderr, adminNeeded, msg("Press r to retry.", "r을 입력해 다시 시도하세요."))
+				fmt.Fprintln(os.Stderr, failure, msg("Press r to retry.", "r을 입력해 다시 시도하세요."))
 			}
 			done <- nil
 			return

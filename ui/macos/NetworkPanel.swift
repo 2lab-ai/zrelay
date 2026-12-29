@@ -399,7 +399,7 @@ struct StatusReadout {
             return [request.notice, text("Allow only if both match.", "둘 다 같을 때만 승인하세요.")]
                 .filter { !$0.isEmpty }.joined(separator: " ")
         case .connecting where prompt == .expected:
-            return text("The permission lasts until you disconnect.", "허용한 권한은 연결을 해제할 때까지 유지됩니다.")
+            return text("This Mac asks for the password only once.", "암호는 이번 한 번만 묻습니다.")
         case .searching, .disconnected, .error, .fatal:
             let help = recovering || phase == .searching ?
                 detail.range(of: ". ").map { String(detail[$0.upperBound...]) } ?? detail : Problem(detail).help
