@@ -50,6 +50,9 @@ func inCreditLab(t *testing.T, large bool, trip time.Duration, speed float64, te
 func creditWindow(s *muxStream) int { return s.c.client.credit.window(time.Now(), &s.flow) }
 
 func (l *creditLab) stream() *muxStream {
+	// Credit for earlier streams can still be on its way.
+	l.c.mu.Lock()
+	defer l.c.mu.Unlock()
 	l.c.lastID++
 	s := &muxStream{c: l.c, id: l.c.lastID, ready: true, send: muxCredit, recv: muxCredit}
 	l.c.streams[s.id] = s
