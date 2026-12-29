@@ -1,0 +1,118 @@
+package ai.twolab.relay;
+
+import android.app.Activity;
+import android.content.*;
+import android.graphics.drawable.*;
+import android.os.*;
+import android.text.Layout;
+import android.view.*;
+import android.widget.*;
+import java.lang.reflect.*;
+import java.util.*;
+
+/** Layout lab. Lives only in the test APK outside the repository. */
+public final class Lab {
+    static final Handler H = new Handler(Looper.getMainLooper());
+    static long checkUntil; static String address = "";
+    static Object get(Object o, String f) throws Exception { Field x = field(o.getClass(), f); return x.get(o); }
+    static void set(Object o, String f, Object v) throws Exception { field(o.getClass(), f).set(o, v); }
+    static Field field(Class<?> c, String f) throws Exception {
+        for (; c != null; c = c.getSuperclass()) try { Field x = c.getDeclaredField(f); x.setAccessible(true); return x; } catch (NoSuchFieldException e) {}
+        throw new NoSuchFieldException(f);
+    }
+    static List<View> roots() throws Exception {
+        Class<?> g = Class.forName("android.view.WindowManagerGlobal");
+        Object w = g.getMethod("getInstance").invoke(null);
+        List<View> all = new ArrayList<>();
+        for (Object v : (List<?>) field(g, "mViews").get(w)) if (((View) v).isShown() && ((View) v).getWindowVisibility() == View.VISIBLE) all.add((View) v);
+        return all;
+    }
+    static String own(View v) { CharSequence d = v.getContentDescription(); if (d != null && d.length() > 0) return d.toString(); return v instanceof TextView ? ((TextView) v).getText().toString() : ""; }
+    static View find(View v, String want, int[] skip) {
+        if (v.getVisibility() != View.VISIBLE) return null;
+        if (own(v).equals(want) || v instanceof TextView && ((TextView) v).getText().toString().equals(want)) {
+            View x = v; while (x != null && !x.isClickable()) x = x.getParent() instanceof View ? (View) x.getParent() : null;
+            if (x != null && skip[0]-- == 0) return x;
+        }
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { View x = find(((ViewGroup) v).getChildAt(i), want, skip); if (x != null) return x; }
+        return null;
+    }
+    static int scroll(View v, String how) {
+        if (v instanceof ScrollView) { ScrollView s = (ScrollView) v; int before = s.getScrollY(); if (how.equals("top")) s.scrollTo(0, 0); else if (how.equals("end")) s.scrollTo(0, 1 << 24); else s.scrollBy(0, (int) (s.getHeight() * .8)); return s.getScrollY() == before ? 0 : 1; }
+        int n = 0; if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) n += scroll(((ViewGroup) v).getChildAt(i), how); return n;
+    }
+
+    // Checks. Every finding is one line.
+    StringBuilder found = new StringBuilder(); float d; int nodes, texts, taps;
+    static String cut(String s) { s = s.replace('\n', '/'); return s.length() > 60 ? s.substring(0, 60) + "…" : s; }
+    void bad(String kind, View v, String more) { found.append(kind).append(" · ").append(v.getClass().getSimpleName()).append(" «").append(cut(label(v))).append("» ").append(more.replace('\n', '/')).append('\n'); }
+    static String label(View v) { String s = own(v); if (!s.isEmpty() || !(v instanceof ViewGroup)) return s; StringBuilder b = new StringBuilder(); for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { View k = ((ViewGroup) v).getChildAt(i); if (k.getVisibility() == View.VISIBLE) { String t = label(k); if (!t.isEmpty()) b.append(b.length() == 0 ? "" : " / ").append(t); } } return b.toString(); }
+    String check(Context c, boolean ko) throws Exception {
+        d = c.getResources().getDisplayMetrics().density;
+        List<View> all = roots(); View top = all.get(all.size() - 1);
+        walk(top, ko, null, false);
+        return "nodes " + nodes + " texts " + texts + " taps " + taps + "\n" + found;
+    }
+    static Integer fill(Drawable b) {
+        if (b instanceof RippleDrawable) { RippleDrawable r = (RippleDrawable) b; for (int i = 0; i < r.getNumberOfLayers(); i++) if (r.getId(i) != android.R.id.mask) { Integer f = fill(r.getDrawable(i)); if (f != null) return f; } return null; }
+        if (b instanceof GradientDrawable) { android.content.res.ColorStateList l = ((GradientDrawable) b).getColor(); return l == null ? null : l.getDefaultColor(); }
+        if (b instanceof ColorDrawable) return ((ColorDrawable) b).getColor();
+        return null;
+    }
+    static double lum(int c) { return android.graphics.Color.luminance(c); }
+    static int over(int top, int under) { float a = (top >>> 24) / 255f; int o = 0xff000000; for (int s = 0; s <= 16; s += 8) o |= Math.round(((top >> s) & 255) * a + ((under >> s) & 255) * (1 - a)) << s; return o; }
+    void walk(View v, boolean ko, Integer back, boolean dimmed) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        nodes++;
+        Integer f = fill(v.getBackground()); if (f != null && (f >>> 24) > 0) back = (f >>> 24) == 255 || back == null ? f : Integer.valueOf(over(f, back));
+        dimmed |= v.getAlpha() < 1;
+        if (v.isClickable() && v.isEnabled()) {
+            taps++;
+            if (v.getWidth() < 48 * d - 1.5 || v.getHeight() < 48 * d - 1.5) bad("SMALL TARGET", v, Math.round(v.getWidth() / d) + "x" + Math.round(v.getHeight() / d) + " dp");
+            if (label(v).isEmpty() && !(v instanceof EditText)) bad("NO LABEL", v, "");
+        }
+        if (v.getContentDescription() != null) words(v, v.getContentDescription().toString(), ko);
+        if (v instanceof TextView) {
+            TextView t = (TextView) v; String s = t.getText().toString(); boolean edit = v instanceof EditText;
+            if (edit && s.isEmpty() && t.getHint() != null) { s = t.getHint().toString(); if (t.getPaint().measureText(s) > t.getWidth() - t.getPaddingLeft() - t.getPaddingRight()) bad("HINT CUT", v, s); }
+            if (!s.isEmpty()) {
+                texts++; words(v, s, ko);
+                Layout l = t.getLayout(); int in = t.getWidth() - t.getCompoundPaddingLeft() - t.getCompoundPaddingRight(), high = t.getHeight() - t.getCompoundPaddingTop() - t.getCompoundPaddingBottom();
+                if (t.getWidth() <= 0 || t.getHeight() <= 0) bad("NO SIZE", v, "");
+                else if (l != null && !edit) {
+                    if (l.getHeight() > high + 1) bad("TEXT CUT BELOW", v, l.getHeight() + ">" + high);
+                    for (int i = 0; i < l.getLineCount(); i++) {
+                        if (l.getLineMax(i) > in + 1.5 && !(v instanceof CompoundButton)) bad("TEXT CUT AT SIDE", v, l.getLineMax(i) + ">" + in);
+                        if (l.getEllipsisCount(i) > 0) bad("ELLIPSIS", v, "");
+                        int e = l.getLineEnd(i); if (e > 0 && e < s.length() && latin(s.charAt(e - 1)) && latin(s.charAt(e)) && fits(t, s, e, in)) bad("WORD BROKEN", v, "…" + s.substring(Math.max(0, e - 6), e) + "|" + s.substring(e, Math.min(s.length(), e + 6)));
+                        else if (e > 0 && e < s.length() && hangul(s.charAt(e - 1)) && hangul(s.charAt(e))) bad("info: Korean word broken", v, "…" + s.substring(Math.max(0, e - 6), e) + "|" + s.substring(e, Math.min(s.length(), e + 6)));
+                    }
+                }
+                if (edit) { int need = t.getLineHeight(); if (need > high + 2) bad("FIELD TOO LOW", v, need + ">" + high); }
+                if (back != null && !dimmed && v.isEnabled()) { int color = over(edit && t.getText().length() == 0 ? t.getCurrentHintTextColor() : t.getCurrentTextColor(), back); double a = lum(color) + .05, b = lum(back) + .05, ratio = a > b ? a / b : b / a; if (ratio < 4.5) bad("LOW CONTRAST", v, String.format(Locale.ROOT, "%.1f", ratio)); }
+            }
+        }
+        if (v instanceof ScrollView && ((ScrollView) v).getChildCount() > 0 && ((ScrollView) v).getChildAt(0).getHeight() > v.getHeight() && v.getHeight() < 140 * d) bad("SHORT VIEWPORT", v, Math.round(v.getHeight() / d) + " dp");
+        if (!(v instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) v; boolean scroll = v instanceof ScrollView, linear = v instanceof LinearLayout;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View k = g.getChildAt(i); if (k.getVisibility() != View.VISIBLE) continue;
+            if (k.getLeft() < -1 || k.getRight() > g.getWidth() + 1 || !scroll && (k.getTop() < -1 || k.getBottom() > g.getHeight() + 1))
+                if (!label(k).isEmpty()) bad("OUTSIDE PARENT", k, k.getLeft() + "," + k.getTop() + "," + k.getRight() + "," + k.getBottom() + " in " + g.getWidth() + "x" + g.getHeight());
+            if (linear) for (int j = 0; j < i; j++) { View o = g.getChildAt(j); if (o.getVisibility() == View.VISIBLE && Math.min(k.getRight(), o.getRight()) - Math.max(k.getLeft(), o.getLeft()) > 1 && Math.min(k.getBottom(), o.getBottom()) - Math.max(k.getTop(), o.getTop()) > 1) bad("OVERLAP", k, "with «" + cut(label(o)) + "»"); }
+            walk(k, ko, back, dimmed);
+        }
+    }
+    // A word longer than the line has to break somewhere.
+    static boolean fits(TextView t, String s, int e, int in) { int a = e, b = e; while (a > 0 && !Character.isWhitespace(s.charAt(a - 1))) a--; while (b < s.length() && !Character.isWhitespace(s.charAt(b))) b++; return t.getPaint().measureText(s, a, b) <= in; }
+    static boolean latin(char c) { return c < 128 && Character.isLetter(c); }
+    static boolean hangul(char c) { return c >= 0xac00 && c <= 0xd7a3; }
+    static final Set<String> NAMES = new HashSet<>(Arrays.asList(("zRelay Wi Fi Direct HTTP HTTPS Connect IP PAC WPAD TCP UDP ping ICMP Echo DNS Doze Android iPhone Mac Windows Linux Galaxy English lab ai SHA ZIP splice kernel VPN QR "
+            + "kB MB GB TB MiB s B Cloudflare Wintun systemd resolved Intel Apple silicon ARM arm amd x Chrome Edge DIRECT zR XX Unrestricted None HTTP Port").split(" ")));
+    void words(View v, String s, boolean ko) {
+        for (String w : new String[]{"휴대전화", "핸드폰", "스마트폰"}) if (s.contains(w)) bad("BANNED WORD " + w, v, "");
+        boolean h = false; for (int i = 0; i < s.length(); i++) h |= s.charAt(i) >= 0x3131 && s.charAt(i) <= 0xd7a3;
+        if (!ko && h && !s.equals("한국어")) bad("KOREAN ON ENGLISH SCREEN", v, "");
+        if (ko && !h) { String rest = s.replaceAll("(https?://\\S+|DIRECT-\\S+|zRelay-\\S+|[0-9A-Fa-f]{4}(-[0-9A-Fa-f]{4})+|\\S*\\.zip|zrelay-connect.*|shasum.*|sha256sum.*|Get-FileHash.*|[0-9A-Fa-f\\s]{40,}|\\b[0-9A-F]{4}\\b|\\b[A-Za-z]*[0-9][A-Za-z0-9]{5,}\\b|\\b(?=\\w*[0-9])[A-Za-z0-9]{12,}\\b)", " "); for (String w : rest.split("[^A-Za-z]+")) if (w.length() > 0 && !NAMES.contains(w)) { bad("ENGLISH ON KOREAN SCREEN", v, "word " + w); break; } }
+    }
+}

@@ -1,0 +1,9 @@
+plugins { id 'java' }
+repositories { mavenCentral(); google() }
+configurations { native1 }
+dependencies {
+  implementation 'org.robolectric:robolectric:4.16'
+  implementation 'junit:junit:4.13.2'
+  native1('org.robolectric:android-all-instrumented:15-robolectric-13954326-i7') { transitive=false }
+}
+task libs { doLast { def d=file(project.property('to')); d.mkdirs(); copy { from configurations.runtimeClasspath; into d } } }

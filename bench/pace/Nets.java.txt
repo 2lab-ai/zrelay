@@ -1,0 +1,95 @@
+    interface Setup { long[] go(Cell c); }
+    static long[] measure(Cell c, long lasts) {
+        c.small = 0; c.sent = 0; c.run(lasts);
+        long[] all = Arrays.copyOf(c.trips, c.small); Arrays.sort(all);
+        return new long[]{(all[all.length / 2] - (long) c.base) / MS, (long) (100 * c.sent / c.rate / lasts * SECOND)};
+    }
+    static String[] KINDS = {"TCP", "UDP", "mixed"};
+    static final java.util.List<java.util.function.Supplier<String>> jobs = new java.util.ArrayList<>();
+    // Every line: group | cell | worst middle above the round trip | least share
+    static void cell(String group, String name, double mbit, int uploads, int kind, int seeds, Setup s) {
+        if (kind == 2 && uploads == 1) return;
+        jobs.add(() -> {
+            long worst = 0, least = 1000;
+            for (int seed = 1; seed <= seeds; seed++) {
+                Cell c = new Cell(mbit, uploads, seed); c.flows = kind == 0 ? 0 : kind == 1 ? uploads : uploads / 2;
+                long[] v = s.go(c); worst = Math.max(worst, v[0]); least = Math.min(least, v[1]);
+            }
+            return group + "|" + name + ", uploads " + uploads + " " + KINDS[kind] + "|" + worst + "|" + least;
+        });
+    }
+    public static void main(String[] args) {
+        int S = 5;
+        if (args.length > 0 && args[0].equals("far")) {
+            for (int kind = 0; kind < 4; kind++) for (int from : new int[]{30, 900}) for (int far : new int[]{1100, 1500, 1900, 2100, 2500, 3200}) {
+                int k = kind; long[] use = new long[60], line = new long[60];
+                java.util.stream.IntStream.range(0, 60).parallel().forEach(i -> {
+                    Cell c = new Cell(20, 4, i + 1); c.flows = k == 1 ? 4 : k == 3 ? 2 : 0; c.blind = k == 2; c.window = 8 << 20; c.room = 1 << 20; c.base = from * MS; c.run(40 * SECOND); c.base = far * MS; c.run(120 * SECOND);
+                    long[] v = measure(c, 40 * SECOND); line[i] = v[0]; use[i] = v[1]; });
+                Arrays.sort(use); Arrays.sort(line);
+                System.out.printf("%s %d -> %d: use worst %d p10 %d mid %d | line mid %d worst %d%n", new String[]{"TCP", "UDP", "blind", "mix"}[k], from, far, use[0], use[6], use[30], line[30], line[59]);
+            }
+            return;
+        }
+        if (args.length > 0 && args[0].equals("r")) {
+            for (int kind = 0; kind < 4; kind++) for (int far : new int[]{100, 300, 600}) {
+                int[] b = new int[100]; int k = kind;
+                java.util.stream.IntStream.range(0, 100).parallel().forEach(i -> {
+                    Cell c = new Cell(20, 4, i + 1); c.room = 1 << 20; c.window = 4 << 20; c.flows = k == 1 ? 4 : k == 3 ? 2 : 0; c.blind = k == 2; c.run(20 * SECOND); c.base = far * MS;
+                    int t = 0; for (int good = 0; t < 180 && good < 4; t++) { c.sent = 0; c.small = 0; c.run(500 * MS); good = c.sent / c.rate * 2 > .7 ? good + 1 : 0; }
+                    b[i] = t - 4; });
+                Arrays.sort(b); System.out.printf("%s 30 -> %d ms: middle %.1f s, 90%% %.1f s, most %.1f s%n", new String[]{"TCP", "UDP", "no receipts", "mixed"}[k], far, b[50] / 2., b[90] / 2., b[99] / 2.);
+            }
+            for (int kind = 0; kind < 4; kind++) for (double to : new double[]{2, 4, 8}) {
+                int[] b = new int[100]; int k = kind;
+                java.util.stream.IntStream.range(0, 100).parallel().forEach(i -> {
+                    Cell c = new Cell(20, 4, i + 1); c.room = 1 << 20; c.flows = k == 1 ? 4 : k == 3 ? 2 : 0; c.blind = k == 2; c.run(20 * SECOND); c.rate = to * MBIT;
+                    int t = 0; for (int good = 0; t < 360 && good < 4; t++) { c.sent = 0; c.small = 0; c.run(500 * MS); long[] all = Arrays.copyOf(c.trips, c.small); Arrays.sort(all); good = all.length > 0 && all[all.length / 2] < 130 * MS ? good + 1 : 0; }
+                    b[i] = t - 4; });
+                Arrays.sort(b); System.out.printf("%s 20 -> %.0f Mbit/s: middle %.1f s, 90%% %.1f s, most %.1f s%n", new String[]{"TCP", "UDP", "no receipts", "mixed"}[k], to, b[50] / 2., b[90] / 2., b[99] / 2.);
+            }
+            return;
+        }
+        if (args.length > 0) {
+            for (double mbit : new double[]{4, 20}) for (int uploads : new int[]{1, 3, 8}) for (int kind = 0; kind < 3; kind++) {
+                if (kind == 2 && uploads == 1) continue;
+                int k = kind; double[][] v = new double[3][100];
+                java.util.stream.IntStream.range(0, 100).parallel().forEach(i -> {
+                    Cell c = new Cell(mbit, uploads, i + 1); c.flows = k == 0 ? 0 : k == 1 ? uploads : uploads / 2; c.unsteady = true; c.run(10 * SECOND); c.small = 0; c.sent = 0; c.run(120 * SECOND);
+                    long[] all = Arrays.copyOf(c.trips, c.small); Arrays.sort(all); v[0][i] = all[all.length / 2] / MS; v[1][i] = all[all.length * 9 / 10] / MS; v[2][i] = 100 * c.sent / c.rate / 120;
+                });
+                for (double[] x : v) Arrays.sort(x);
+                System.out.printf("%2.0f Mbit/s, uploads %d %s: middle %3.0f (worst 5%% %3.0f), 90%% within %3.0f (worst 5%% %3.0f), used %2.0f%% (worst 5%% %2.0f%%)%n", mbit, uploads, KINDS[k], v[0][50], v[0][95], v[1][50], v[1][95], v[2][50], v[2][5]);
+            }
+            return;
+        }
+        for (int kind = 0; kind < 3; kind++) {
+            String k = " " + KINDS[kind];
+            for (int room : new int[]{128, 256, 512, 1024, 2048}) for (double mbit : new double[]{1, 1.5, 2, 3, 4, 8, 20}) for (int uploads : new int[]{1, 4, 12})
+                cell("start" + k, mbit + " Mbit/s, queue " + room + "K", mbit, uploads, kind, S, c -> { c.room = room << 10; c.run(90 * SECOND); return measure(c, 30 * SECOND); });
+            for (int from : new int[]{20, 50}) for (int room : new int[]{256, 1220, 3000}) for (double to : new double[]{1, 1.5, 2, 3, 4, 8}) for (int uploads : new int[]{1, 4, 8})
+                cell("slower" + k, from + " -> " + to + ", queue " + room + "K", from, uploads, kind, S, c -> { c.room = room << 10; c.run(20 * SECOND); c.rate = to * MBIT; c.run(70 * SECOND); return measure(c, 30 * SECOND); });
+            for (double mbit : new double[]{4, 20, 50}) for (int room : new int[]{256, 1024, 2048}) for (int far : new int[]{100, 300, 600, 1000}) for (int uploads : new int[]{1, 4})
+                cell("longer way" + k, mbit + " Mbit/s, queue " + room + "K, " + far + " ms", mbit, uploads, kind, S, c -> { c.room = room << 10; c.window = 4 << 20; c.run(20 * SECOND); c.base = far * MS; c.run(12 * SECOND); return measure(c, 30 * SECOND); });
+            for (int from : new int[]{20, 50}) for (int room : new int[]{0, 1220}) for (double part : new double[]{.6, .4, .2, .1}) for (int far : new int[]{100, 300}) for (int uploads : new int[]{1, 4, 8})
+                cell("slower and longer" + k, from + " x " + part + ", queue " + (room == 0 ? "0.5 s" : room + "K") + ", " + far + " ms", from, uploads, kind, S, c -> { c.room = room == 0 ? c.rate / 2 : room << 10; c.run(20 * SECOND); c.rate = from * part * MBIT; c.base = far * MS; if (room == 0) c.room = c.rate / 2; c.run(60 * SECOND); return measure(c, 30 * SECOND); });
+        }
+        for (int kind = 0; kind < 4; kind++) { int k = kind; String n = new String[]{" TCP", " UDP", " mixed", " no receipts"}[k];
+            for (double mbit : new double[]{2, 4, 20}) for (int room : new int[]{512, 1024, 2048})
+                cell("next to an upload of the phone" + n, mbit + " Mbit/s, queue " + room + "K", mbit, 3, k == 3 ? 0 : k, 4, c -> { c.blind = k == 3; c.room = room << 10; c.run(20 * SECOND); c.own = true; c.run(100 * SECOND); return measure(c, 180 * SECOND); });
+            for (int from : new int[]{30, 900}) for (int far : new int[]{1500, 1900, 2100, 2500, 3200})
+                cell("very long way" + n, from + " -> " + far + " ms", 20, 4, k == 3 ? 0 : k, 4, c -> { c.blind = k == 3; c.window = 8 << 20; c.room = 1 << 20; c.base = from * MS; c.run(40 * SECOND); c.base = far * MS; c.run(120 * SECOND); return measure(c, 40 * SECOND); });
+        }
+        for (int room : new int[]{256, 512, 1024, 2048}) for (int uploads : new int[]{1, 4, 12, 40}) {
+            for (double mbit : new double[]{1, 1.5, 2, 4}) cell("no receipts, start", mbit + " Mbit/s, queue " + room + "K", mbit, uploads, 0, 3, c -> { c.blind = true; c.room = room << 10; c.run(240 * SECOND); return measure(c, 30 * SECOND); });
+            for (double to : new double[]{1, 1.5, 2, 4}) cell("no receipts, slower", "20 -> " + to + ", queue " + room + "K", 20, uploads, 0, 3, c -> { c.blind = true; c.room = room << 10; c.run(20 * SECOND); c.rate = to * MBIT; c.run(240 * SECOND); return measure(c, 30 * SECOND); });
+        }
+        for (double mbit : new double[]{1, 1.5, 2, 3, 6, 20}) for (int uploads : new int[]{1, 4, 12, 24}) for (int kb : new int[]{128, 256, 512}) for (int room : new int[]{512, 1024, 2048}) {
+            if ((double) uploads * kb * 1024 > mbit * 125000 * 10) continue;
+            cell("stored already, TCP", mbit + " Mbit/s, " + kb + "K each, queue " + room + "K", mbit, uploads, 0, S, c -> {
+                c.room = room << 10; c.memory = kb << 10;
+                for (int i = 0; i < uploads; i++) { c.stored[i] = kb << 10; c.pace.count(c.now, 1, c.uploads[i]); }
+                c.run(60 * SECOND); return measure(c, 30 * SECOND); });
+        }
+        jobs.parallelStream().map(java.util.function.Supplier::get).collect(java.util.stream.Collectors.toList()).forEach(System.out::println);
+    }

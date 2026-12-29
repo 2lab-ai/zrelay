@@ -1,0 +1,181 @@
+//go:build darwin || linux
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.zx2c4.com/wireguard/tun"
+)
+
+// Apps with small socket buffers, small writes and requests one after the other.
+func TestSpeedSmall(t *testing.T) {
+	var up atomic.Int64
+	sink, source, echo := localTCP(t), localTCP(t), localTCP(t)
+	serve := func(l *net.TCPListener, f func(net.Conn)) {
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go f(c)
+			}
+		}()
+	}
+	serve(sink, func(c net.Conn) {
+		b := make([]byte, 256<<10)
+		for {
+			n, err := c.Read(b)
+			up.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	})
+	serve(source, func(c net.Conn) {
+		b := make([]byte, 256<<10)
+		for {
+			if _, err := c.Write(b); err != nil {
+				return
+			}
+		}
+	})
+	// Answers a request of 100 bytes with as many as it asks for.
+	serve(echo, func(c net.Conn) {
+		b := make([]byte, 100)
+		for {
+			if _, err := io.ReadFull(c, b); err != nil {
+				return
+			}
+			n, _ := strconv.Atoi(strings.TrimRight(string(b), "\x00"))
+			c.Write(make([]byte, n))
+		}
+	})
+	p := func(l *net.TCPListener) string { return strconv.Itoa(l.Addr().(*net.TCPAddr).Port) }
+	cmd := exec.Command("java", "-cp", os.Getenv("CLASSES"), "ai.twolab.relay.SpeedPhone", p(sink), p(source), p(echo))
+	cmd.Stderr = os.Stderr
+	out, _ := cmd.StdoutPipe()
+	in, _ := cmd.StdinPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { in.Close(); cmd.Process.Kill(); cmd.Wait() }()
+	var port, plain int
+	o := bufio.NewReader(out)
+	fmt.Fscan(o, &port, &plain)
+	go io.Copy(io.Discard, o)
+	sys := func(c string) {
+		f := strings.Fields(c)
+		if b, err := exec.Command(f[0], f[1:]...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", c, err, b)
+		}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	name := "utun"
+	if runtime.GOOS == "linux" {
+		name = "speedbench"
+	}
+	d, err := tun.CreateTUN(name, tunnelMTU)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	name, _ = d.Name()
+	d = speedDevice(d)
+	if runtime.GOOS == "linux" {
+		sys("ip addr add 198.18.0.1/32 dev " + name)
+		sys("ip link set " + name + " up")
+		sys("ip route add 1.1.1.1/32 dev " + name + " src 198.18.0.1")
+	} else {
+		sys("/sbin/ifconfig " + name + " inet 198.18.0.1 198.18.0.2 netmask 255.255.255.255 up")
+		sys("/sbin/route -n add -inet -host 1.1.1.1 -interface " + name)
+	}
+	go newPacketSession(ctx, relay{addr: speedLink(t, "127.0.0.1:"+strconv.Itoa(port), 5*time.Millisecond), muxCapacity: 32768, udpSource: true}).run(d)
+	time.Sleep(300 * time.Millisecond)
+	dial := func(port string, option, size int) net.Conn {
+		x := net.Dialer{Timeout: 5 * time.Second, Control: func(_, _ string, c syscall.RawConn) error {
+			return c.Control(func(fd uintptr) {
+				if size > 0 {
+					syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, option, size)
+				}
+			})
+		}}
+		c, err := x.Dial("tcp4", "1.1.1.1:"+port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	upload := func(what string, conns, write int) {
+		var all []net.Conn
+		for range conns {
+			c := dial("1", 0, 0)
+			all = append(all, c)
+			go func() {
+				b := make([]byte, write)
+				for {
+					if _, err := c.Write(b); err != nil {
+						return
+					}
+				}
+			}()
+		}
+		time.Sleep(700 * time.Millisecond)
+		a, start := up.Load(), time.Now()
+		time.Sleep(1500 * time.Millisecond)
+		fmt.Printf("R %s %.1f\n", what, float64(up.Load()-a)/1e6/time.Since(start).Seconds())
+		for _, c := range all {
+			c.Close()
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	download := func(what string, conns, size int) {
+		var got atomic.Int64
+		var all []net.Conn
+		for range conns {
+			c := dial("2", syscall.SO_RCVBUF, size)
+			all = append(all, c)
+			go func() {
+				b := make([]byte, 256<<10)
+				for {
+					n, err := c.Read(b)
+					got.Add(int64(n))
+					if err != nil {
+						return
+					}
+				}
+			}()
+		}
+		time.Sleep(700 * time.Millisecond)
+		a, start := got.Load(), time.Now()
+		time.Sleep(1500 * time.Millisecond)
+		fmt.Printf("R %s %.1f\n", what, float64(got.Load()-a)/1e6/time.Since(start).Seconds())
+		for _, c := range all {
+			c.Close()
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	upload("up1", 1, 256<<10)
+	upload("up4", 4, 256<<10)
+	upload("tiny100", 1, 100)
+	upload("tiny300", 1, 300)
+	download("buffer8k", 1, 8<<10)
+	download("buffer64k", 1, 64<<10)
+	download("down1", 1, 0)
+	download("down4", 4, 0)
+}

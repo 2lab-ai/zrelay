@@ -1,5 +1,7 @@
 Status: in-progress
 
+What is left and how to measure it: [speed/loop.md](speed/loop.md)
+
 # As fast as the way allows, and never slow for good
 
 ## User requests verbatim

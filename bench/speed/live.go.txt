@@ -1,0 +1,285 @@
+//go:build darwin || linux
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.zx2c4.com/wireguard/tun"
+)
+
+// speedLink carries bytes both ways with a fixed delay and no other limit.
+func speedLink(t *testing.T, to string, half time.Duration) string {
+	l := localTCP(t)
+	mine, port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port), strings.Split(to, ":")[1]
+	pump := func(dst, src *net.TCPConn, fix bool) {
+		type part struct {
+			b  []byte
+			at time.Time
+		}
+		ch := make(chan part, 1<<16)
+		go func() {
+			defer close(ch)
+			first := fix
+			for {
+				b := make([]byte, 64<<10)
+				n, err := src.Read(b)
+				if n > 0 {
+					b = b[:n]
+					if first {
+						b = []byte(strings.Replace(string(b), ":"+mine, ":"+port, -1))
+						first = false
+					}
+					ch <- part{b, time.Now().Add(half)}
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
+		for p := range ch {
+			if d := time.Until(p.at); d > 0 {
+				time.Sleep(d)
+			}
+			if _, err := dst.Write(p.b); err != nil {
+				break
+			}
+		}
+		dst.CloseWrite()
+	}
+	go func() {
+		for {
+			a, err := l.AcceptTCP()
+			if err != nil {
+				return
+			}
+			b, err := net.Dial("tcp4", to)
+			if err != nil {
+				a.Close()
+				continue
+			}
+			go pump(b.(*net.TCPConn), a, true)
+			go pump(a, b.(*net.TCPConn), false)
+		}
+	}()
+	return "127.0.0.1:" + mine
+}
+
+func speedCPU() float64 {
+	var u syscall.Rusage
+	syscall.Getrusage(syscall.RUSAGE_SELF, &u)
+	return time.Duration(u.Utime.Nano() + u.Stime.Nano()).Seconds()
+}
+
+func TestSpeedLive(t *testing.T) {
+	var up atomic.Int64
+	sink, source, echo := localTCP(t), localTCP(t), localTCP(t)
+	serve := func(l *net.TCPListener, f func(net.Conn)) {
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go f(c)
+			}
+		}()
+	}
+	serve(sink, func(c net.Conn) {
+		b := make([]byte, 256<<10)
+		for {
+			n, err := c.Read(b)
+			up.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	})
+	serve(source, func(c net.Conn) {
+		b := make([]byte, 256<<10)
+		for {
+			if _, err := c.Write(b); err != nil {
+				return
+			}
+		}
+	})
+	serve(echo, func(c net.Conn) { io.Copy(c, c) })
+	p := func(l *net.TCPListener) string { return strconv.Itoa(l.Addr().(*net.TCPAddr).Port) }
+	cmd := exec.Command("java", "-cp", os.Getenv("CLASSES"), "ai.twolab.relay.SpeedPhone", p(sink), p(source), p(echo))
+	cmd.Stderr = os.Stderr
+	out, _ := cmd.StdoutPipe()
+	in, _ := cmd.StdinPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { in.Close(); cmd.Process.Kill(); cmd.Wait() }()
+	var port, plain int
+	o := bufio.NewReader(out)
+	fmt.Fscan(o, &port, &plain)
+	go io.Copy(io.Discard, o)
+	const probe = "1.1.1.1"
+	sys := func(c string) {
+		f := strings.Fields(c)
+		if b, err := exec.Command(f[0], f[1:]...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", c, err, b)
+		}
+	}
+	for _, r := range strings.Split(os.Getenv("RTTS"), ",") {
+		rtt, _ := strconv.Atoi(r)
+		addr := "127.0.0.1:" + strconv.Itoa(port)
+		if rtt > 0 {
+			addr = speedLink(t, addr, time.Duration(rtt)*time.Millisecond/2)
+		}
+		ctx, stop := context.WithCancel(context.Background())
+		name := "utun"
+		if runtime.GOOS == "linux" {
+			name = "speedbench"
+		}
+		d, err := tun.CreateTUN(name, int(tunnelMTU))
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, _ = d.Name()
+		d = speedDevice(d)
+		if runtime.GOOS == "linux" {
+			sys("ip addr add 198.18.0.1/32 dev " + name)
+			sys("ip link set " + name + " up")
+			sys("ip route add " + probe + "/32 dev " + name + " src 198.18.0.1")
+		} else {
+			sys("/sbin/ifconfig " + name + " inet 198.18.0.1 198.18.0.2 netmask 255.255.255.255 up")
+			sys("/sbin/route -n add -inet -host " + probe + " -interface " + name)
+		}
+		go runPackets(ctx, d, relay{addr: addr, muxCapacity: 32768, udpSource: true})
+		time.Sleep(300 * time.Millisecond)
+		for _, down := range speedWays() {
+			for _, flows := range speedFlows() {
+				var got atomic.Int64
+				var conns []net.Conn
+				for range flows {
+					dst := ":1"
+					if down {
+						dst = ":2"
+					}
+					c, err := net.DialTimeout("tcp4", probe+dst, 10*time.Second)
+					if err != nil {
+						t.Fatal(err)
+					}
+					conns = append(conns, c)
+					go func() {
+						b := make([]byte, 256<<10)
+						for {
+							var n int
+							var err error
+							if down {
+								n, err = c.Read(b)
+								got.Add(int64(n))
+							} else {
+								_, err = c.Write(b)
+							}
+							if err != nil {
+								return
+							}
+						}
+					}()
+				}
+				n := &up
+				if down {
+					n = &got
+				}
+				time.Sleep(1500 * time.Millisecond)
+				load := speedLoad(cmd.Process.Pid)
+				a, t0, cpu := n.Load(), time.Now(), speedCPU()
+				var worst, sum time.Duration
+				count := 0
+				if e, err := net.DialTimeout("tcp4", probe+":3", 5*time.Second); err == nil {
+					b := make([]byte, 100)
+					for time.Since(t0) < 2*time.Second {
+						s := time.Now()
+						e.Write(b)
+						if _, err := io.ReadFull(e, b); err != nil {
+							break
+						}
+						took := time.Since(s)
+						worst, sum, count = max(worst, took), sum+took, count+1
+						time.Sleep(20 * time.Millisecond)
+					}
+					e.Close()
+				}
+				b, sec := n.Load(), time.Since(t0).Seconds()
+				mb := float64(b-a) / 1e6
+				way := "up"
+				if down {
+					way = "down"
+				}
+				fmt.Printf("R %s %d ms %d conn %.1f MB/s cpu %.1f ms/MB echo %.1f worst %.1f ms %s\n", way, rtt, flows, mb/sec, (speedCPU()-cpu)*1000/max(mb, 1), float64(sum.Microseconds())/1000/float64(max(count, 1)), float64(worst.Microseconds())/1000, load(sec))
+				for _, c := range conns {
+					c.Close()
+				}
+				time.Sleep(300 * time.Millisecond)
+			}
+		}
+		stop()
+		d.Close()
+		time.Sleep(300 * time.Millisecond)
+	}
+}
+
+func speedWays() []bool {
+	if os.Getenv("WAYS") == "up" {
+		return []bool{false}
+	}
+	if os.Getenv("WAYS") == "down" {
+		return []bool{true}
+	}
+	return []bool{false, true}
+}
+
+func speedFlows() []int {
+	if os.Getenv("FLOWS") == "1" {
+		return []int{1}
+	}
+	if os.Getenv("FLOWS") == "4" {
+		return []int{4}
+	}
+	return []int{1, 4}
+}
+
+// speedLoad watches the whole computer and the phone code for two seconds.
+func speedLoad(java int) func(sec float64) string {
+	used := func() float64 {
+		out, _ := exec.Command("ps", "-o", "time=", "-p", strconv.Itoa(java)).Output()
+		total := 0.0
+		for _, f := range strings.Split(strings.TrimSpace(string(out)), ":") {
+			v, _ := strconv.ParseFloat(f, 64)
+			total = total*60 + v
+		}
+		return total
+	}
+	before, idle := used(), make(chan string, 1)
+	go func() {
+		out, _ := exec.Command("top", "-l", "2", "-s", "2", "-n", "0").Output()
+		last := "?"
+		for _, l := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(l, "CPU usage:") {
+				last = strings.Fields(l)[6]
+			}
+		}
+		idle <- last
+	}()
+	return func(sec float64) string {
+		return fmt.Sprintf("java %.2f cores idle %s", (used()-before)/sec, <-idle)
+	}
+}
