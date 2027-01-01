@@ -51,7 +51,8 @@ func linuxUsesStub(conf string) bool {
 
 // The caller holds a newly created, non-persistent TUN. All changes live
 // on that device, so even process death drops the routes and per-link DNS.
-func setupRoutes(name string, p phone) (func() error, error) {
+func setupRoutes(target routeDevice, p phone) (func() error, error) {
+	name := target.name
 	if name != "zrelay0" || !networks().contains(p) {
 		return nil, osError{"Check the phone's Wi-Fi connection.", "휴대폰 Wi-Fi 연결을 확인하세요."}
 	}

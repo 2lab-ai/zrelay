@@ -879,12 +879,12 @@ func TestDesktopNamesTheLostLink(t *testing.T) {
 			d.helper = func(port, hash string) error {
 				host := d.sys.host()
 				routes, known := host.routes, host.links
-				host.routes = func(name string, p phone) (func() error, error) {
+				host.routes = func(target routeDevice, p phone) (func() error, error) {
 					if away.Load() && during == "routes" {
 						d.sys.links.Store(&linkTable{})
 						return nil, os.ErrExist
 					}
-					return routes(name, p)
+					return routes(target, p)
 				}
 				host.links = func() linkTable {
 					if away.Load() && during == "request" {

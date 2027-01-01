@@ -93,13 +93,32 @@ Closing or minimizing the window keeps the connection. The icon in the notificat
 | **Allow on your phone** | Tap **Allow once** only if the device code and the IP match on both screens. |
 | **Phone not found** | Turn on sharing and join the phone’s Wi-Fi on the laptop. If you changed phones, choose **Pair another phone**. |
 | **Reconnecting** or **Connecting** | Nothing at first. If it lasts, check that the phone is near and still sharing. |
-| **Network routes not set** or **DNS not set** | Turn off other VPNs. The laptop keeps trying. **Retry** shortens the wait. |
+| **Network routes not set** or **DNS not set** | Stay on the phone’s Wi-Fi. Check the message below the title, then choose **Retry**. If a VPN controls the route, disconnect it only if allowed. |
 | **Network adapter did not start** | Keep all files of the ZIP in one folder and turn off other VPNs. |
 | **Phone data limit reached** or **Phone cannot allow laptops now** | Raise the data limit, or start sharing again with **All apps** on. The laptop notices the change by itself. |
 | **Approval not confirmed** | An earlier approval can remain on this IP. Choose **Block → Unblock** for this laptop on the phone and allow the new request. |
 | **Blocked on the phone** | Tap **Unblock** for this laptop in zRelay on the phone, then **Retry**. |
 | **Windows permission needed** or **Laptop setup did not finish** | Choose **Retry** and allow `zRelay-Connect` when Windows asks. |
 | **Network settings not confirmed** | Choose **Retry**. While zRelay is still checking, the button is **Quit zRelay**, and the check goes on without the window. If the laptop is offline without zRelay, restart Windows. |
+
+**Windows route codes** · If the problem repeats, share the bracketed code only. In `[R05 IF23]`, R05 means that another VPN carries the traffic of this laptop. IF23 means its interface 23. To identify it, run `Get-NetAdapter -IncludeHidden -InterfaceIndex 23` in PowerShell with the number shown. An E number is the Windows error. A temporary adapter may already have closed.
+
+| Code | What zRelay was checking |
+|---|---|
+| R01–R02 | The Wi-Fi link and the route to the phone |
+| R03–R04 | The Wintun adapter and the Windows routing table |
+| R05–R06 | A VPN that carries the traffic, with a default route or a split one |
+| R07 | Existing DNS on the temporary adapter |
+| R08–R09 | IPv4 or IPv6 availability |
+| R10–R11 | IPv4 or IPv6 interface settings, including MTU |
+| R12–R13 | The temporary IPv4 or IPv6 address |
+| R14–R15 | Adding IPv4 or IPv6 routes |
+| R16 | Whether both DNS servers use the tunnel |
+| R17 | The adapter stopped while connected. zRelay connects again by itself |
+
+Hyper-V switches and virtual adapters that do not carry the traffic can stay on. If IPv6 is off on the laptop, zRelay carries IPv4 only. If only the IPv6 default route belongs to another virtual adapter, IPv6 keeps using that adapter and does not go through the phone.
+
+For web access while you check, quit zRelay and use the [PAC address](PROXY-SETUP.md#use-a-pac-url). Restore the original proxy settings before reconnecting all apps.
 
 The CLI is available as `zrelay-connect`. The Mac Wi-Fi setup scripts are in the ZIP.
 
@@ -472,13 +491,32 @@ Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하
 | **휴대폰에서 승인하세요** | 양쪽 화면의 기기 코드와 IP가 같을 때만 휴대폰에서 **한 번 승인**을 누르세요. |
 | **휴대폰을 찾지 못함** | 휴대폰에서 공유를 켜고 노트북을 그 Wi-Fi에 연결하세요. 휴대폰을 바꿨다면 **다른 휴대폰 등록**을 누르세요. |
 | **다시 연결 중** 또는 **연결 중** | 처음에는 기다리면 됩니다. 계속되면 휴대폰이 가까이 있고 공유 중인지 확인하세요. |
-| **네트워크 경로를 설정하지 못함** 또는 **DNS를 설정하지 못함** | 다른 VPN을 끄세요. 노트북은 계속 시도합니다. **다시 시도**를 누르면 기다리는 시간이 줄어듭니다. |
+| **네트워크 경로를 설정하지 못함** 또는 **DNS를 설정하지 못함** | 휴대폰 Wi-Fi 연결을 유지하세요. 제목 아래의 안내를 확인한 뒤 **다시 시도**를 누르세요. VPN이 경로를 사용한다면 허용되는 경우에만 잠시 연결을 해제하세요. |
 | **네트워크 어댑터가 시작되지 않음** | ZIP의 파일을 모두 한 폴더에 두고 다른 VPN을 끄세요. |
 | **휴대폰 데이터 한도 도달** 또는 **휴대폰에서 승인할 수 없음** | 데이터 한도를 늘리거나 **모든 앱**을 켜고 공유를 다시 시작하세요. 노트북이 바뀐 설정을 자동으로 알아차립니다. |
 | **승인을 확인하지 못함** | 이 IP에 이전 승인이 남아 있을 수 있습니다. 휴대폰에서 이 노트북을 **차단**했다가 **차단 해제**한 뒤 새 요청을 승인하세요. |
 | **휴대폰에서 차단됨** | 휴대폰의 zRelay에서 이 노트북의 **차단 해제**를 누른 뒤 **다시 시도**하세요. |
 | **Windows 권한 필요** 또는 **노트북 설정이 끝나지 않음** | **다시 시도**를 누르고 Windows가 물으면 `zRelay-Connect`를 허용하세요. |
 | **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. 아직 확인하는 중이면 버튼이 **zRelay 종료**이고, 종료해도 확인은 계속됩니다. zRelay 없이도 인터넷이 안 되면 Windows를 다시 시작하세요. |
+
+**Windows 경로 코드** · 문제가 반복되면 대괄호 안의 코드만 알려주세요. 예를 들어 `[R05 IF23]`은 23번 어댑터의 다른 VPN이 이 노트북의 인터넷을 쓰고 있다는 뜻입니다. PowerShell에서 `Get-NetAdapter -IncludeHidden -InterfaceIndex 23`의 23을 표시된 번호로 바꿔 실행하면 어떤 어댑터인지 알 수 있습니다. E 뒤의 숫자는 Windows 오류 번호입니다. 임시 어댑터는 오류가 표시될 때 이미 종료돼 조회되지 않을 수 있습니다.
+
+| 코드 | zRelay가 확인하거나 설정하던 항목 |
+|---|---|
+| R01–R02 | Wi-Fi 연결과 휴대폰으로 가는 경로 |
+| R03–R04 | Wintun 어댑터와 Windows 경로 목록 |
+| R05–R06 | 기본 경로 또는 나뉜 기본 경로로 인터넷을 쓰는 VPN |
+| R07 | 임시 어댑터에 이미 설정된 DNS |
+| R08–R09 | IPv4 또는 IPv6 사용 가능 여부 |
+| R10–R11 | MTU를 포함한 IPv4 또는 IPv6 설정 |
+| R12–R13 | 임시 IPv4 또는 IPv6 주소 |
+| R14–R15 | IPv4 또는 IPv6 경로 추가 |
+| R16 | 두 DNS 서버로 가는 트래픽이 모두 터널을 사용하는지 여부 |
+| R17 | 연결 중에 어댑터가 멈춤. zRelay가 스스로 다시 연결합니다 |
+
+Hyper-V 스위치나 인터넷에 쓰이지 않는 가상 어댑터는 켜 두어도 됩니다. 노트북에서 IPv6를 꺼 두었다면 IPv4만 연결합니다. IPv6 기본 경로만 다른 가상 어댑터에 있다면 IPv6는 휴대폰을 거치지 않고 그 어댑터를 계속 사용합니다.
+
+점검 중 웹이 필요하다면 zRelay를 종료하고 [PAC 주소](PROXY-SETUP.ko.md#pac-주소로-연결하기)를 쓰세요. 모든 앱을 다시 연결하기 전에 프록시 설정을 원래대로 복원하세요.
 
 CLI는 `zrelay-connect`로 실행할 수 있습니다. Mac Wi-Fi 자동 설정 스크립트는 ZIP에 있습니다.
 

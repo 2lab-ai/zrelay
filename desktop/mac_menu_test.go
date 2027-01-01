@@ -93,8 +93,8 @@ func newMenuTest(t *testing.T, saved string) *menuTest {
 						return invalidProof, 0
 					}
 				}
-				host.routes = func(name string, p phone) (func() error, error) {
-					restore, err := routes(name, p)
+				host.routes = func(target routeDevice, p phone) (func() error, error) {
+					restore, err := routes(target, p)
 					if err != nil {
 						return nil, err
 					}

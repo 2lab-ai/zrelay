@@ -108,7 +108,7 @@ func (f *stubHost) host() tunnelHost {
 			f.sessions <- s
 			return s
 		},
-		routes: func(string, phone) (func() error, error) {
+		routes: func(routeDevice, phone) (func() error, error) {
 			if err := failure(&f.routeError); err != nil {
 				return nil, err
 			}

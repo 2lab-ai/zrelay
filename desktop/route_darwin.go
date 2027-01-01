@@ -52,7 +52,8 @@ func macRunTool(path string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func setupRoutes(name string, p phone) (func() error, error) {
+func setupRoutes(target routeDevice, p phone) (func() error, error) {
+	name := target.name
 	addr, err := netip.ParseAddr(p.host)
 	if os.Geteuid() != 0 || !macUTUN.MatchString(name) || err != nil || !addr.Is4() || !addr.IsPrivate() || p.link.index < 1 || !networks().contains(p) {
 		return nil, macConflict
