@@ -1,5 +1,7 @@
 package main
 
+import "github.com/2lab-ai/zrelay/desktop/internal/winroute"
+
 // words is one text in both languages.
 type words struct{ en, ko string }
 
@@ -29,7 +31,28 @@ var (
 	allowConnect   = words{"Allow zRelay-Connect when Windows asks.", "Windows가 물으면 zRelay-Connect를 허용하세요."}
 	noReply        = words{"No reply", "응답 없음"}
 	nearAndSharing = words{"Check that the phone is near and still sharing.", "휴대폰이 가까이 있고 공유 중인지 확인하세요."}
+	routeSentence  = words{"Check the phone’s Wi-Fi link and other VPN routes.", "휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요."}
 )
+
+// Each stage adds a specific action to the same retried laptop error.
+var routeNotes = map[string]words{
+	winroute.Link:           {"Rejoin the phone’s Wi-Fi.", "휴대폰 Wi-Fi에 다시 연결하세요."},
+	winroute.Peer:           {"Check which adapter reaches the phone.", "휴대폰으로 연결되는 어댑터를 확인하세요."},
+	winroute.Adapter:        {"Restart zRelay to reopen the Wintun adapter.", "Wintun 어댑터를 다시 열려면 zRelay를 재시작하세요."},
+	winroute.Table:          {"Check Windows routes with Get-NetRoute.", "PowerShell에서 Get-NetRoute로 경로를 확인하세요."},
+	winroute.VirtualDefault: {"Check the virtual adapter’s default route.", "가상 어댑터의 기본 경로를 확인하세요."},
+	winroute.SplitDefault:   {"Check for a VPN that splits the default route.", "기본 경로를 나눠 쓰는 VPN이 있는지 확인하세요."},
+	winroute.Resolver:       {"Check IPv4 DNS on the zRelay adapter.", "zRelay 어댑터의 IPv4 DNS를 확인하세요."},
+	winroute.Interface4:     {"Check that IPv4 is enabled on zRelay.", "zRelay 어댑터에서 IPv4가 켜져 있는지 확인하세요."},
+	winroute.Interface6:     {"Check that IPv6 is enabled on zRelay.", "zRelay 어댑터에서 IPv6가 켜져 있는지 확인하세요."},
+	winroute.Config4:        {"Check IPv4 settings and MTU on zRelay.", "zRelay 어댑터의 IPv4 설정과 MTU를 확인하세요."},
+	winroute.Config6:        {"Check IPv6 settings and MTU on zRelay.", "zRelay 어댑터의 IPv6 설정과 MTU를 확인하세요."},
+	winroute.Address4:       {"Check for a conflicting IPv4 address.", "다른 어댑터와 IPv4 주소가 겹치는지 확인하세요."},
+	winroute.Address6:       {"Check for a conflicting IPv6 address.", "다른 어댑터와 IPv6 주소가 겹치는지 확인하세요."},
+	winroute.Route4:         {"Check for conflicting IPv4 routes.", "충돌하는 IPv4 경로가 있는지 확인하세요."},
+	winroute.Route6:         {"Check for conflicting IPv6 routes.", "충돌하는 IPv6 경로가 있는지 확인하세요."},
+	winroute.DNSPath:        {"Check the routes to both DNS servers.", "두 DNS 서버로 가는 경로를 확인하세요."},
+}
 
 // What is known when the engine has not confirmed that it restored the
 // network settings.
@@ -119,7 +142,7 @@ var reasons = []reason{
 		engine: []words{{"The network helper is not responding. Trying again.", "네트워크 도우미가 응답하지 않습니다. 다시 시도하고 있습니다."}},
 		hop:    hopLaptop, word: noReply, helper: true,
 	}, {
-		engine: []words{{"Check the phone’s Wi-Fi link and other VPN routes.", "휴대폰 Wi-Fi 연결과 다른 VPN 경로를 확인하세요."}},
+		engine: []words{routeSentence},
 		hop:    hopLaptop, action: actRetry, retried: true, helper: true,
 		title: words{"Network routes not set", "네트워크 경로를 설정하지 못함"},
 		note:  words{"Turn off other VPNs and stay on the phone’s Wi-Fi.", "다른 VPN을 끄고 휴대폰 Wi-Fi 연결을 유지하세요."},
@@ -177,6 +200,16 @@ var explained = func() map[string]*reason {
 func explain(sentence string) reason {
 	if r := explained[sentence]; r != nil {
 		return *r
+	}
+	if base, d, ok := winroute.Split(sentence); ok && (base == routeSentence.en || base == routeSentence.ko) {
+		r := *explained[base]
+		if note, known := routeNotes[d.Stage]; known {
+			r.note = note
+		}
+		suffix := " " + d.String()
+		r.note.en += suffix
+		r.note.ko += suffix
+		return r
 	}
 	return reason{}
 }

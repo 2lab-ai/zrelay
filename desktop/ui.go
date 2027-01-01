@@ -6,6 +6,8 @@ import (
 	"io"
 	"runtime"
 	"strings"
+
+	"github.com/2lab-ai/zrelay/desktop/internal/winroute"
 )
 
 // The front end owns the child's stdin. Closing it ends the session, even if
@@ -112,6 +114,9 @@ func menuFailureDetail(line string, fallback error) error {
 	case "failure routes":
 		return errTunnelRoutes
 	default:
+		if base, detail, ok := winroute.Split(line); ok && base == "failure routes" {
+			return fmt.Errorf("%w %s", errTunnelRoutes, detail)
+		}
 		return fallback
 	}
 }

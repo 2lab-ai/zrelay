@@ -337,6 +337,13 @@ func networkHelper(port, hash string) error {
 	return systemTunnels().run(ctx, c, in, v)
 }
 
+// Keep the opened device with its name. On Windows the handle identifies
+// the new Wintun adapter even before it appears in the OS name listing.
+type routeDevice struct {
+	name   string
+	device tun.Device
+}
+
 // tunnelHost is everything one tunnel needs from the operating system and
 // the phone. The helper process always uses systemTunnels.
 type tunnelHost struct {
@@ -345,7 +352,7 @@ type tunnelHost struct {
 	capabilities func(context.Context, phone) (capacity int, udpSource, approved bool)
 	open         func() (tun.Device, error)
 	session      func(context.Context, relay) *packetSession
-	routes       func(string, phone) (restore func() error, err error)
+	routes       func(routeDevice, phone) (restore func() error, err error)
 	primary      func(context.Context, string, phone) (restore func() error, healthy func() bool, err error)
 	ticks        func() (<-chan time.Time, func())
 }
@@ -511,7 +518,7 @@ func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control *con
 	ended := make(chan error, 1)
 	packets := host.session(session, r)
 	go func() { ended <- packets.run(device) }()
-	restore, err := host.routes(name, p)
+	restore, err := host.routes(routeDevice{name, device}, p)
 	if err != nil {
 		return err
 	}
