@@ -597,24 +597,49 @@ func TestLiveWindowsSession(t *testing.T) {
 		a.quit()
 	})
 	step("the cable is behind a Hyper-V switch", func(t *testing.T) {
-		t.Log(powershell(t, `Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | % { $p=Get-ItemProperty $_.PSPath; "$($_.PSChildName) | $($p.DriverDesc) | $($p.ComponentId) | $($p.MatchingDeviceId) | $($p.InfPath) | $($p.InfSection) | $($p.DeviceInstanceID) | $($p.NetCfgInstanceId)" }`))
-		luid, err := winipcfg.LUIDFromIndex(link)
+		hop := netip.MustParseAddr(host)
+		cable, err := winipcfg.LUIDFromIndex(link)
 		if err != nil {
 			t.Fatal(err)
 		}
-		iface, err := luid.Interface()
+		iface, err := cable.Interface()
+		if err != nil || !hyperVSwitch(iface) {
+			t.Fatal("not recognized", err)
+		}
+		router := liveRouter(t, before)
+		device, err := openDevice()
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("%s type %d medium %d/%d access %d flags %b", iface.InterfaceGUID.String(), iface.Type, iface.MediaType, iface.PhysicalMediumType, iface.AccessType, iface.InterfaceAndOperStatusFlags)
-		if !hyperVSwitch(iface.InterfaceGUID) {
-			t.Error("not recognized")
+		defer device.Close()
+		// The cable wins over the network of the phone, and zRelay over both.
+		all := netip.MustParsePrefix("0.0.0.0/0")
+		ip, err := cable.IPInterface(windows.AF_INET)
+		if err != nil {
+			t.Fatal(err)
 		}
-		other, remove := liveAdapter(t, "Other VPN")
-		defer remove()
-		vpn, err := other.Interface()
-		if err != nil || hyperVSwitch(vpn.InterfaceGUID) {
-			t.Error("a VPN adapter passes for a switch", err)
+		fast := *ip
+		fast.UseAutomaticMetric, fast.Metric = false, 1
+		if err := fast.Set(); err != nil {
+			t.Fatal(err)
+		}
+		defer ip.Set()
+		if err := cable.AddRoute(all, hop, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer cable.DeleteRoute(all, hop)
+		if got := liveBest(t, "1.1.1.1"); got != link {
+			t.Fatalf("the cable is not preferred: %d", got)
+		}
+		restore, err := setupRoutes(routeDevice{"zRelay", device}, router)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := liveBest(t, "1.1.1.1"); got == link || got == before {
+			t.Errorf("interface %d has the traffic", got)
+		}
+		if err := restore(); err != nil {
+			t.Fatal(err)
 		}
 	})
 	step("Wi-Fi goes away and returns", func(t *testing.T) {

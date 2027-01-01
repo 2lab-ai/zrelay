@@ -12,6 +12,21 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// liveRouter takes the router on the default interface for a phone.
+func liveRouter(t *testing.T, index uint32) phone {
+	t.Helper()
+	links := networks()
+	for link := range links {
+		for _, ip := range gatewayCandidates(context.Background())[link.index] {
+			if p := (phone{host: ip.String(), link: link}); uint32(link.index) == index && links.contains(p) {
+				return p
+			}
+		}
+	}
+	t.Fatal("no private router on the default interface")
+	return phone{}
+}
+
 // The router of this computer stands in for the phone. Each round opens a new
 // Wintun adapter and sends the traffic of the computer into it for a moment, so
 // this only runs where ZRELAY_LIVE_ROUTES is set, next to wintun.dll.
@@ -28,18 +43,7 @@ func TestLiveWindowsRoutes(t *testing.T) {
 		return index
 	}
 	before := best("1.1.1.1")
-	var p phone
-	links := networks()
-	for link := range links {
-		for _, ip := range gatewayCandidates(context.Background())[link.index] {
-			if q := (phone{host: ip.String(), link: link}); uint32(link.index) == before && links.contains(q) {
-				p = q
-			}
-		}
-	}
-	if p.host == "" {
-		t.Fatal("no private router on the default interface")
-	}
+	p := liveRouter(t, before)
 	for round := range 5 {
 		func() {
 			device, err := openDevice()

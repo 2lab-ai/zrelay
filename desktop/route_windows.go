@@ -9,7 +9,6 @@ import (
 
 	"github.com/2lab-ai/zrelay/desktop/internal/winroute"
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
@@ -64,7 +63,7 @@ func windowsRoutePreflight(tun winipcfg.LUID, phoneIndex uint32) (ipv6 bool, err
 			route.ordinary = row.InterfaceIndex == phoneIndex ||
 				iface.InterfaceAndOperStatusFlags&winipcfg.IAOSFHardwareInterface != 0 ||
 				iface.TunnelType == winipcfg.TunnelTypeTeredo || iface.TunnelType == winipcfg.TunnelType6to4 ||
-				hyperVSwitch(iface.InterfaceGUID)
+				hyperVSwitch(iface)
 		}
 		routes = append(routes, route)
 	}
@@ -83,32 +82,11 @@ func windowsRoutePreflight(tun winipcfg.LUID, phoneIndex uint32) (ipv6 bool, err
 	return ipv6, nil
 }
 
-const networkAdapters = `SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}`
-
 // hyperVSwitch recognizes the adapter through which Windows itself uses a
-// Hyper-V switch. It stands for the physical adapter behind the switch. The
-// driver ID does not depend on the language, and only administrators can
-// write this key.
-func hyperVSwitch(guid windows.GUID) bool {
-	class, err := registry.OpenKey(registry.LOCAL_MACHINE, networkAdapters, registry.ENUMERATE_SUB_KEYS)
-	if err != nil {
-		return false
-	}
-	defer class.Close()
-	names, _ := class.ReadSubKeyNames(-1)
-	for _, name := range names {
-		key, err := registry.OpenKey(class, name, registry.QUERY_VALUE)
-		if err != nil {
-			continue
-		}
-		id, _, _ := key.GetStringValue("NetCfgInstanceId")
-		driver, _, _ := key.GetStringValue("ComponentId")
-		key.Close()
-		if strings.EqualFold(id, guid.String()) {
-			return strings.EqualFold(driver, "vms_mp")
-		}
-	}
-	return false
+// Hyper-V switch. It stands for the physical adapter behind the switch. Not
+// all of them have a driver entry, and every language keeps this product name.
+func hyperVSwitch(iface *winipcfg.MibIfRow2) bool {
+	return iface.Type == winipcfg.IfTypeEthernetCSMACD && strings.Contains(iface.Description(), "Hyper-V")
 }
 
 // windowsIPv6Off is true if no connected network of this laptop uses IPv6.
