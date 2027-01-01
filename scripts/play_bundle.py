@@ -33,8 +33,8 @@ def manifest(xml, profile="release"):
     app = root.find("application")
     require(root.get("package") == "ai.twolab.relay", "unexpected package name")
     version = "1.4.1-qa" if profile == "qa" else "1.4.1"
-    require(root.get(ANDROID + "versionCode") == "1147" and
-            root.get(ANDROID + "versionName") == version, "expected " + version + " (1147)")
+    require(root.get(ANDROID + "versionCode") == "1148" and
+            root.get(ANDROID + "versionName") == version, "expected " + version + " (1148)")
     require(sdk is not None and sdk.get(ANDROID + "minSdkVersion") == "30" and
             sdk.get(ANDROID + "targetSdkVersion") == "36", "expected min SDK 30 and target SDK 36")
     require(app is not None, "missing application")
@@ -197,7 +197,7 @@ def verify(path, xml, config, profile="release"):
                 "unexpected native library inventory")
         for name, abi in LIBS.items():
             elf(bundle.read("base/" + name), abi)
-    print("Bundle checks OK · " + profile + " · ai.twolab.relay (1147) · SDK 30/36 · 4 ABIs · 16 KiB ELF and config")
+    print("Bundle checks OK · " + profile + " · ai.twolab.relay (1148) · SDK 30/36 · 4 ABIs · 16 KiB ELF and config")
     print("These checks do not authenticate any signature or test generated split APKs.")
 
 

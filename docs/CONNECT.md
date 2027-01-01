@@ -101,19 +101,22 @@ Closing or minimizing the window keeps the connection. The icon in the notificat
 | **Windows permission needed** or **Laptop setup did not finish** | Choose **Retry** and allow `zRelay-Connect` when Windows asks. |
 | **Network settings not confirmed** | Choose **Retry**. While zRelay is still checking, the button is **Quit zRelay**, and the check goes on without the window. If the laptop is offline without zRelay, restart Windows. |
 
-**Windows route codes** · If the problem repeats, share the bracketed code only. In `[R05 IF23]`, R05 means an active virtual adapter has a default route. IF23 means interface 23. To identify it, run `Get-NetAdapter -IncludeHidden -InterfaceIndex 23` in PowerShell with the number shown. An E number is the Windows error. A temporary adapter may already have closed.
+**Windows route codes** · If the problem repeats, share the bracketed code only. In `[R05 IF23]`, R05 means that another VPN carries the traffic of this laptop. IF23 means its interface 23. To identify it, run `Get-NetAdapter -IncludeHidden -InterfaceIndex 23` in PowerShell with the number shown. An E number is the Windows error. A temporary adapter may already have closed.
 
 | Code | What zRelay was checking |
 |---|---|
 | R01–R02 | The Wi-Fi link and the route to the phone |
 | R03–R04 | The Wintun adapter and the Windows routing table |
-| R05–R06 | A virtual default route or a split default route |
+| R05–R06 | A VPN that carries the traffic, with a default route or a split one |
 | R07 | Existing DNS on the temporary adapter |
 | R08–R09 | IPv4 or IPv6 availability |
 | R10–R11 | IPv4 or IPv6 interface settings, including MTU |
 | R12–R13 | The temporary IPv4 or IPv6 address |
 | R14–R15 | Adding IPv4 or IPv6 routes |
 | R16 | Whether both DNS servers use the tunnel |
+| R17 | The adapter stopped while connected. zRelay connects again by itself |
+
+Hyper-V switches and virtual adapters that do not carry the traffic can stay on. If IPv6 is off on the laptop, zRelay carries IPv4 only. If only the IPv6 default route belongs to another virtual adapter, IPv6 keeps using that adapter and does not go through the phone.
 
 For web access while you check, quit zRelay and use the [PAC address](PROXY-SETUP.md#use-a-pac-url). Restore the original proxy settings before reconnecting all apps.
 
@@ -496,19 +499,22 @@ Homebrew에서 `No available formula` 오류가 나거나 `zwallet`을 추천하
 | **Windows 권한 필요** 또는 **노트북 설정이 끝나지 않음** | **다시 시도**를 누르고 Windows가 물으면 `zRelay-Connect`를 허용하세요. |
 | **네트워크 설정 복구를 확인하지 못함** | **다시 시도**를 누르세요. 아직 확인하는 중이면 버튼이 **zRelay 종료**이고, 종료해도 확인은 계속됩니다. zRelay 없이도 인터넷이 안 되면 Windows를 다시 시작하세요. |
 
-**Windows 경로 코드** · 문제가 반복되면 대괄호 안의 코드만 알려주세요. 예를 들어 `[R05 IF23]`은 23번 가상 어댑터에 기본 경로가 있다는 뜻입니다. PowerShell에서 `Get-NetAdapter -IncludeHidden -InterfaceIndex 23`의 23을 표시된 번호로 바꿔 실행하면 어떤 어댑터인지 알 수 있습니다. E 뒤의 숫자는 Windows 오류 번호입니다. 임시 어댑터는 오류가 표시될 때 이미 종료돼 조회되지 않을 수 있습니다.
+**Windows 경로 코드** · 문제가 반복되면 대괄호 안의 코드만 알려주세요. 예를 들어 `[R05 IF23]`은 23번 어댑터의 다른 VPN이 이 노트북의 인터넷을 쓰고 있다는 뜻입니다. PowerShell에서 `Get-NetAdapter -IncludeHidden -InterfaceIndex 23`의 23을 표시된 번호로 바꿔 실행하면 어떤 어댑터인지 알 수 있습니다. E 뒤의 숫자는 Windows 오류 번호입니다. 임시 어댑터는 오류가 표시될 때 이미 종료돼 조회되지 않을 수 있습니다.
 
 | 코드 | zRelay가 확인하거나 설정하던 항목 |
 |---|---|
 | R01–R02 | Wi-Fi 연결과 휴대폰으로 가는 경로 |
 | R03–R04 | Wintun 어댑터와 Windows 경로 목록 |
-| R05–R06 | 가상 어댑터의 기본 경로 또는 나뉜 기본 경로 |
+| R05–R06 | 기본 경로 또는 나뉜 기본 경로로 인터넷을 쓰는 VPN |
 | R07 | 임시 어댑터에 이미 설정된 DNS |
 | R08–R09 | IPv4 또는 IPv6 사용 가능 여부 |
 | R10–R11 | MTU를 포함한 IPv4 또는 IPv6 설정 |
 | R12–R13 | 임시 IPv4 또는 IPv6 주소 |
 | R14–R15 | IPv4 또는 IPv6 경로 추가 |
 | R16 | 두 DNS 서버로 가는 트래픽이 모두 터널을 사용하는지 여부 |
+| R17 | 연결 중에 어댑터가 멈춤. zRelay가 스스로 다시 연결합니다 |
+
+Hyper-V 스위치나 인터넷에 쓰이지 않는 가상 어댑터는 켜 두어도 됩니다. 노트북에서 IPv6를 꺼 두었다면 IPv4만 연결합니다. IPv6 기본 경로만 다른 가상 어댑터에 있다면 IPv6는 휴대폰을 거치지 않고 그 어댑터를 계속 사용합니다.
 
 점검 중 웹이 필요하다면 zRelay를 종료하고 [PAC 주소](PROXY-SETUP.ko.md#pac-주소로-연결하기)를 쓰세요. 모든 앱을 다시 연결하기 전에 프록시 설정을 원래대로 복원하세요.
 

@@ -2,8 +2,6 @@ name: Connect on a real Windows network
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: ['claude/project-thread-h2ltcv']
 permissions:
   contents: read
 jobs:
