@@ -596,6 +596,37 @@ func TestLiveWindowsSession(t *testing.T) {
 		a.want("error", "[R06 IF")
 		a.quit()
 	})
+	step("the cable is behind a Hyper-V switch", func(t *testing.T) {
+		t.Log(powershell(t, `Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | % { $p=Get-ItemProperty $_.PSPath; "$($_.PSChildName) | $($p.DriverDesc) | $($p.ComponentId) | $($p.MatchingDeviceId) | $($p.InfPath) | $($p.InfSection) | $($p.DeviceInstanceID) | $($p.NetCfgInstanceId)" }`))
+		luid, err := winipcfg.LUIDFromIndex(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		iface, err := luid.Interface()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s type %d medium %d/%d access %d flags %b", iface.InterfaceGUID.String(), iface.Type, iface.MediaType, iface.PhysicalMediumType, iface.AccessType, iface.InterfaceAndOperStatusFlags)
+		if !hyperVSwitch(iface.InterfaceGUID) {
+			t.Error("not recognized")
+		}
+		other, remove := liveAdapter(t, "Other VPN")
+		defer remove()
+		vpn, err := other.Interface()
+		if err != nil || hyperVSwitch(vpn.InterfaceGUID) {
+			t.Error("a VPN adapter passes for a switch", err)
+		}
+	})
+	step("Wi-Fi goes away and returns", func(t *testing.T) {
+		a := startLiveApp(t, exe, config, host)
+		a.want("tunnel", host)
+		powershell(t, fmt.Sprintf(`Get-NetAdapter -IncludeHidden -InterfaceIndex %d | Disable-NetAdapter -Confirm:$false`, link))
+		a.want("disconnected", "")
+		powershell(t, `Get-NetAdapter -IncludeHidden -Name 'vEthernet (nat)' | Enable-NetAdapter`)
+		a.want("tunnel", host)
+		liveTraffic(t, true)
+		a.quit()
+	})
 	step("IPv6 is off", func(t *testing.T) {
 		powershell(t, `$ErrorActionPreference='Continue'; Get-NetAdapterBinding -ComponentID ms_tcpip6 -IncludeHidden | ? Enabled | Disable-NetAdapterBinding; exit 0`)
 		defer powershell(t, `$ErrorActionPreference='Continue'; Get-NetAdapterBinding -ComponentID ms_tcpip6 -IncludeHidden | Enable-NetAdapterBinding; exit 0`)
