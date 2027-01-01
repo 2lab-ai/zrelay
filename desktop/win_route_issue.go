@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"runtime"
 	"syscall"
 
 	"github.com/2lab-ai/zrelay/desktop/internal/winroute"
@@ -21,4 +22,13 @@ func routeIssue(stage string, index uint32, cause error) error {
 	var errno syscall.Errno
 	errors.As(cause, &errno)
 	return windowsRouteIssue{winroute.Detail{Stage: stage, Index: index, Code: uint32(errno)}, cause}
+}
+
+// tunnelEnded names an adapter that stopped while the tunnel was up, for
+// example because another program disabled it. Its routes are gone with it.
+func tunnelEnded(err error) error {
+	if err == nil || runtime.GOOS != "windows" {
+		return err
+	}
+	return routeIssue(winroute.Tunnel, 0, err)
 }

@@ -1,0 +1,50 @@
+name: Connect on a real Windows network
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ['claude/project-thread-h2ltcv']
+permissions:
+  contents: read
+jobs:
+  session:
+    name: Connect session on windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Pair, connect, lose and restore with a simulated phone
+        working-directory: desktop
+        shell: bash
+        env:
+          ZRELAY_LIVE_ROUTES: ${{ runner.environment == 'github-hosted' && 'disposable' || '' }}
+          ZRELAY_LIVE_IMAGE: mcr.microsoft.com/windows/nanoserver:ltsc2025
+        run: |
+          set -euo pipefail
+          test "$ZRELAY_LIVE_ROUTES" = disposable
+          dir="$(cygpath -m "$RUNNER_TEMP")/live"
+          mkdir -p "$dir"
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+            --connect-timeout 15 --max-time 90 https://www.wintun.net/builds/wintun-0.14.1.zip -o "$dir/wintun.zip"
+          echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51 *$dir/wintun.zip" | sha256sum -c -
+          python -I -m zipfile -e "$dir/wintun.zip" "$dir"
+          cp "$dir/wintun/bin/amd64/wintun.dll" "$dir/"
+          CGO_ENABLED=0 go build -o "$dir/zRelay-Connect.exe" .
+          CGO_ENABLED=0 go build -ldflags=-H=windowsgui -o "$dir/zRelay.exe" ./cmd/zrelay-ui
+          CGO_ENABLED=0 go test -c -o "$dir/live.test.exe" .
+          docker pull --quiet "$ZRELAY_LIVE_IMAGE"
+          export ZRELAY_LIVE_SESSION="$dir" ZRELAY_LIVE_SHOT="$dir/window.png"
+          "$dir/live.test.exe" -test.run '^TestLiveWindows' -test.v -test.timeout 15m
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-live
+          path: ${{ runner.temp }}/live/window.png
+          if-no-files-found: ignore
+          retention-days: 7

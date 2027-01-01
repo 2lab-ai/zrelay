@@ -24,6 +24,7 @@ const (
 	Route4         = "R14"
 	Route6         = "R15"
 	DNSPath        = "R16"
+	Tunnel         = "R17"
 )
 
 type Detail struct {
@@ -54,7 +55,7 @@ func Split(sentence string) (string, Detail, bool) {
 	d := Detail{Stage: fields[0]}
 	switch d.Stage {
 	case Link, Peer, Adapter, Table, VirtualDefault, SplitDefault, Resolver,
-		Interface4, Interface6, Config4, Config6, Address4, Address6, Route4, Route6, DNSPath:
+		Interface4, Interface6, Config4, Config6, Address4, Address6, Route4, Route6, DNSPath, Tunnel:
 	default:
 		return "", Detail{}, false
 	}

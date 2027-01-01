@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/2lab-ai/zrelay/desktop/internal/winroute"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
@@ -23,45 +25,115 @@ func (steps *windowsRouteUndo) restore() error {
 	return err
 }
 
-var windowsRouteConflict = errors.New(msg(
-	"Check the Wi-Fi link and disconnect conflicting VPNs before enabling full routing.",
-	"Wi-Fi 연결을 확인하고 충돌하는 VPN을 종료한 뒤 전체 연결을 켜세요."))
-
 var routeDNSError = errors.New("Wintun DNS")
 
-func windowsRoutePreflight(tun winipcfg.LUID) error {
-	routes, err := winipcfg.GetIPForwardTable2(windows.AF_UNSPEC)
+// windowsRoutePreflight finds another VPN in the way. ipv6 is false if the
+// IPv6 default belongs to a virtual adapter that does not carry IPv4. zRelay
+// then leaves IPv6 alone.
+func windowsRoutePreflight(tun winipcfg.LUID, phoneIndex uint32) (ipv6 bool, err error) {
+	table, err := winipcfg.GetIPForwardTable2(windows.AF_UNSPEC)
 	if err != nil {
-		return routeIssue(winroute.Table, 0, err)
+		return false, routeIssue(winroute.Table, 0, err)
 	}
-	for _, route := range routes {
-		dst := route.DestinationPrefix.Prefix()
-		// Preserve defaults on ordinary adapters. Never compete with a
-		// virtual default route or existing split-default VPN routes.
-		if dst.Bits() == 0 {
-			iface, err := route.InterfaceLUID.Interface()
-			if err != nil {
-				return routeIssue(winroute.Table, route.InterfaceIndex, err)
-			}
-			if iface.OperStatus == winipcfg.IfOperStatusUp &&
-				iface.InterfaceAndOperStatusFlags&winipcfg.IAOSFHardwareInterface == 0 {
-				return routeIssue(winroute.VirtualDefault, route.InterfaceIndex, windowsRouteConflict)
-			}
-		} else if dst.Bits() == 1 || (!dst.Addr().Is4() && dst.Bits() <= 3 &&
-			dst.Contains(netip.MustParseAddr("2000::"))) {
-			return routeIssue(winroute.SplitDefault, route.InterfaceIndex, windowsRouteConflict)
+	var routes []windowsRoute
+	for _, row := range table {
+		dst := row.DestinationPrefix.Prefix()
+		if row.InterfaceLUID == tun || !takesInternet(dst) {
+			continue
 		}
+		iface, err := row.InterfaceLUID.Interface()
+		if windowsPending(err) {
+			continue // The adapter went away after the table was read.
+		}
+		if err != nil {
+			return false, routeIssue(winroute.Table, row.InterfaceIndex, err)
+		}
+		switch iface.OperStatus {
+		case winipcfg.IfOperStatusDown, winipcfg.IfOperStatusNotPresent, winipcfg.IfOperStatusLowerLayerDown:
+			continue // Windows does not use this route.
+		}
+		route := windowsRoute{dst: dst, index: row.InterfaceIndex, metric: uint64(row.Metric)}
+		family := winipcfg.AddressFamily(windows.AF_INET)
+		if dst.Addr().Is6() {
+			family = windows.AF_INET6
+		}
+		if ip, err := row.InterfaceLUID.IPInterface(family); err == nil {
+			route.metric += uint64(ip.Metric)
+		}
+		if dst.Bits() == 0 {
+			route.ordinary = row.InterfaceIndex == phoneIndex ||
+				iface.InterfaceAndOperStatusFlags&winipcfg.IAOSFHardwareInterface != 0 ||
+				iface.TunnelType == winipcfg.TunnelTypeTeredo || iface.TunnelType == winipcfg.TunnelType6to4 ||
+				hyperVSwitch(iface.InterfaceGUID)
+		}
+		routes = append(routes, route)
+	}
+	if ipv6, err = judgeWindowsRoutes(routes); err != nil {
+		return false, err
 	}
 	servers, err := tun.DNS()
 	if err != nil {
-		return routeIssue(winroute.Resolver, 0, err)
+		return false, routeIssue(winroute.Resolver, 0, err)
 	}
 	for _, s := range servers {
 		if s.Unmap().Is4() {
-			return routeIssue(winroute.Resolver, 0, windowsRouteConflict)
+			return false, routeIssue(winroute.Resolver, 0, windowsRouteConflict)
 		}
 	}
-	return nil
+	return ipv6, nil
+}
+
+const networkAdapters = `SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}`
+
+// hyperVSwitch recognizes the adapter through which Windows itself uses a
+// Hyper-V switch. It stands for the physical adapter behind the switch. The
+// driver ID does not depend on the language, and only administrators can
+// write this key.
+func hyperVSwitch(guid windows.GUID) bool {
+	class, err := registry.OpenKey(registry.LOCAL_MACHINE, networkAdapters, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return false
+	}
+	defer class.Close()
+	names, _ := class.ReadSubKeyNames(-1)
+	for _, name := range names {
+		key, err := registry.OpenKey(class, name, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		id, _, _ := key.GetStringValue("NetCfgInstanceId")
+		driver, _, _ := key.GetStringValue("ComponentId")
+		key.Close()
+		if strings.EqualFold(id, guid.String()) {
+			return strings.EqualFold(driver, "vms_mp")
+		}
+	}
+	return false
+}
+
+// windowsIPv6Off is true if no connected network of this laptop uses IPv6.
+// Then nothing can bypass a tunnel without IPv6.
+func windowsIPv6Off() bool {
+	table, err := winipcfg.GetIPInterfaceTable(windows.AF_INET6)
+	if windowsPending(err) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	for _, row := range table {
+		if !row.Connected {
+			continue
+		}
+		iface, err := row.InterfaceLUID.Interface()
+		if windowsPending(err) {
+			continue
+		}
+		if err != nil || iface.Type != winipcfg.IfTypeSoftwareLoopback {
+			return false
+		}
+	}
+	return true
 }
 
 func checkWindowsEgress(ip netip.Addr, index uint32, stage string) error {
@@ -93,11 +165,11 @@ func windowsPending(err error) bool {
 	return errors.Is(err, windows.ERROR_NOT_FOUND) || errors.Is(err, windows.ERROR_FILE_NOT_FOUND)
 }
 
-// Both IP families must be ready on the adapter we opened. Retrying a
-// read never repeats a successful mutation or touches a different adapter.
-func windowsReady(luid winipcfg.LUID, name string, phoneIndex uint32) (*winipcfg.MibIfRow2, error) {
-	var ready *winipcfg.MibIfRow2
-	err := awaitWindowsRoute(func() error {
+// Both IP families must be ready on the adapter we opened, unless IPv6 is
+// off on this laptop. Retrying a read never repeats a successful mutation or
+// touches a different adapter.
+func windowsReady(luid winipcfg.LUID, name string, phoneIndex uint32) (ready *winipcfg.MibIfRow2, ipv6 bool, err error) {
+	err = awaitWindowsRoute(func() error {
 		iface, e := luid.Interface()
 		if e != nil {
 			return routeIssue(winroute.Adapter, 0, e)
@@ -109,13 +181,14 @@ func windowsReady(luid winipcfg.LUID, name string, phoneIndex uint32) (*winipcfg
 		if _, e = luid.IPInterface(windows.AF_INET); e != nil {
 			return routeIssue(winroute.Interface4, idx, e)
 		}
-		if _, e = luid.IPInterface(windows.AF_INET6); e != nil {
+		_, e = luid.IPInterface(windows.AF_INET6)
+		if ipv6 = e == nil; !ipv6 && !(windowsPending(e) && windowsIPv6Off()) {
 			return routeIssue(winroute.Interface6, idx, e)
 		}
 		ready = iface
 		return nil
 	}, windowsPending, time.Sleep)
-	return ready, err
+	return ready, ipv6, err
 }
 
 // A route may be visible to the table before best-interface lookups use it.
@@ -153,7 +226,7 @@ func setupRoutes(target routeDevice, p phone) (cleanup func() error, err error) 
 		return nil, routeIssue(winroute.Adapter, 0, windowsRouteConflict)
 	}
 	phoneIndex := uint32(p.link.index)
-	iface, err := windowsReady(luid, target.name, phoneIndex)
+	iface, ipv6, err := windowsReady(luid, target.name, phoneIndex)
 	if err != nil {
 		return nil, err
 	}
@@ -161,9 +234,11 @@ func setupRoutes(target routeDevice, p phone) (cleanup func() error, err error) 
 	if err = checkWindowsEgress(peer, phoneIndex, winroute.Peer); err != nil {
 		return nil, err
 	}
-	if err = windowsRoutePreflight(luid); err != nil {
+	free, err := windowsRoutePreflight(luid, phoneIndex)
+	if err != nil {
 		return nil, err
 	}
+	ipv6 = ipv6 && free
 
 	var undo windowsRouteUndo
 	defer func() {
@@ -173,6 +248,9 @@ func setupRoutes(target routeDevice, p phone) (cleanup func() error, err error) 
 	}()
 	for _, raw := range []string{"198.18.0.1/30", "fd7a:7265:6c61:7900::1/64"} {
 		addr := netip.MustParsePrefix(raw)
+		if addr.Addr().Is6() && !ipv6 {
+			continue
+		}
 		family := winipcfg.AddressFamily(windows.AF_INET)
 		ipStage, configStage, addressStage := winroute.Interface4, winroute.Config4, winroute.Address4
 		if addr.Addr().Is6() {
@@ -197,6 +275,9 @@ func setupRoutes(target routeDevice, p phone) (cleanup func() error, err error) 
 	}
 	for _, raw := range []string{"0.0.0.0/1", "128.0.0.0/1", "2000::/3"} {
 		dst := netip.MustParsePrefix(raw)
+		if dst.Addr().Is6() && !ipv6 {
+			continue
+		}
 		hop := netip.IPv4Unspecified()
 		stage := winroute.Route4
 		if dst.Addr().Is6() {

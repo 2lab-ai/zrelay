@@ -40,7 +40,7 @@ var routeNotes = map[string]words{
 	winroute.Peer:           {"Check which adapter reaches the phone.", "휴대폰으로 연결되는 어댑터를 확인하세요."},
 	winroute.Adapter:        {"Restart zRelay to reopen the Wintun adapter.", "Wintun 어댑터를 다시 열려면 zRelay를 재시작하세요."},
 	winroute.Table:          {"Check Windows routes with Get-NetRoute.", "PowerShell에서 Get-NetRoute로 경로를 확인하세요."},
-	winroute.VirtualDefault: {"Check the virtual adapter’s default route.", "가상 어댑터의 기본 경로를 확인하세요."},
+	winroute.VirtualDefault: {"A VPN carries the traffic. Disconnect it.", "다른 VPN이 인터넷을 쓰고 있습니다. 연결을 끊으세요."},
 	winroute.SplitDefault:   {"Check for a VPN that splits the default route.", "기본 경로를 나눠 쓰는 VPN이 있는지 확인하세요."},
 	winroute.Resolver:       {"Check IPv4 DNS on the zRelay adapter.", "zRelay 어댑터의 IPv4 DNS를 확인하세요."},
 	winroute.Interface4:     {"Check that IPv4 is enabled on zRelay.", "zRelay 어댑터에서 IPv4가 켜져 있는지 확인하세요."},
@@ -52,6 +52,7 @@ var routeNotes = map[string]words{
 	winroute.Route4:         {"Check for conflicting IPv4 routes.", "충돌하는 IPv4 경로가 있는지 확인하세요."},
 	winroute.Route6:         {"Check for conflicting IPv6 routes.", "충돌하는 IPv6 경로가 있는지 확인하세요."},
 	winroute.DNSPath:        {"Check the routes to both DNS servers.", "두 DNS 서버로 가는 경로를 확인하세요."},
+	winroute.Tunnel:         {"The adapter stopped. Connecting again.", "어댑터가 멈췄습니다. 다시 연결하고 있습니다."},
 }
 
 // What is known when the engine has not confirmed that it restored the

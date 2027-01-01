@@ -10,7 +10,7 @@ func TestRouteDetailOnScreen(t *testing.T) {
 	for _, l := range []locale{"en", "ko"} {
 		base := said(l, exampleErrors["routes"])
 		plain := explain(base)
-		for n := 1; n <= 16; n++ {
+		for n := 1; n <= 17; n++ {
 			stage := fmt.Sprintf("R%02d", n)
 			note := routeNotes[stage]
 			if note.en == "" || note.ko == "" || note.en == note.ko {

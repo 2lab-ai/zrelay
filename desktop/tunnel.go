@@ -574,7 +574,7 @@ func (host tunnelHost) serve(ctx context.Context, p phone, r relay, control *con
 		case <-ctx.Done():
 			return nil
 		case err := <-ended:
-			return err
+			return tunnelEnded(err)
 		case now := <-ticks:
 			missed, err := check()
 			if !o.keep {

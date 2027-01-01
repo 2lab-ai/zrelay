@@ -32,7 +32,7 @@ def manifest(xml, profile="release"):
     sdk = root.find("uses-sdk")
     app = root.find("application")
     require(root.get("package") == "ai.twolab.relay", "unexpected package name")
-    version = "1.4.0-qa" if profile == "qa" else "1.4.0"
+    version = "1.4.1-qa" if profile == "qa" else "1.4.1"
     require(root.get(ANDROID + "versionCode") == "1147" and
             root.get(ANDROID + "versionName") == version, "expected " + version + " (1147)")
     require(sdk is not None and sdk.get(ANDROID + "minSdkVersion") == "30" and
@@ -70,7 +70,7 @@ def qa_manifest(path):
     # Keep the release package and classes intact, mark only the disposable manifest.
     ET.register_namespace("android", ANDROID[1:-1])
     doc = ET.parse(APP / "AndroidManifest.xml")
-    doc.getroot().set(ANDROID + "versionName", "1.4.0-qa")
+    doc.getroot().set(ANDROID + "versionName", "1.4.1-qa")
     doc.find("application").set(ANDROID + "label", "zRelay QA")
     with path.open("xb") as stream:
         doc.write(stream, encoding="utf-8", xml_declaration=True)
