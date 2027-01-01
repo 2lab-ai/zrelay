@@ -165,6 +165,15 @@ func windowsPending(err error) bool {
 	return errors.Is(err, windows.ERROR_NOT_FOUND) || errors.Is(err, windows.ERROR_FILE_NOT_FOUND)
 }
 
+// stillWindowsError drops the error of an undo step if its setting is gone,
+// alone or with the adapter.
+func stillWindowsError(err error, adapter func() error) error {
+	if err == nil || windowsPending(err) || windowsPending(adapter()) {
+		return nil
+	}
+	return err
+}
+
 // Both IP families must be ready on the adapter we opened, unless IPv6 is
 // off on this laptop. Retrying a read never repeats a successful mutation or
 // touches a different adapter.
@@ -241,6 +250,10 @@ func setupRoutes(target routeDevice, p phone) (cleanup func() error, err error) 
 	ipv6 = ipv6 && free
 
 	var undo windowsRouteUndo
+	// Every setting is on this adapter and goes away with it.
+	later := func(step func() error) {
+		undo = append(undo, func() error { return stillWindowsError(step(), func() error { _, e := luid.Interface(); return e }) })
+	}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, rollbackResult(undo.restore()))
@@ -267,11 +280,11 @@ func setupRoutes(target routeDevice, p phone) (cleanup func() error, err error) 
 		if e = config.Set(); e != nil {
 			return nil, routeIssue(configStage, idx, e)
 		}
-		undo = append(undo, original.Set)
+		later(original.Set)
 		if e = luid.AddIPAddress(addr); e != nil {
 			return nil, routeIssue(addressStage, idx, e)
 		}
-		undo = append(undo, func() error { return luid.DeleteIPAddress(addr) })
+		later(func() error { return luid.DeleteIPAddress(addr) })
 	}
 	for _, raw := range []string{"0.0.0.0/1", "128.0.0.0/1", "2000::/3"} {
 		dst := netip.MustParsePrefix(raw)
@@ -287,7 +300,7 @@ func setupRoutes(target routeDevice, p phone) (cleanup func() error, err error) 
 		if err = luid.AddRoute(dst, hop, 0); err != nil {
 			return nil, routeIssue(stage, idx, err)
 		}
-		undo = append(undo, func() error { return luid.DeleteRoute(dst, hop) })
+		later(func() error { return luid.DeleteRoute(dst, hop) })
 	}
 	if err = windowsVerifyPaths(peer, phoneIndex, idx, checkWindowsEgress, time.Sleep); err != nil {
 		return nil, err
@@ -295,6 +308,6 @@ func setupRoutes(target routeDevice, p phone) (cleanup func() error, err error) 
 	if err = windowsTunnelDNS(iface.InterfaceGUID, "1.1.1.1,1.0.0.1"); err != nil {
 		return nil, fmt.Errorf("%w: %w", routeDNSError, err)
 	}
-	undo = append(undo, func() error { return windowsTunnelDNS(iface.InterfaceGUID, "") })
+	later(func() error { return windowsTunnelDNS(iface.InterfaceGUID, "") })
 	return undo.restore, nil
 }

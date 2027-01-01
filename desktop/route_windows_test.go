@@ -73,3 +73,21 @@ func TestWindowsVerifyPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestWindowsRollbackWithoutAdapter(t *testing.T) {
+	here := func() error { return nil }
+	gone := func() error { return windows.ERROR_FILE_NOT_FOUND }
+	denied := windows.ERROR_ACCESS_DENIED
+	for _, tc := range []struct {
+		err     error
+		adapter func() error
+		want    error
+	}{
+		{nil, here, nil}, {windows.ERROR_NOT_FOUND, here, nil}, {denied, gone, nil},
+		{denied, here, denied}, {denied, func() error { return denied }, denied},
+	} {
+		if got := stillWindowsError(tc.err, tc.adapter); got != tc.want {
+			t.Errorf("%v: got %v", tc, got)
+		}
+	}
+}

@@ -25,6 +25,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.zx2c4.com/wireguard/tun"
@@ -415,6 +416,30 @@ func liveAdapter(t *testing.T, name string) (winipcfg.LUID, func()) {
 	return luid, func() { device.Close() }
 }
 
+// clickConnect presses the only button that the window shows at its start.
+func clickConnect(t *testing.T) {
+	t.Helper()
+	title, _ := windows.UTF16PtrFromString("zRelay")
+	button, _ := windows.UTF16PtrFromString("BUTTON")
+	for range 40 {
+		time.Sleep(250 * time.Millisecond)
+		window, _, _ := user32.NewProc("FindWindowW").Call(0, uintptr(unsafe.Pointer(title)))
+		if window == 0 {
+			continue
+		}
+		for b := uintptr(0); ; {
+			if b, _, _ = user32.NewProc("FindWindowExW").Call(window, b, uintptr(unsafe.Pointer(button)), 0); b == 0 {
+				break
+			}
+			if shown, _, _ := user32.NewProc("IsWindowVisible").Call(b); shown != 0 {
+				user32.NewProc("PostMessageW").Call(b, 0xf5, 0, 0) // BM_CLICK
+				return
+			}
+		}
+	}
+	t.Fatal("no window with a button")
+}
+
 func TestLiveWindowsSession(t *testing.T) {
 	dir := os.Getenv("ZRELAY_LIVE_SESSION") // zRelay.exe, zRelay-Connect.exe, wintun.dll and this test
 	if dir == "" {
@@ -572,8 +597,8 @@ func TestLiveWindowsSession(t *testing.T) {
 		a.quit()
 	})
 	step("IPv6 is off", func(t *testing.T) {
-		powershell(t, `Get-NetAdapter -IncludeHidden | Get-NetAdapterBinding -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue | ? Enabled | Disable-NetAdapterBinding`)
-		defer powershell(t, `Get-NetAdapter | Get-NetAdapterBinding -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue | Enable-NetAdapterBinding`)
+		powershell(t, `$ErrorActionPreference='Continue'; Get-NetAdapterBinding -ComponentID ms_tcpip6 -IncludeHidden | ? Enabled | Disable-NetAdapterBinding; exit 0`)
+		defer powershell(t, `$ErrorActionPreference='Continue'; Get-NetAdapterBinding -ComponentID ms_tcpip6 -IncludeHidden | Enable-NetAdapterBinding; exit 0`)
 		if !windowsIPv6Off() {
 			t.Fatal(powershell(t, `Get-NetIPInterface -AddressFamily IPv6 | Out-String`))
 		}
@@ -607,6 +632,7 @@ func TestLiveWindowsSession(t *testing.T) {
 		if err := app.Start(); err != nil {
 			t.Fatal(err)
 		}
+		clickConnect(t)
 		up := false
 		for start := time.Now(); !up && time.Since(start) < time.Minute; time.Sleep(500 * time.Millisecond) {
 			_, err := net.InterfaceByName("zRelay")
